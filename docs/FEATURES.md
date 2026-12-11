@@ -11,41 +11,41 @@ The gallery renders the app's current components and styles in an isolated brows
 The Mail tab builds on [Inbox Zero](https://github.com/elie222/inbox-zero). 
 Gmail and Outlook in a combined inbox, account colors, category filters, compact thread rows, and a separate reading column. The reader includes recipient addresses, reply, forward, archive, and compose controls.
 
-![Combined mail and split reader](screenshots/mail.png)
+![Combined mail and split reader](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
 
 ## Messages
 
 One conversation list across messaging networks, with app filters and Business, Casual, Notification, and Other labels. Conversations open beside the list on desktop. Supported actions such as reply, react, edit, recall, and forwarding depend on the underlying network and Beeper capabilities.
 
-![Unified messaging](screenshots/messages.png)
+![Unified messaging](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages.png)
 
 ## Calendars
 
 Google and Outlook calendars together in a month view, with distinct calendar colors and visible-calendar preferences. Open a date for the single-day timeline; use the plus button to create an event. Writable calendars support editing and drag-to-move or Alt-drag-to-copy.
 
-![Unified monthly calendar](screenshots/calendar.png)
+![Unified monthly calendar](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/calendar.png)
 
-![Single-day timeline](screenshots/calendar-day.png)
+![Single-day timeline](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/calendar-day.png)
 
 ## Tasks
 
 Overdue, Urgent, Important, and Unimportant sections, due dates, work estimates, and Markdown details. Completed tasks have their own view. Task analysis, reminder delivery, and calendar creation require configured services; these captures show saved sample results.
 
-![Tasks and detail editor](screenshots/tasks.png)
+![Tasks and detail editor](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks.png)
 
 ## Notes
 
 Obsidian-style live Markdown notes with tables, callouts, math, syntax reveal, source mode, and links between notes. Includes search, manual ordering, creation/edit dates, date filters, and an Add to tasks action. Tasks can also be copied to Notes.
 
-![Notes and Markdown editing](screenshots/notes.png)
+![Notes and Markdown editing](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/notes.png)
 
 ## Contacts
 
 Contacts from email and supported messaging sources, including LinkedIn imports. Matching profiles can be combined while preserving their distinct email addresses, phone numbers, companies, and profile links. Network tags still find contacts with multiple profiles.
 
-![Combined contact profiles](screenshots/contacts.png)
+![Combined contact profiles](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/contacts.png)
 
-![Manual contact combination](screenshots/contacts-combine.png)
+![Manual contact combination](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/contacts-combine.png)
 
 Ctrl-click contacts, right-click a selected row, and choose **Combine contacts**. Unique details and profile links are retained.
 
@@ -53,13 +53,13 @@ Ctrl-click contacts, right-click a selected row, and choose **Combine contacts**
 
 An app-aware chat composer, model and thinking-level controls, account settings, attachments, and an Open in ChatGPT shortcut. The screenshot shows a draft prompt; no AI response was generated for the gallery.
 
-![Chat controls](screenshots/chat.png)
+![Chat controls](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/chat.png)
 
 ## Agents
 
 Reorderable agent panels with individual terminal sessions and collapsible schedulers. Each scheduled call has its own time and message. This feature is omitted from Android.
 
-![Agent panels and scheduler with sample terminal output](screenshots/agents.png)
+![Agent panels and scheduler with sample terminal output](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/agents.png)
 
 ## Tools
 
@@ -67,19 +67,19 @@ Reorderable agent panels with individual terminal sessions and collapsible sched
 
 Mail, Messages, Calendars, and Tasks have separate rule areas. The Messages example shows the same rule-table pattern used for mail, including enabled switches, prompts, labels, and per-rule options.
 
-![Messages rules](screenshots/rules.png)
+![Messages rules](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/rules.png)
 
 ### AI usage
 
 OpenRouter usage by feature, hour, and day, with date navigation, retained history, and a detailed request log. Local rate-limit blocks are distinguished from attempts sent upstream. All numbers in this screenshot are simulated.
 
-![AI usage and history](screenshots/usage.png)
+![AI usage and history](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/usage.png)
 
 ### Bulk Unsubscribe
 
 All inboxes and All time by default, a mailbox selector, sender counts and read rates, suggested selections, and account-specific actions. History scanning fills gaps in the indexed sender list and resumes after interruption.
 
-![Bulk Unsubscribe across inboxes](screenshots/bulk-unsubscribe.png)
+![Bulk Unsubscribe across inboxes](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/bulk-unsubscribe.png)
 
 ## Settings and Android
 
@@ -87,13 +87,13 @@ All inboxes and All time by default, a mailbox selector, sender counts and read 
 
 Tasks and Notes save locally first, then sync encrypted content through the configured private cloud backend. Settings shows each workspace's sync state and offers a recovery-key download. The example shows Tasks synced and Notes waiting to retry; no recovery key is embedded in the screenshot or fixtures.
 
-![Encrypted backup status and recovery-key download](screenshots/cloud-sync.png)
+![Encrypted backup status and recovery-key download](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/cloud-sync.png)
 
 ### Android pairing
 
 Pair a phone or tablet with an existing installation rather than reconnecting each account. Settings explains the host requirement, server address, one-time pairing link, expiry, and paired-device management. The Android app uses the same backend data and omits Agents.
 
-![Android pairing settings with a nonfunctional sample QR](screenshots/android-pairing.png)
+![Android pairing settings with a nonfunctional sample QR](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/android-pairing.png)
 
 ### Narrow-screen examples
 
@@ -101,7 +101,7 @@ These are captures of the responsive web interface at a phone-sized viewport. Th
 
 | Messages | Tasks | Notes |
 | --- | --- | --- |
-| ![Phone-sized conversation](screenshots/messages-mobile.png) | ![Phone-sized tasks](screenshots/tasks-mobile.png) | ![Phone-sized notes](screenshots/notes-mobile.png) |
+| ![Phone-sized conversation](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages-mobile.png) | ![Phone-sized tasks](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks-mobile.png) | ![Phone-sized notes](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/notes-mobile.png) |
 
 ## Reproduce the gallery
 

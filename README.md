@@ -8,9 +8,7 @@
 
 [Get started](docs/GETTING-STARTED.md) | [Android](docs/ANDROID.md) | [Screenshot gallery](docs/FEATURES.md) | [Backup and recovery](docs/SYNC.md) | [Architecture](docs/ARCHITECTURE.md) | [Releases](https://github.com/thencious/1a2o/releases)
 
-| Tasks | Notes |
-| --- | --- |
-| ![Tasks with priorities, due dates and an editable note](docs/screenshots/tasks.png) | ![Notes with live Markdown editing](docs/screenshots/notes.png) |
+![1a2o desktop workspace with the navigation sidebar, mail list and reading pane](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
 
 ## Explore by tab
 
@@ -30,7 +28,7 @@ A Gmail and Outlook client built on [Inbox Zero](https://github.com/elie222/inbo
 - On Windows, 1a2o checks incoming mail for each Gmail and Outlook account every two minutes. If reads keep failing for five minutes, a banner names the mailbox and Windows sends a notification, even while cached mail is visible.
 - Use **Retry sync** in the banner to request a refresh and verify incoming mail. If authorization has expired, **Reconnect account** opens consent for the affected mailbox. The monitor also checks for changes to the Windows proxy after sustained failures.
 
-![Mail: combined inbox and reading pane](docs/screenshots/mail.png)
+![Mail: combined inbox and reading pane](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
 
 ## Messages
 
@@ -46,7 +44,7 @@ One conversation list across linked messaging accounts, with the newest message 
 - Each chat can have multiple scheduled messages. Click a preview or time to edit it inline, or use the row controls to send now or cancel.
 - `/invite` prepares a meeting from recent conversation context and contacts. `/add` extracts and combines contact information. Other slash requests can go to Chat with their location as context.
 
-![Messages: conversation list and thread](docs/screenshots/messages.png)
+![Messages: conversation list and thread](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages.png)
 
 [Message commands and meeting setup](MESSAGE-COMMANDS.md)
 
@@ -60,8 +58,8 @@ One conversation list across linked messaging accounts, with the newest message 
 
 Calendar permissions still apply: read-only originals remain read-only, while an editable copy can be created in a writable calendar.
 
-![Calendar: unified month](docs/screenshots/calendar.png)
-![Calendar: single-day timeline](docs/screenshots/calendar-day.png)
+![Calendar: unified month](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/calendar.png)
+![Calendar: single-day timeline](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/calendar-day.png)
 
 ## Tasks
 
@@ -72,7 +70,7 @@ Calendar permissions still apply: read-only originals remain read-only, while an
 - Calendar creation for explicit events/deadlines, including date-only all-day items and duplicate-event review.
 - Configured phone reminders, Windows notifications, and attention indicators.
 
-![Tasks: priority sections and detail editor](docs/screenshots/tasks.png)
+![Tasks: priority sections and detail editor](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks.png)
 
 ## Notes
 
@@ -82,7 +80,7 @@ Calendar permissions still apply: read-only originals remain read-only, while an
 - **Add to Tasks** summarizes the note into a task and detects its time; missing times use a nonblocking prompt.
 - Immediate local saving, backend persistence, encrypted cloud backup, and retained recovery history.
 
-![Notes: live Markdown and date controls](docs/screenshots/notes.png)
+![Notes: live Markdown and date controls](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/notes.png)
 
 The editor integrates [like_obsidian_md_viewer](https://github.com/zacharyyamaoka/like_obsidian_md_viewer), derived from atomic-editor, while retaining 1a2o's interface. [Editor attribution](apps/web/vendor/obsidian-editor/SOURCE.md)
 
@@ -94,8 +92,8 @@ The editor integrates [like_obsidian_md_viewer](https://github.com/zacharyyamaok
 - Combined contacts still appear under each relevant platform filter, and combinations persist across source refreshes.
 - Optional LinkedIn browser-session sync from its account row. The provider determines which emails, phone numbers, and profiles are available.
 
-![Contacts: combined profiles](docs/screenshots/contacts.png)
-![Contacts: manual combination](docs/screenshots/contacts-combine.png)
+![Contacts: combined profiles](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/contacts.png)
+![Contacts: manual combination](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/contacts-combine.png)
 
 [LinkedIn connection guide](LINKEDIN-CONTACTS.md)
 
@@ -107,7 +105,7 @@ The editor integrates [like_obsidian_md_viewer](https://github.com/zacharyyamaok
 - Shift+Up/Down changes thinking level; Ctrl+Shift+Up/Down changes model.
 - Attachments, contextual slash requests, and an **Open in ChatGPT** shortcut.
 
-![Chat: model controls and contextual assistant](docs/screenshots/chat.png)
+![Chat: model controls and contextual assistant](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/chat.png)
 
 ## Agents
 
@@ -122,7 +120,7 @@ Desktop coding-agent sessions with live CLI output and native terminal input.
 
 Agents requires the local desktop host and is omitted from Android.
 
-![Agents: terminal panels and scheduler](docs/screenshots/agents.png)
+![Agents: terminal panels and scheduler](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/agents.png)
 
 ## Tools
 
@@ -130,19 +128,19 @@ Agents requires the local desktop host and is omitted from Android.
 
 Separate Mail, Messages, Calendar, and Tasks areas, with rule creation, labels, history, and testing controls. Message classification runs for new conversations and relevant changes; unchanged conversations are not repeatedly classified.
 
-![Tools: rules](docs/screenshots/rules.png)
+![Tools: rules](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/rules.png)
 
 ### AI usage
 
 Daily feature breakdowns, hourly graphs, a date selector with previous/next navigation, retained history, and request/error details.
 
-![Tools: AI usage and history](docs/screenshots/usage.png)
+![Tools: AI usage and history](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/usage.png)
 
 ### Cleanup
 
 Bulk unsubscribe defaults to all inboxes and all time, with a mailbox selector, sender counts, read rates, and resumable history scanning. Additional cleanup and integration tools live here rather than adding more main tabs.
 
-![Tools: bulk unsubscribe](docs/screenshots/bulk-unsubscribe.png)
+![Tools: bulk unsubscribe](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/bulk-unsubscribe.png)
 
 ## Settings and Android
 
@@ -152,8 +150,8 @@ Bulk unsubscribe defaults to all inboxes and all time, with a mailbox selector, 
 - Pair Android with a one-time code/QR instead of signing into every provider again.
 - Android shares the backend's accounts and data, supports files/media and optional background notifications, and retains local Tasks/Notes copies.
 
-![Settings: encrypted sync and recovery](docs/screenshots/cloud-sync.png)
-![Settings: Android pairing](docs/screenshots/android-pairing.png)
+![Settings: encrypted sync and recovery](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/cloud-sync.png)
+![Settings: Android pairing](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/android-pairing.png)
 
 [Android installation and limitations](docs/ANDROID.md) | [Private sync and recovery](docs/SYNC.md)
 
