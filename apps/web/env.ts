@@ -370,6 +370,8 @@ const parsedEnv = createEnv({
     LOCAL_AGENTS_ENABLED: z.enum(["true", "false"]).default("false"),
     LOCAL_BEEPER_ENABLED: z.enum(["true", "false"]).default("false"),
     LOCAL_BEEPER_OWNER_ID: z.string().optional(),
+    LINKEDIN_CONTACTS_CLIENT_ID: z.string().optional(),
+    LINKEDIN_CONTACTS_CLIENT_SECRET: z.string().optional(),
     LOCAL_AGENTS_OWNER_ID: z.string().optional(),
     LOCAL_AGENTS_TIMER_ROOT: z.string().optional(),
     LOCAL_AGENTS_CODEX_PATH: z.string().optional(),

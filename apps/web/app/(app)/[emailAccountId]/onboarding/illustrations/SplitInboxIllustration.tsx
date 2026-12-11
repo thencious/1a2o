@@ -5,8 +5,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FileIcon, InboxIcon, SendIcon, StarIcon } from "lucide-react";
 import { getMailSidebarRowPresentation } from "@inboxzero/mail-ui/MailSidebarRow";
 import { MailThreadRow } from "@inboxzero/mail-ui/MailThreadRow";
-import { MailLabelChip } from "@/app/(app)/[emailAccountId]/mail/MailLabelChip";
-import { SplitTabs } from "@/app/(app)/[emailAccountId]/mail/SplitTabs";
+import { LabelChip } from "@/components/workspace/LabelChip";
+import { FilterTabs } from "@/components/workspace/FilterTabs";
 import { IllustrationWindow } from "@/app/(app)/[emailAccountId]/onboarding/illustrations/IllustrationWindow";
 
 const ALL_SPLIT_ID = "All";
@@ -131,7 +131,7 @@ export function SplitInboxIllustration() {
         </nav>
 
         <div className="min-w-0 flex-1 overflow-hidden bg-background [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]">
-          <SplitTabs
+          <FilterTabs
             className="pt-3"
             splits={splits}
             activeSplitId={activeSplitId}
@@ -170,7 +170,7 @@ export function SplitInboxIllustration() {
                     </span>
                   }
                   labels={[
-                    <MailLabelChip key={thread.label} name={thread.label} />,
+                    <LabelChip key={thread.label} name={thread.label} />,
                   ]}
                   isUnread={thread.unread}
                   isStarred={false}

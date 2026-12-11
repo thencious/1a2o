@@ -3,6 +3,7 @@ export type DesktopAuthProvider = "apple" | "google" | "microsoft";
 
 export const DESKTOP_WEB_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 export type InboxZeroDesktopApi = {
+  getDroppedFilePath?: (file: File) => string;
   /** Tells the shell this page hydrated; without it the shell reloads the page. */
   signalReady?: () => void;
   setUnreadCount?: (count: number) => void;

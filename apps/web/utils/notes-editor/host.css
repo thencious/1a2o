@@ -16,6 +16,7 @@
   flex: none;
 }
 .workspace-markdown .toastui-editor-main {
+  position: relative;
   flex: 1;
   height: auto;
   min-height: 0;
@@ -133,4 +134,19 @@
 
 .workspace-markdown .md-obsidian .cm-atomic-task-marker input {
   margin-inline-end: 0;
+}
+.workspace-file-drop:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  color: #ddd;
+  background: #242424e8;
+  border: 2px dashed #777;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.workspace-file-drop[data-blocked="true"] {
+  color: #a3a3a3;
 }

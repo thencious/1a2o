@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "assets": [
     "/open-todo-zero/app.js",
     "/open-todo-zero/browser-cloud-client.js",
@@ -26,6 +26,7 @@
     "/open-todo-zero/vendor/toastui-editor.css",
     "/open-todo-zero/vendor/toastui-editor.js",
     "/open-todo-zero/workspace-data.mjs",
+    "/open-todo-zero/workspace-runtime.js",
     "/open-todo-zero/vendor/obsidian-editor.css",
     "/open-todo-zero/vendor/obsidian-editor.js",
     "/open-todo-zero/vendor/obsidian-fonts/KaTeX_AMS-Regular-CYEKBG2K.woff",

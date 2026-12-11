@@ -1,5 +1,7 @@
 {
   "account-selection.spec.ts": [
+    "app/(app)/accounts/AccountsContent.tsx",
+    "utils/error-messages/connection-warnings.ts",
     "app/(app)/[emailAccountId]/mail/MailSidebar.tsx",
     "app/(app)/[emailAccountId]/mail/use-combined-mail-threads.ts"
   ],
@@ -90,6 +92,14 @@
     "components/email-list/EmailMessage.tsx",
     "app/(app)/[emailAccountId]/mail/use-mail-threads.ts"
   ],
+  "draft-save-recovery.spec.ts": [
+    "app/(app)/[emailAccountId]/compose/useComposeDraft.ts",
+    "utils/email/compose-draft.ts"
+  ],
+  "received-attachment-position.spec.ts": [
+    "components/email-list/OpenedConversationAttachments.tsx",
+    "components/email-list/EmailMessage.tsx"
+  ],
   "draft-send-recovery.spec.ts": [
     "app/(app)/[emailAccountId]/compose/ComposeEmailForm.tsx",
     "components/email-list/ThreadDeliveryStatus.tsx"
@@ -101,6 +111,8 @@
     "components/PanelResizeHandle.tsx"
   ],
   "mail-engine-inspect.spec.ts": [
+    "app/(app)/AppAlertBanner.tsx",
+    "utils/mail-engine/MailEngineConnectionBanner.tsx",
     "utils/mail-engine/MailEngineHost.tsx",
     "utils/mail-engine/MailEngineConnectionBanner.tsx",
     "utils/mail-engine/connection-notice.ts",
@@ -118,7 +130,7 @@
   ],
   "manual-label.spec.ts": [
     "app/(app)/[emailAccountId]/mail/LabelPickerDialog.tsx",
-    "app/(app)/[emailAccountId]/mail/MailLabelChip.tsx",
+    "components/workspace/LabelChip.tsx",
     "app/(app)/[emailAccountId]/mail/ThreadActionsMenu.tsx"
   ],
   "message-actions.spec.ts": [
@@ -181,7 +193,7 @@
     "utils/parse/extract-reply.client.ts"
   ],
   "split-tabs.spec.ts": [
-    "app/(app)/[emailAccountId]/mail/SplitTabs.tsx",
+    "components/workspace/FilterTabs.tsx",
     "app/(app)/[emailAccountId]/mail/MailSplitTabs.tsx"
   ],
   "starring.spec.ts": [

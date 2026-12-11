@@ -1,3 +1,4 @@
+import { readMailHttpResponse } from "@inboxzero/mail-core/protocol/fetch-response";
 import type { MailHttpRequestFn } from "@inboxzero/mail-core/protocol/backend-adapter";
 
 export const EMAIL_ACCOUNT_HEADER = "X-Email-Account-ID";
@@ -48,18 +49,7 @@ export function createOriginMailRequest(input: {
       body: payload,
       signal,
     });
-    if (accept === "bytes" && response.ok) {
-      const sizeHeader = response.headers.get("content-length");
-      return {
-        status: response.status,
-        json: null,
-        bytes: iterableFromStream(response.body),
-        sizeBytes:
-          sizeHeader && /^\d+$/.test(sizeHeader) ? Number(sizeHeader) : null,
-      };
-    }
-    const json = await response.json().catch(() => null);
-    return { status: response.status, json };
+    return readMailHttpResponse(response, accept);
   };
 }
 
@@ -68,19 +58,5 @@ function pathnameOf(path: string) {
     return new URL(path, "https://mail.invalid").pathname;
   } catch {
     return "";
-  }
-}
-
-async function* iterableFromStream(stream: ReadableStream<Uint8Array> | null) {
-  if (!stream) return;
-  const reader = stream.getReader();
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      if (value) yield value;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
   }
 }

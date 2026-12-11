@@ -4,7 +4,7 @@ import {
   chipColorForLabel,
   contrastingTextColor,
   labelColorStyle,
-} from "@/app/(app)/[emailAccountId]/mail/MailLabelChip";
+} from "@/components/workspace/LabelChip";
 
 describe("chipColorForLabel", () => {
   it("gives product labels their fixed colour, however they are cased", () => {

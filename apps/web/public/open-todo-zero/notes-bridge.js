@@ -3,10 +3,8 @@
   const bootstrap = JSON.parse(
     document.getElementById("inbox-todo-bootstrap").textContent,
   );
-  const key = "zenro.notes.v1",
-    revisionKey = "zenro.notes.revision",
-    dirtyKey = "zenro.notes.dirty";
-  const requests = new Map();
+  const { key, revision: revisionKey, dirty: dirtyKey, baseline: baselineKey } =
+    window.WorkspaceRuntime.storage.notes;
   let revision = bootstrap.revision,
     baseline = structuredClone(bootstrap.tasks),
     pending = null,
@@ -19,62 +17,26 @@
     if (!local) {
       localStorage.setItem(key, JSON.stringify(baseline));
       localStorage.setItem(revisionKey, revision);
-      localStorage.setItem("zenro.notes.baseline", JSON.stringify(baseline));
+      localStorage.setItem(baselineKey, JSON.stringify(baseline));
     } else {
       revision = localStorage.getItem(revisionKey) || revision;
       baseline = JSON.parse(
-        localStorage.getItem("zenro.notes.baseline") ||
+        localStorage.getItem(baselineKey) ||
           JSON.stringify(baseline),
       );
       if (localStorage.getItem(dirtyKey) === "true")
         pending = JSON.parse(local);
     }
   } catch {}
-  function call(type, input) {
-    return new Promise((resolve, reject) => {
-      const id = crypto.randomUUID(),
-        timer = setTimeout(
-          () => {
-            requests.delete(id);
-            reject(
-              new Error(
-                "Request timed out. Your note is saved on this device.",
-              ),
-            );
-          },
-          type === "analyze" ? 270_000 : 180_000,
-        );
-      requests.set(id, { resolve, reject, timer });
-      parent.postMessage(
-        { channel: "inbox-todo", type, id, input },
-        location.origin,
-      );
-    });
-  }
-  window.addEventListener("message", (event) => {
-    if (
-      event.origin !== location.origin ||
-      event.source !== parent ||
-      event.data?.channel !== "inbox-todo-result"
-    )
-      return;
-    const job = requests.get(event.data.id);
-    if (!job) return;
-    requests.delete(event.data.id);
-    clearTimeout(job.timer);
-    if (event.data.error) job.reject(new Error(event.data.error));
-    else job.resolve(event.data.data);
+  const call = window.WorkspaceRuntime.connectFrame({
+    timeout: (type) => type === "analyze" ? 270_000 : 180_000,
+    timeoutMessage: () => "Request timed out. Your note is saved on this device.",
   });
   const channel =
     typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("zenro-note-task-transfer")
       : null;
-  function status(message) {
-    const element = document.getElementById("storage-status");
-    if (element)
-      element.textContent =
-        window.Onea2oCloud?.displayStatus("notes", message) || message;
-  }
+  const status = (text) => window.WorkspaceRuntime.showStatus("notes", text);
   async function refresh() {
     if (busy) {
       setTimeout(refresh, 800);
@@ -102,7 +64,7 @@
       revision = state.revision;
       baseline = structuredClone(state.tasks);
       conflict = false;
-      localStorage.setItem("zenro.notes.baseline", JSON.stringify(baseline));
+      localStorage.setItem(baselineKey, JSON.stringify(baseline));
       localStorage.setItem(revisionKey, revision);
       localStorage.setItem(key, JSON.stringify(merged));
       window.dispatchEvent(
@@ -137,7 +99,7 @@
       const result = await call("save", { revision, tasks });
       revision = result.revision;
       baseline = tasks;
-      localStorage.setItem("zenro.notes.baseline", JSON.stringify(baseline));
+      localStorage.setItem(baselineKey, JSON.stringify(baseline));
       localStorage.setItem(revisionKey, revision);
       if (!pending) {
         localStorage.removeItem(dirtyKey);

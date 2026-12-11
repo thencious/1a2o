@@ -93,7 +93,7 @@ describe("emulated Playwright suite selection", () => {
 
   test("selects the split feature instead of every mail spec", () => {
     const selection = selectChangedPlaywrightTargets(
-      "apps/web/app/(app)/[emailAccountId]/mail/SplitTabs.tsx",
+      "apps/web/app/(app)/[emailAccountId]/mail/MailSplitTabs.tsx",
       appRoot,
     );
     expect(selection.runFullSuite).toBe(false);
@@ -241,7 +241,7 @@ describe("emulated Playwright suite selection", () => {
   test("preserves explicitly changed specs alongside selected features", () => {
     const selection = selectChangedPlaywrightTargets(
       [
-        "apps/web/app/(app)/[emailAccountId]/mail/SplitTabs.tsx",
+        "apps/web/app/(app)/[emailAccountId]/mail/MailSplitTabs.tsx",
         "apps/web/__tests__/playwright/emulated/mail/reader-visuals.spec.ts",
       ].join("\n"),
       appRoot,
@@ -275,16 +275,23 @@ describe("emulated Playwright suite selection", () => {
   });
 
   test("uses imports to select every area affected by a shared hook", () => {
-    const selection = selectChangedPlaywrightTargets(
-      "apps/web/hooks/useCalendars.ts",
-      appRoot,
-    );
-
-    expect(selection.runFullSuite).toBe(false);
-    expect(selection.targetFiles).toEqual([
-      "__tests__/playwright/emulated/calendars",
-      "__tests__/playwright/emulated/meetings",
-    ]);
+    withFeatureFixture((root, write) => {
+      write("hooks/useCalendars.ts", "");
+      for (const suite of ["calendars", "meetings"])
+        write(
+          `app/(app)/[emailAccountId]/${suite}/page.tsx`,
+          'import "@/hooks/useCalendars";',
+        );
+      const selection = selectChangedPlaywrightTargets(
+        "apps/web/hooks/useCalendars.ts",
+        root,
+      );
+      expect(selection.runFullSuite).toBe(false);
+      expect(selection.targetFiles).toEqual([
+        "__tests__/playwright/emulated/calendars",
+        "__tests__/playwright/emulated/meetings",
+      ]);
+    });
   });
 
   test("runs only a changed spec when product code did not change", () => {

@@ -1,3 +1,5 @@
+import { openBrowserLink, selectedBrowser } from "../../web/utils/desktop-browser.mjs";
+import { productName } from "../package.json";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -444,7 +446,7 @@ function createAppWindow(options?: {
     ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: MIN_DESKTOP_WINDOW_WIDTH,
     minHeight: MIN_DESKTOP_WINDOW_HEIGHT,
-    title: "1a2o",
+    title: productName,
     ...getDesktopWindowChrome(),
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
@@ -828,6 +830,10 @@ function getStartAuthCallbackPath(options: unknown): string | null {
 
 async function openExternal(url: string) {
   if (!isAllowedExternalUrl(url)) return;
+  if (/^https?:\/\//i.test(url) && selectedBrowser()) {
+    await openBrowserLink(url);
+    return;
+  }
   await shell.openExternal(url);
 }
 
@@ -863,7 +869,7 @@ function createDesktopMailProcess() {
       utilityProcess.fork(
         path.join(import.meta.dirname, "mail-engine-child.js"),
         [],
-        { serviceName: "1a2o Mail Engine" },
+        { serviceName: `${productName} Mail Engine` },
       ),
     cookieHeader: async (url) => {
       const cookies = await ses.cookies.get({ url });
@@ -938,12 +944,10 @@ function installLocalMailSmoke(window: BrowserWindow) {
 async function waitForLocalMailReady(window: BrowserWindow) {
   for (let attempt = 0; attempt < 40; attempt++) {
     if (window.isDestroyed()) return false;
-    const text = String(
-      await window.webContents
-        .executeJavaScript('document.body ? document.body.innerText : ""')
-        .catch(() => ""),
-    );
-    if (text.includes("1a2o")) return true;
+    const mounted = await window.webContents
+      .executeJavaScript('Boolean(document.querySelector("section[aria-label=Mailbox]"))')
+      .catch(() => false);
+    if (mounted) return true;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return false;

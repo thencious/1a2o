@@ -19,6 +19,7 @@ import { getActionErrorMessage } from "@/utils/error";
 
 type ConnectionStatus = {
   connected: boolean;
+  regularBrowser: boolean;
   requiresReconnect: boolean;
   error: string | null;
   lastSyncAt: string | null;
@@ -160,9 +161,9 @@ export function LinkedInContactsConnection({
         </div>
         {(!data?.connected || data.requiresReconnect || signingIn) && (
           <p className="text-xs text-muted-foreground">
-            A separate LinkedIn window opens on this PC. Enter your password and
-            any verification there. 1a2o stores the resulting session encrypted;
-            it does not save your password or send your contacts to AI.
+            {data?.regularBrowser
+              ? "LinkedIn opens in your usual browser profile, where your saved password is available."
+              : "This installation uses a separate sign-in window. Your usual Chrome passwords are available with LinkedIn OAuth, which requires a configured Member Data Portability app."}
           </p>
         )}
         {(failure || error) && (
@@ -235,8 +236,10 @@ function connectionMessage(
   if (!data) return "Loading connection…";
   if (signingIn)
     return data.signIn?.phase === "saving"
-      ? "Saving connection…"
+      ? "Verifying contacts access…"
       : "Complete sign-in in the LinkedIn window.";
+  if (data.signIn?.phase === "error")
+    return "Contacts connection could not be confirmed";
   if (!data.connected) return "Not connected";
   if (data.requiresReconnect) return "Reconnect required";
   const count = data.savedCount ?? data.importedSoFar ?? 0;

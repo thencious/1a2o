@@ -1,4 +1,5 @@
 "use client";
+import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import { useEffect, useRef, useState, type HTMLAttributes } from "react";
 import useSWR from "swr";
 import { Clock3, Plus, RefreshCw, Search, X } from "lucide-react";
@@ -12,11 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import { command } from "./agent-command";
 import {
-  AGENT_PANEL_ORDER_KEY,
-  readPanelOrder,
-  orderedAgentPanels,
-  moveAgentPanel,
-} from "@/utils/agents/panel-order";
+  parseSavedOrder,
+  applySavedOrder,
+  moveItem,
+} from "@/utils/workspace/item-order";
 import { AgentScheduleCard } from "./AgentScheduleCard";
 
 import type {
@@ -25,19 +25,19 @@ import type {
   AgentsState,
   AgentsMetadata,
 } from "@/utils/agents/types";
-import { AgentTerminal, type AgentTerminalHandle } from "./AgentTerminal";
+import {
+  AgentTerminal,
+  type AgentTerminalHandle,
+  type AgentTerminalStatus,
+} from "./AgentTerminal";
 
-async function read<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: "no-store" });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Could not load Agents.");
-  return data;
-}
+const AGENT_PANEL_ORDER_KEY = "zenro:agent-panel-order:v1";
+const readAgents = uncachedJsonReader("Could not load Agents.");
 
 export function AgentsWorkspace() {
   const { data, error, mutate } = useSWR<AgentsState>(
     "/api/user/agents",
-    (url) => read<AgentsState>(url),
+    readAgents<AgentsState>,
     { refreshInterval: 2000, revalidateOnFocus: true },
   );
   const {
@@ -46,12 +46,12 @@ export function AgentsWorkspace() {
     mutate: refreshMetadata,
   } = useSWR<AgentsMetadata>(
     "/api/user/agents/metadata",
-    (url) => read<AgentsMetadata>(url),
+    readAgents<AgentsMetadata>,
     { refreshInterval: 15_000, revalidateOnFocus: true },
   );
   const [panelOrder, setPanelOrder] = useState<string[]>(() => {
     try {
-      return readPanelOrder(localStorage.getItem(AGENT_PANEL_ORDER_KEY));
+      return parseSavedOrder(localStorage.getItem(AGENT_PANEL_ORDER_KEY));
     } catch {
       return [];
     }
@@ -128,7 +128,7 @@ export function AgentsWorkspace() {
       setAdding(false);
     }
   };
-  const panels = orderedAgentPanels(
+  const panels = applySavedOrder(
     data?.panels.filter(
       (panel) => !adding || existingPanels.current.has(panel.id),
     ) ?? [],
@@ -140,7 +140,7 @@ export function AgentsWorkspace() {
   };
   const reorder = (target: string) => {
     if (!draggingId) return;
-    const next = moveAgentPanel(
+    const next = moveItem(
       panels.map((panel) => panel.id),
       draggingId,
       target,
@@ -418,6 +418,8 @@ function AgentPane({
     [busy, setBusy] = useState(false),
     [generation, setGeneration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(false);
+  const [terminalStatus, setTerminalStatus] =
+    useState<AgentTerminalStatus>("Connecting");
 
   const terminal = useRef<AgentTerminalHandle>(null),
     saved = useRef(JSON.stringify(panel));
@@ -535,10 +537,26 @@ function AgentPane({
           <span className="text-[10px] text-muted-foreground" role="status">
             {tasks.length
               ? `${tasks.length} scheduled call${tasks.length === 1 ? "" : "s"}`
-              : values.chat_id
-                ? "Connected"
+              : values.chat_id || values.new_chat
+                ? terminalStatus
                 : "Choose chat"}
           </span>
+          {terminalStatus === "CLI exited" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[10px]"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await command({ op: "restart", id: panel.id });
+                  setGeneration((value) => value + 1);
+                })
+              }
+            >
+              Resume CLI
+            </Button>
+          )}
           <Button
             size="icon"
             variant="ghost"
@@ -690,6 +708,7 @@ function AgentPane({
             id={panel.id}
             threadId={values.chat_id || "new"}
             onError={setFailure}
+            onStatus={setTerminalStatus}
             onSession={(session) =>
               setValues((value) =>
                 value.chat_id === session.chat_id

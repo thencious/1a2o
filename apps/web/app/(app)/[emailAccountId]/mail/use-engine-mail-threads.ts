@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 import type { MailClient } from "@inboxzero/mail-core/engine";
@@ -85,30 +84,11 @@ export function useEngineMailThreads({
     if (enabled && liveReady && mailbox.data)
       saveMailboxPreview(previewQuery, mailbox.data);
   }, [enabled, liveReady, previewQuery, mailbox.data]);
-  const [failedAccountIds, setFailedAccountIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!client || !enabled) return;
     client.requestSync(resolvedAccountIds).catch(() => undefined);
   }, [client, enabled, resolvedAccountIds]);
-
-  useEffect(() => {
-    if (!client || !enabled) {
-      setFailedAccountIds((current) => (current.length ? [] : current));
-      return;
-    }
-    if (!mailbox.data?.connection || mailbox.data.connection === "ready") {
-      setFailedAccountIds((current) => (current.length ? [] : current));
-      return;
-    }
-    let cancelled = false;
-    readFailedAccountIds(client, resolvedAccountIds).then((accountIds) => {
-      if (!cancelled) setFailedAccountIds(accountIds);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, enabled, mailbox.data?.connection, resolvedAccountIds]);
 
   const previousThreads = useRef<PreviousThreads>({
     rows: new Map(),
@@ -141,7 +121,9 @@ export function useEngineMailThreads({
       Boolean(client) &&
       mailbox.data?.connection === "ready" &&
       !isMetadataCoverageComplete(mailbox.data.coverage),
-    failedAccountIds,
+    accountConnections: liveReady
+      ? mailbox.data?.accountConnections
+      : undefined,
     labelsByAccount: NO_LABELS_BY_ACCOUNT,
     refetch: async () => {
       await client?.requestSync(resolvedAccountIds);
@@ -195,25 +177,6 @@ function reuseUnchangedThreads(
   previous.rows = rows;
   if (!unchanged) previous.threads = threads;
   return previous.threads;
-}
-
-async function readFailedAccountIds(
-  client: MailClient,
-  accountIds: string[],
-): Promise<string[]> {
-  const diagnostics = await Promise.all(
-    accountIds.map(async (accountId) => {
-      try {
-        return await client.getDiagnostics(accountId);
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return diagnostics.flatMap((diagnostic, index) => {
-    const accountId = accountIds[index];
-    return diagnostic?.connection !== "ready" && accountId ? [accountId] : [];
-  });
 }
 
 function mailboxQueryError(

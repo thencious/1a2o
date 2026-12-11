@@ -1,4 +1,5 @@
 import type { Conversation } from "@/utils/beeper/types";
+import { messagingDisplayName } from "@/utils/contacts/conversation-names";
 import { combinedContactName } from "@/utils/contacts/combine";
 export type ConversationGroup = {
   id: string;
@@ -24,12 +25,19 @@ export function groupConversations(
         const latest = [...members].sort(
           (a, b) => Date.parse(b.time) - Date.parse(a.time),
         )[0];
+        const savedTitle = members.find(
+          (member) => member.network.trim().toLowerCase() === "whatsapp",
+        )
+          ? messagingDisplayName(group.title, "WhatsApp")
+          : group.title;
         return {
           ...latest,
           id: group.id,
           title: combinedContactName([
-            ...members.map((member) => member.title),
-            group.title,
+            ...members.map((member) =>
+              messagingDisplayName(member.title, member.network),
+            ),
+            savedTitle,
           ]),
           unread: members.reduce((sum, item) => sum + item.unread, 0),
           members,
@@ -37,4 +45,11 @@ export function groupConversations(
         };
       }),
   ].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+}
+
+export function conversationHistoryScope(conversation: Conversation) {
+  return JSON.stringify([
+    conversation.id,
+    conversation.members?.map((member) => member.id).sort(),
+  ]);
 }

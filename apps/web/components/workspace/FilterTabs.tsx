@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/context-menu";
 import { cn } from "@/utils";
 
-export type MailSplitTab = {
+export type FilterTab = {
   id: string;
   name: string;
   /** Built-in splits (e.g. All) can't be edited or removed. */
@@ -30,8 +30,8 @@ export type MailSplitTab = {
   style?: CSSProperties;
 };
 
-export type SplitTabsProps = {
-  splits: MailSplitTab[];
+export type FilterTabsProps = {
+  splits: FilterTab[];
   activeSplitId: string | null;
   /** Conversations currently in each split. Missing entries and zeros stay blank. */
   countsById?: ReadonlyMap<string, number>;
@@ -50,7 +50,7 @@ export type SplitTabsProps = {
   className?: string;
 };
 
-export function SplitTabs({
+export function FilterTabs({
   splits,
   activeSplitId,
   countsById,
@@ -64,7 +64,7 @@ export function SplitTabs({
   leading,
   trailing,
   className,
-}: SplitTabsProps) {
+}: FilterTabsProps) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   // The click that ends a drag would otherwise also open the dragged split.
@@ -93,7 +93,7 @@ export function SplitTabs({
   // React moves the dragged tab's node as the order changes.
   const trackPress = (
     event: PointerEvent<HTMLButtonElement>,
-    split: MailSplitTab,
+    split: FilterTab,
   ) => {
     stopTrackingRef.current?.();
     if (!onReorder || !split.reorderable || event.button !== 0) return;

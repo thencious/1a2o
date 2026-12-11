@@ -34,6 +34,7 @@ export function MessageEditor({
       field.current.value.length,
       field.current.value.length,
     );
+    field.current?.scrollIntoView({ block: "nearest" });
   }, []);
   const clear = () => {
     try {
@@ -79,6 +80,12 @@ export function MessageEditor({
   return (
     <form
       onSubmit={save}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      }}
       aria-label="Edit message"
       className="w-[min(24rem,65vw)] max-w-full space-y-2"
     >
@@ -99,11 +106,7 @@ export function MessageEditor({
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            cancel();
-          } else if (event.key === "Enter" && !event.shiftKey) {
+          if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
             event.stopPropagation();
             event.currentTarget.form?.requestSubmit();

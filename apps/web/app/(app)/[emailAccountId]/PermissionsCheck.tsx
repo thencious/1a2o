@@ -84,6 +84,7 @@ export function PermissionsCheck() {
 
   return (
     <AppAlertBanner
+      id={`permissions:${emailAccountId}`}
       variant="warning"
       title="Mailbox permissions required"
       description="Reconnect this mailbox and approve the requested permissions. Your current workspace remains available."

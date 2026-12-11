@@ -220,13 +220,11 @@ group conversations open in the same preview. Account/unread filters, arrow-key
 navigation, older history, replies, and media previews/downloads are included.
 Replies can include one attachment up to 17 MB. Provider limits still apply.
 
-Install and run Beeper Desktop, sign in, and link the messaging accounts there.
-Enable its Desktop API under Settings → Integrations and create an approved
-connection token. Open **Messages → Settings** in 1a2o and paste the
-token. It is validated against the fixed loopback API and stored encrypted under
-ignored `.context/beeper/`. Set `LOCAL_BEEPER_ENABLED=true` and
-`LOCAL_BEEPER_OWNER_ID` to the authorized local app user. Other app users cannot
-access this installation's chats or connection token.
+Set `LOCAL_BEEPER_ENABLED=true` and `LOCAL_BEEPER_OWNER_ID` to the authorized app user's ID. These settings control access to Messages, including independent accounts. On Windows x64, keep Git, Python 3.11+ and Node available to the backend. In onboarding or Messages settings, choose **Connect apps directly**, pick a network and complete sign-in. To manage accounts in Beeper Desktop, choose **Connect with Beeper** and follow the token setup. Both methods can share one inbox. Windows prepares the selected connector on demand. The messaging service and connectors listen on loopback. Local account state is stored under the private `.context/native-messages/` directory.
+
+WhatsApp, Signal and eligible WeChat Web accounts pair with a QR code. LINE uses account sign-in. Telegram requires its own app ID and hash. Browser-based sign-in opens a temporary account-linking window on the host. iMessage requires a Mac. The picker lists unavailable Windows connections, including Snapchat and Viber.
+
+Linking your first direct account alongside Beeper selects **All connections**. Use **Show conversations from** in Messages settings to view just direct connections or the original Beeper inbox, including older Beeper history. Each network determines what history can be retrieved after pairing.
 
 Discord server channels are excluded. Beeper's public API exposes server channels
 and private group DMs under the same group type, so Discord groups are excluded
@@ -238,11 +236,9 @@ seconds. Draft text stays in this browser when switching threads or reloading.
 Message submissions use durable receipts and disable automatic request retries
 to prevent duplicate sends after an uncertain network response. Media access is
 checked against an authorized conversation and its actual attachment records.
-Beeper must remain running; some networks route through Beeper Cloud according
-to the connection type chosen there. No messaging accounts are linked by merely
-enabling this feature.
+The host must be running to receive and send live messages. Conversations managed by Beeper require Beeper Desktop to be running on the host.
 
-In Messages settings, Startup and recovery can save an existing Beeper recovery key once. The key is encrypted locally and never returned to the browser. Saving verifies it against the currently signed-in Beeper account; later unverified sessions for that account can be recovered through Beeper's documented local API. The background service starts the installed Beeper Desktop app when needed, without passing mailbox/provider credentials to it. Repeated failed key attempts stop until an explicit retry or key change.
+Under **Connect with Beeper**, Startup and recovery can save an existing Beeper recovery key once. The key is encrypted locally and never returned to the browser. Saving verifies it against the currently signed-in Beeper account; later unverified sessions for that account can be recovered through Beeper's documented local API. The background service starts the installed Beeper Desktop app when needed, without passing mailbox/provider credentials to it. Repeated failed key attempts stop until an explicit retry or key change.
 
 Recovery verifies encrypted messaging after sign-in. It does not replace email-code sign-in, renew a rejected Desktop API token, or reset encryption keys. Keep an independent backup of the recovery key; the local encrypted copy depends on this installation's encryption configuration.
 

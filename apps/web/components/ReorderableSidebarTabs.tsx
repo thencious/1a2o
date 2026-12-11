@@ -8,10 +8,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  insertTab,
-  orderedTabs,
-  parseTabOrder,
-} from "@/utils/workspace/tab-order";
+  moveItem,
+  applySavedOrder,
+  parseSavedOrder,
+} from "@/utils/workspace/item-order";
 
 const storageKey = "zenro:sidebar-tab-order:v1";
 const changeEvent = "zenro-sidebar-tab-order";
@@ -29,7 +29,7 @@ export function ReorderableSidebarTabs({
 }) {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null);
   const savedOrder = useMemo(() => {
-    const ids = parseTabOrder(raw);
+    const ids = parseSavedOrder(raw);
     if (!ids.includes("contacts") && ids.includes("messages")) {
       ids.splice(ids.indexOf("messages") + 1, 0, "contacts");
     }
@@ -41,7 +41,7 @@ export function ReorderableSidebarTabs({
     () => /1a2o-Android\//.test(navigator.userAgent),
     () => false,
   );
-  const ordered = orderedTabs(
+  const ordered = applySavedOrder(
     items.filter((item) => !android || item.id !== "agents"),
     unsaved ?? savedOrder,
   );
@@ -101,7 +101,7 @@ export function ReorderableSidebarTabs({
               return;
             event.preventDefault();
             event.stopPropagation();
-            const ids = insertTab(
+            const ids = moveItem(
               ordered.map((item) => item.id),
               source,
               target.id,

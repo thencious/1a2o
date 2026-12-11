@@ -4,7 +4,7 @@ import {existsSync,mkdirSync,writeFileSync,renameSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import pg from '../../apps/web/node_modules/pg/lib/index.js';
-import {initializeBatchQueue,enqueueMessages,claimEmailBatch} from './queue.mjs';
+import {initializeBatchQueue,enqueueMessages,claimEmailBatch,recordArrivalFailure} from './queue.mjs';
 import {jobRetryAt} from './retry-policy.mjs';
 
 const directory=resolve('.context/local-ai');
@@ -31,7 +31,8 @@ function heartbeat(){
   if(!ownsLease)return;
   db.prepare('UPDATE lease SET until=? WHERE id=1 AND owner=?').run(Date.now()+90000,owner);
   const jobs=db.prepare('SELECT COUNT(*) AS total,COALESCE(SUM(done),0) AS done,COALESCE(SUM(CASE WHEN done=0 THEN 1 ELSE 0 END),0) AS pending FROM jobs').get();
-  Object.assign(status,{updatedAt:new Date().toISOString(),jobs,lastError,activeJobs:active.size,newMailSince:new Date(cutoff).toISOString(),backfillBatchSize:10,arrivalPollMs:5000,reservedNewMailSlots:2});
+  const failedArrivals = accounts.map(({id}) => db.prepare('SELECT head_failures,head_retry_at FROM accounts WHERE id=?').get(id)).filter(state => state?.head_failures);
+  Object.assign(status,{updatedAt:new Date().toISOString(),jobs,lastError,failedArrivalAccounts:failedArrivals.length,nextArrivalRetryAt:failedArrivals.length?new Date(Math.min(...failedArrivals.map(state=>state.head_retry_at))).toISOString():null,activeJobs:active.size,newMailSince:new Date(cutoff).toISOString(),backfillBatchSize:10,arrivalPollMs:5000,reservedNewMailSlots:2});
   const path=resolve(directory,'status.json');
   const temporary=path+`.${process.pid}.tmp`;
   writeFileSync(temporary,JSON.stringify(status));
@@ -76,7 +77,7 @@ async function refreshAccounts(){
 
 async function checkNewArrivals(account){
     const state=db.prepare('SELECT * FROM accounts WHERE id=?').get(account.id);
-    if(Date.now()-state.head_at<5000)return;
+    if(Date.now()-state.head_at<5000 || Date.now()<state.head_retry_at)return;
     if(!state.configured){
       status.phase='configuring';heartbeat();
       await call({operation:'setup',emailAccountId:account.id});
@@ -84,14 +85,9 @@ async function checkNewArrivals(account){
     }
     const after=state.head_after || Math.max(0,cutoff-60000);
     const started=state.head_started || Date.now();
-    try{
-      const page=await call({operation:'arrivals',emailAccountId:account.id,after,...(state.head_cursor?{cursor:state.head_cursor}:{})});
-      enqueueMessages(db,account.id,page.messages);
-      db.prepare('UPDATE accounts SET head_cursor=?,head_started=?,head_after=?,head_at=? WHERE id=?').run(page.nextCursor,page.nextCursor?started:0,page.nextCursor?after:Math.max(0,started-60000),page.nextCursor?0:Date.now(),account.id);
-    }catch(error){
-      db.prepare('UPDATE accounts SET head_at=? WHERE id=?').run(Date.now(),account.id);
-      lastError=error.message;
-    }
+    const page=await call({operation:'arrivals',emailAccountId:account.id,after,...(state.head_cursor?{cursor:state.head_cursor}:{})});
+    enqueueMessages(db,account.id,page.messages);
+    db.prepare('UPDATE accounts SET head_cursor=?,head_started=?,head_after=?,head_at=?,head_failures=0,head_retry_at=0 WHERE id=?').run(page.nextCursor,page.nextCursor?started:0,page.nextCursor?after:Math.max(0,started-60000),page.nextCursor?0:Date.now(),account.id);
 }
 
 function startArrivalScan(){
@@ -100,7 +96,7 @@ function startArrivalScan(){
     if(arrivalScans.has(account.id))continue;
     const scan=checkNewArrivals(account).catch(error=>{
       lastError=error.message;
-      db.prepare('UPDATE accounts SET head_at=? WHERE id=?').run(Date.now(),account.id);
+      recordArrivalFailure(db, account.id);
     }).finally(()=>{arrivalScans.delete(account.id);});
     arrivalScans.set(account.id,scan);
   }
@@ -179,7 +175,8 @@ async function tick(){
   }
   const pending=db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE done=0').get().count;
   const unfinished=db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE exhausted=0').get().count;
-  status.phase=priorityPaused||backfillPaused?'model_paused':quota.backfillRemaining<=0?'new_mail_only':(!pending&&!unfinished?'caught_up':'waiting');
+  const discoveryFailed=accounts.some(({id})=>db.prepare('SELECT head_failures FROM accounts WHERE id=?').get(id)?.head_failures);
+  status.phase=priorityPaused||backfillPaused?'model_paused':discoveryFailed?'arrival_retry':quota.backfillRemaining<=0?'new_mail_only':(!pending&&!unfinished?'caught_up':'waiting');
   heartbeat();await Promise.race([...active,delay(1000)]);
 }
 

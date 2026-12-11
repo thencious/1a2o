@@ -1,4 +1,5 @@
 import "server-only";
+import { getAccountRecoveryAction } from "./recovery-action";
 import prisma from "@/utils/prisma";
 import {
   ACCOUNT_DISCONNECTED_ERROR_TYPE,
@@ -11,6 +12,7 @@ type Warning = {
   timestamp: string;
   actionUrl: string;
   actionLabel: string;
+  affectedMailboxes?: { id: string; actionUrl: string; actionLabel: string }[];
 };
 
 export async function readConnectionWarnings(
@@ -28,7 +30,9 @@ export async function readConnectionWarnings(
       select: {
         id: true,
         email: true,
-        account: { select: { disconnectedAt: true, updatedAt: true } },
+        account: {
+          select: { provider: true, disconnectedAt: true, updatedAt: true },
+        },
       },
       orderBy: { email: "asc" },
     }),
@@ -48,74 +52,115 @@ export async function readConnectionWarnings(
     }),
   ]);
   const warnings: Record<string, Warning> = {};
-  const mailbox = mailboxes[0];
+  const identity = (entry: { provider: string; email: string }) =>
+    JSON.stringify([entry.provider, entry.email.trim().toLowerCase()]);
+  const available = new Set(
+    calendars.filter((c) => c.isConnected).map(identity),
+  );
+  const reconnect = new Map(
+    mailboxes.map((m) => [
+      m.id,
+      {
+        id: m.id,
+        email: m.email,
+        updatedAt: m.account.disconnectedAt ?? m.account.updatedAt,
+      },
+    ]),
+  );
+  const owners = new Map(
+    mailboxes.map((m) => [
+      identity({ email: m.email, provider: m.account.provider }),
+      m.id,
+    ]),
+  );
+  for (const c of calendars)
+    owners.set(
+      identity({
+        email: c.emailAccount.email,
+        provider: c.emailAccount.account.provider,
+      }),
+      c.emailAccountId,
+    );
+  // A calendar can have been linked under a different mailbox, even if its
+  // own mailbox has never opened Calendar.
+  const unresolved = calendars.filter(
+    (c) => !available.has(identity(c)) && !owners.has(identity(c)),
+  );
+  if (unresolved.length) {
+    const matches = await prisma.emailAccount.findMany({
+      where: {
+        userId,
+        OR: unresolved.map((c) => ({
+          email: { equals: c.email, mode: "insensitive" as const },
+          account: { provider: c.provider },
+        })),
+      },
+      select: {
+        id: true,
+        email: true,
+        account: { select: { provider: true } },
+      },
+    });
+    for (const m of matches)
+      owners.set(
+        identity({ email: m.email, provider: m.account.provider }),
+        m.id,
+      );
+  }
+  const broken = new Map<string, (typeof calendars)[number]>();
+  for (const c of calendars) {
+    const key = identity(c);
+    if (available.has(key)) continue;
+    const owner = owners.get(key);
+    if (!owner) broken.set(key, c);
+    else if (!reconnect.has(owner))
+      reconnect.set(owner, {
+        id: owner,
+        email: c.email,
+        updatedAt: c.updatedAt,
+      });
+  }
+  const hasCalendarOnly = reconnect.size > mailboxes.length;
+  const accounts = Array.from(reconnect.values());
+  const mailbox = accounts[0];
   if (mailbox) {
-    const actionUrl = `/${mailbox.id}/permissions/consent`;
+    const affectedMailboxes = accounts.map(({ id }) => ({
+      id,
+      ...getAccountRecoveryAction(id),
+    }));
+    const { actionUrl, actionLabel } = affectedMailboxes[0];
     const matchingMessage =
       lastMailboxError?.actionUrl === actionUrl ||
       lastMailboxError?.message.includes(mailbox.email);
     warnings[ACCOUNT_DISCONNECTED_ERROR_TYPE] = {
+      affectedMailboxes,
       message:
-        mailboxes.length > 1
-          ? `${mailboxes.length} mailboxes need to reconnect.`
-          : matchingMessage && lastMailboxError
-            ? lastMailboxError.message
-            : `${mailbox.email} needs to reconnect to resume mail sync.`,
-      timestamp: (
-        mailbox.account.disconnectedAt ?? mailbox.account.updatedAt
-      ).toISOString(),
-      actionUrl: mailboxes.length > 1 ? "/accounts" : actionUrl,
-      actionLabel:
-        mailboxes.length > 1 ? "Manage accounts" : "Reconnect account",
+        accounts.length > 1
+          ? `${accounts.length} ${hasCalendarOnly ? "accounts" : "mailboxes"} need to reconnect.`
+          : hasCalendarOnly
+            ? `${mailbox.email} needs to reconnect to resume calendar sync.`
+            : matchingMessage && lastMailboxError
+              ? lastMailboxError.message
+              : `${mailbox.email} needs to reconnect to resume mail sync.`,
+      timestamp: mailbox.updatedAt.toISOString(),
+      actionUrl: accounts.length > 1 ? "/accounts" : actionUrl,
+      actionLabel: accounts.length > 1 ? "Manage accounts" : actionLabel,
     };
   }
 
-  // One provider account can be authorized under more than one mailbox.
-  const identity = (calendar: (typeof calendars)[number]) =>
-    JSON.stringify([calendar.provider, calendar.email.trim().toLowerCase()]);
-  const available = new Set(
-    calendars.filter((entry) => entry.isConnected).map(identity),
-  );
-  const broken = new Map(
-    calendars
-      .filter(
-        (entry) =>
-          !available.has(identity(entry)) &&
-          !(
-            isMailboxCalendar(entry) &&
-            mailboxes.some(({ id }) => id === entry.emailAccountId)
-          ),
-      )
-      .map((entry) => [identity(entry), entry]),
-  );
   const calendar = broken.values().next().value;
   if (calendar) {
-    const reconnectMailbox = broken.size === 1 && isMailboxCalendar(calendar);
     warnings[CALENDAR_DISCONNECTED_ERROR_TYPE] = {
       message:
         broken.size > 1
           ? `${broken.size} calendar accounts need to reconnect.`
           : `${calendar.email} needs to reconnect to resume calendar sync.`,
       timestamp: calendar.updatedAt.toISOString(),
-      actionUrl: reconnectMailbox
-        ? `/${calendar.emailAccountId}/permissions/consent`
-        : calendarSettingsPath(
-            broken.size === 1 ? calendar.emailAccountId : undefined,
-          ),
-      actionLabel: reconnectMailbox ? "Reconnect account" : "Calendar settings",
+      actionUrl: calendarSettingsPath(
+        broken.size === 1 ? calendar.emailAccountId : undefined,
+      ),
+      actionLabel: "Calendar settings",
     };
   }
   return warnings;
-}
-
-function isMailboxCalendar(calendar: {
-  email: string;
-  provider: string;
-  emailAccount: { email: string; account: { provider: string } };
-}) {
-  return (
-    calendar.emailAccount.account.provider === calendar.provider &&
-    calendar.emailAccount.email.trim().toLowerCase() ===
-      calendar.email.trim().toLowerCase()
-  );
 }

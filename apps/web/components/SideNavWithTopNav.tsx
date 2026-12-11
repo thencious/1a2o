@@ -16,6 +16,7 @@ import {
   SidebarProvider,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { AppBannerOutlet } from "@/app/(app)/AppAlertBanner";
 import { SideNav } from "@/components/SideNav";
 import { SidebarTabNavigation } from "@/components/SidebarTabNavigation";
 import { MessageRulesRuntime } from "@/components/MessageRulesRuntime";
@@ -111,7 +112,12 @@ export function SideNavWithTopNav({
     segments.length === 2 &&
     (segments[1] === "onboarding" || segments[1] === "onboarding-brief")
   )
-    return children;
+    return (
+      <>
+        <AppBannerOutlet />
+        {children}
+      </>
+    );
 
   return (
     <SidebarProvider
@@ -140,7 +146,10 @@ export function SideNavWithTopNav({
           />
         </>
       )}
-      <ContentWrapper>{children}</ContentWrapper>
+      <ContentWrapper>
+        {!isMailRoute && <AppBannerOutlet />}
+        {children}
+      </ContentWrapper>
       <SidebarTabNavigation />
       <MessageRulesRuntime />
       <AttentionRuntime />

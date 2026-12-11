@@ -151,7 +151,7 @@ describe("direct LinkedIn connections", () => {
     expect(result.progress?.contacts).toHaveLength(40);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it("stops at sign-in redirects without sending session cookies to another origin", async () => {
+  it("stops at unrelated redirects without mistaking them for an expired login", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(Response.redirect("https://example.org/", 302));
@@ -159,7 +159,7 @@ describe("direct LinkedIn connections", () => {
       ...options,
       fetcher,
     });
-    expect(result.error?.status).toBe(401);
+    expect(result.error?.status).toBe(302);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it("refuses repeated and unresolved pages instead of publishing incomplete contacts", async () => {

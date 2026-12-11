@@ -4,22 +4,19 @@
   const bootstrap = JSON.parse(
     document.getElementById("inbox-todo-bootstrap").textContent,
   );
-  const taskKey = "still.tasks.v1",
-    revisionKey = "open-inbox-zero.todo.revision",
-    dirtyKey = "open-inbox-zero.todo.dirty",
-    aiKey = "open-inbox-zero.todo.ai";
+  const { key: taskKey, revision: revisionKey, dirty: dirtyKey, baseline: baselineKey } =
+    window.WorkspaceRuntime.storage.tasks;
+  const aiKey = "open-inbox-zero.todo.ai";
   let revision = bootstrap.revision,
     last = JSON.stringify(bootstrap.tasks),
     pending = null,
     busy = false,
     timer = null,
     conflict = false;
-  const requests = new Map();
   const transferChannel =
     typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("zenro-note-task-transfer")
       : null;
-  const baselineKey = "zenro.tasks.saved-baseline";
   let refreshBusy = false;
   try {
     const local = localStorage.getItem(taskKey);
@@ -33,57 +30,14 @@
       if (localStorage.getItem(dirtyKey) === "true") pending = local;
     }
   } catch {}
-  function call(type, input) {
-    return new Promise((resolve, reject) => {
-      const id = crypto.randomUUID(),
-        timer = setTimeout(
-          () => {
-            requests.delete(id);
-            reject(
-              new Error(
-                type === "analyze"
-                  ? "Deadline analysis timed out; check Usage before retrying."
-                  : "Checklist backup is temporarily unavailable.",
-              ),
-            );
-          },
-          type === "analyze" ? 270_000 : type === "save" ? 30_000 : 180_000,
-        );
-      requests.set(id, { resolve, reject, timer });
-      parent.postMessage(
-        { channel: "inbox-todo", type, id, input },
-        location.origin,
-      );
-    });
-  }
-  window.addEventListener("message", (event) => {
-    if (
-      event.origin === location.origin &&
-      event.source === parent &&
-      event.data?.channel === "inbox-todo-notice"
-    ) {
-      calendarStatus(event.data.message);
-      return;
-    }
-    if (
-      event.origin !== location.origin ||
-      event.source !== parent ||
-      event.data?.channel !== "inbox-todo-result"
-    )
-      return;
-    const job = requests.get(event.data.id);
-    if (!job) return;
-    requests.delete(event.data.id);
-    clearTimeout(job.timer);
-    if (event.data.error) job.reject(new Error(event.data.error));
-    else job.resolve(event.data.data);
+  const call = window.WorkspaceRuntime.connectFrame({
+    timeout: (type) => type === "analyze" ? 270_000 : type === "save" ? 30_000 : 180_000,
+    timeoutMessage: (type) => type === "analyze"
+      ? "Deadline analysis timed out; check Usage before retrying."
+      : "Checklist backup is temporarily unavailable.",
+    onNotice: (message) => calendarStatus(message),
   });
-  function status(text) {
-    const element = document.getElementById("storage-status");
-    if (element)
-      element.textContent =
-        window.Onea2oCloud?.displayStatus("tasks", text) || text;
-  }
+  const status = (text) => window.WorkspaceRuntime.showStatus("tasks", text);
   async function flush() {
     clearTimeout(timer);
     timer = null;
@@ -203,15 +157,7 @@
       return result;
     },
     save(tasks) {
-      const originals = new Map(
-        JSON.parse(last).map((item) => [item.id, item]),
-      );
-      for (const task of tasks)
-        if (
-          JSON.stringify({ ...task, updatedAt: undefined }) !==
-          JSON.stringify({ ...originals.get(task.id), updatedAt: undefined })
-        )
-          task.updatedAt = Date.now();
+      window.WorkspaceRuntime.stampChangedItems(tasks, JSON.parse(last));
       const payload = JSON.stringify(tasks);
       if (payload === last && pending === null) {
         checkCalendars(tasks);

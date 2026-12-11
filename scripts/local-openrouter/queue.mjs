@@ -21,7 +21,7 @@ export function initializeBatchQueue(db,now=Date.now()) {
       UPDATE accounts SET cursor=NULL,exhausted=0,head_at=0;
       COMMIT;`);
   }
-  for(const [column,type] of [['head_after','INTEGER NOT NULL DEFAULT 0'],['head_started','INTEGER NOT NULL DEFAULT 0'],['head_cursor','TEXT']]){
+  for(const [column,type] of [['head_after','INTEGER NOT NULL DEFAULT 0'],['head_started','INTEGER NOT NULL DEFAULT 0'],['head_cursor','TEXT'],['head_failures','INTEGER NOT NULL DEFAULT 0'],['head_retry_at','INTEGER NOT NULL DEFAULT 0']]){
     if(!db.prepare('PRAGMA table_info(accounts)').all().some(field=>field.name===column)) db.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
   }
   for(const [column,type] of [['failure_day','TEXT'],['failures_today','INTEGER NOT NULL DEFAULT 0']]) {
@@ -38,6 +38,12 @@ export function enqueueMessages(db,accountId,messages) {
   db.exec('BEGIN IMMEDIATE');
   try {for(const message of messages)insert.run(accountId,message.id,message.threadId,message.receivedAt);db.exec('COMMIT');}
   catch(error){db.exec('ROLLBACK');throw error;}
+}
+
+export function recordArrivalFailure(db, accountId, now = Date.now()) {
+  const { head_failures } = db.prepare('SELECT head_failures FROM accounts WHERE id=?').get(accountId);
+  const retryAt = now + Math.min(60_000, 5_000 * 2 ** Math.min(head_failures, 4));
+  db.prepare('UPDATE accounts SET head_at=?,head_failures=head_failures+1,head_retry_at=? WHERE id=?').run(now, retryAt, accountId);
 }
 
 export function claimEmailBatch(db,{accountId,cutoff,priority,limit=10,now=Date.now()}) {

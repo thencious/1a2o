@@ -1,17 +1,24 @@
 import "server-only";
-import { contactDirectory } from "@/utils/contacts/directory";
+import { nativePreferences } from "@/utils/native-messages/host";
+import { localAccountHealth } from "@/utils/native-messages/client";
+import { loadConversationNames } from "@/utils/contacts/load-conversation-names";
 import { beeperDraftText } from "./draft-text";
 import {
   conversationNameResolver,
   messagingAccountContacts,
+  messagingDisplayName,
 } from "@/utils/contacts/conversation-names";
 import {
+  assertBeeperOwner,
   beeperConnection,
+  beeperInbox,
   beeperSession,
+  legacySession,
   saveBeeperConnection,
   beeperDirectory,
 } from "./connection";
 import { ensureBeeperSession } from "./session-recovery";
+import { beeperRecoveryNeedsAttention } from "./connection-warnings";
 import type { Message } from "@beeper/desktop-api/resources/shared";
 import type { Chat } from "@beeper/desktop-api/resources/chats/chats";
 import { convert } from "html-to-text";
@@ -76,39 +83,88 @@ export async function mentionParticipants(
 }
 
 export async function beeperStatus(userId: string): Promise<BeeperStatus> {
-  const recovery = await ensureBeeperSession(userId);
-  const value = await beeperConnection(userId);
-  if (!value)
-    return { configured: false, running: false, accounts: [], recovery };
-  try {
-    const { client } = await beeperSession(userId);
-    const accounts = await client.accounts.list();
-    return {
-      configured: true,
-      recovery,
-      running: true,
-      accounts: accounts.map((item) => ({
-        id: item.accountID,
-        name:
-          item.user.fullName || item.user.username || item.network || "Account",
-        network: item.network || item.bridge.type,
-        status: item.status,
-      })),
-    };
-  } catch {
-    return {
-      configured: true,
-      recovery,
-      running: false,
-      accounts: [],
-      error:
-        recovery.message ||
-        "Beeper is unavailable. Open Beeper Desktop and check its API connection.",
-    };
+  assertBeeperOwner(userId);
+  const prefs = await nativePreferences();
+  const backend = prefs?.owner === userId ? prefs.backend : "desktop";
+  const useDirect = backend !== "desktop";
+  const useBeeper = backend !== "native" && (backend === "mixed" ||
+    Boolean(await beeperConnection(userId).catch(() => true)));
+  const [directRecovery, beeperRecovery, direct, beeperAccounts] =
+    await Promise.all([
+      useDirect ? ensureBeeperSession(userId, false, "native").catch(() => null) : null,
+      useBeeper ? ensureBeeperSession(userId, false, "desktop").catch(() => null) : null,
+      useDirect ? localAccountHealth(true).catch(() => null) : null,
+      useBeeper ? legacySession(userId).then(({ client }) => client.accounts.list()).catch(() => null) : null,
+    ]);
+
+  const directReady = directRecovery?.phase === "ready";
+  const connectionWarnings: NonNullable<BeeperStatus["connectionWarnings"]> = [];
+  if (useDirect && (!directReady || !direct)) {
+    connectionWarnings.push({
+      id: "direct-service",
+      target: { source: "direct" },
+      message: !directReady && directRecovery?.message
+        ? directRecovery.message
+        : "The direct messaging service is unavailable. 1a2o will keep checking.",
+    });
+  } else if (direct) {
+    for (const network of direct.unavailableNetworks) {
+      connectionWarnings.push({
+        id: `direct-connector:${network.key}`,
+        target: { source: "direct", networkKey: network.key },
+        message: `${network.name} (direct) could not be reached. 1a2o will keep checking.`,
+      });
+    }
+    for (const network of direct.missingLogins) {
+      connectionWarnings.push({
+        id: `direct-login:${network.key}`,
+        target: { source: "direct", networkKey: network.key },
+        message: `${network.name} (direct) needs to reconnect.`,
+      });
+    }
   }
+
+  if (useBeeper) {
+    if (beeperRecovery && beeperRecoveryNeedsAttention(beeperRecovery.phase)) {
+      connectionWarnings.push({
+        id: `beeper-service:${beeperRecovery.phase}`,
+        target: { source: "beeper" },
+        message: beeperRecovery.message,
+      });
+    } else if (!beeperAccounts) {
+      connectionWarnings.push({
+        id: "beeper-service:unavailable",
+        target: { source: "beeper" },
+        message: beeperRecovery?.phase === "offline" ? beeperRecovery.message
+          : "Beeper is unavailable. Open Beeper Desktop and check its API connection.",
+      });
+    }
+  }
+
+  const accounts = [
+    ...(direct?.accounts ?? []).map((item) => ({ item, source: "Direct" as const })),
+    ...(beeperAccounts ?? []).map((item) => ({ item, source: "Beeper" as const })),
+  ].map(({ item, source }) => ({
+    id: item.accountID,
+    name: item.user.fullName || item.user.username || item.network || "Account",
+    network: item.network || item.bridge.type,
+    networkKey: source === "Direct" ? item.bridge.id : undefined,
+    status: item.status,
+    source,
+  }));
+  const running = directReady || beeperAccounts !== null;
+  return {
+    backend,
+    configured: useDirect || useBeeper,
+    running,
+    recovery: beeperRecovery ?? directRecovery ?? undefined,
+    accounts,
+    connectionWarnings,
+    error: running ? undefined : connectionWarnings[0]?.message,
+  };
 }
 async function allowedChat(userId: string, chatId: string) {
-  const result = await beeperSession(userId);
+  const result = await beeperSession(userId, chatId);
   const chat = await result.client.chats.retrieve(chatId);
   if (chat.merge || !allowedConversation(chat, result.settings.groups))
     throw new SafeError(
@@ -120,17 +176,12 @@ export async function listConversations(
   userId: string,
   cursor?: string,
 ): Promise<ConversationPage> {
-  const { client, settings } = await beeperSession(userId);
+  const { client, settings } = await beeperInbox(userId);
   try {
-    const [page, accounts, directory] = await Promise.all([
+    const [page, { accounts, displayName }] = await Promise.all([
       client.chats.list({ limit: 200, cursor, direction: "before" }),
-      client.accounts.list(),
-      contactDirectory(userId).catch(() => ({ accounts: [] })),
+      loadConversationNames(userId, client.accounts.list()),
     ]);
-    const displayName = conversationNameResolver(
-      directory.accounts,
-      messagingAccountContacts(accounts),
-    );
     return {
       items: page.items
         .filter(
@@ -138,9 +189,10 @@ export async function listConversations(
         )
         .map((chat) =>
           conversationRow(
-            { ...chat, title: displayName(chat) },
+            chat,
             accounts,
             previewText(chat.preview),
+            displayName(chat),
           ),
         ),
       cursor: page.oldestCursor,
@@ -351,7 +403,7 @@ export async function editMessage(
   userId: string,
   input: { chatId: string; messageId: string; text: string; revision: string },
 ) {
-  const { client, chat } = await allowedChat(userId, input.chatId);
+  const { client, chat, settings } = await allowedChat(userId, input.chatId);
   const message = await client.messages.retrieve(input.messageId, {
     chatID: chat.id,
   });
@@ -379,7 +431,13 @@ export async function editMessage(
   try {
     updated = await client.messages.update(
       message.id,
-      { chatID: chat.id, text: beeperDraftText(input.text) },
+      {
+        chatID: chat.id,
+        text:
+          settings.backend === "native"
+            ? input.text
+            : beeperDraftText(input.text),
+      },
       { maxRetries: 0 },
     );
   } catch {
@@ -432,7 +490,7 @@ export async function reactToMessage(
   return { updated: true };
 }
 export async function discordGroups(userId: string, cursor?: string) {
-  const { client, settings } = await beeperSession(userId);
+  const { client, settings } = await beeperInbox(userId);
   const items: { id: string; title: string; approved: boolean }[] = [];
   const page = await client.chats.list({
     limit: 200,
@@ -453,7 +511,7 @@ export async function setDiscordGroup(
   chatId: string,
   include: boolean,
 ) {
-  const { client, settings } = await beeperSession(userId);
+  const { client, settings } = await beeperSession(userId, chatId);
   const chat = await client.chats.retrieve(chatId);
   if (!isDiscordConversation(chat) || chat.type !== "group")
     throw new SafeError("Select a Discord private group.");
@@ -474,7 +532,10 @@ export async function sendMessage(
     attachment?: { name: string; mime: string; content: string };
   },
 ) {
-  const { client, chat } = await writableBeeperChat(userId, input.chatId);
+  const { client, chat, settings } = await writableBeeperChat(
+    userId,
+    input.chatId,
+  );
   let text = input.text;
   if (input.mentions?.length) {
     const people = await mentionParticipants(userId, chat.id);
@@ -552,15 +613,28 @@ export async function sendMessage(
         throw new SafeError("The attachment could not be uploaded.");
       uploadID = result.uploadID;
     }
-    const result = await client.messages.send(input.chatId, {
+    const payload = {
       text: text
-        ? beeperDraftText(text, Boolean(input.mentions?.length))
+        ? settings.backend === "native"
+          ? text
+          : beeperDraftText(text, Boolean(input.mentions?.length))
         : undefined,
       ...(input.replyToMessageId
         ? { replyToMessageID: input.replyToMessageId }
         : {}),
       ...(uploadID ? { attachment: { uploadID } } : {}),
-    });
+    };
+    const result =
+      settings.backend === "native"
+        ? await client.messages.send(input.chatId, payload, {
+            headers: {
+              "X-1a2o-Transaction": input.requestId,
+              "X-1a2o-Mentions": JSON.stringify(
+                input.mentions?.map((m) => m.userId) ?? [],
+              ),
+            },
+          })
+        : await client.messages.send(input.chatId, payload);
     await writeFile(
       file,
       JSON.stringify({ digest, phase: "submitted", result }),
@@ -681,7 +755,10 @@ function messageRow(message: Message, chat?: Chat): ChatMessage {
   return {
     id: message.id,
     chatId: message.chatID,
-    sender: message.senderName || message.senderID,
+    sender: messagingDisplayName(
+      message.senderName || message.senderID,
+      chat?.network,
+    ),
     text: plainText(message.text, true),
     editRevision: createHash("sha256")
       .update(

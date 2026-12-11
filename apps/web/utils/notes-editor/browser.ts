@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { redo, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { basicSetup } from "codemirror";
+import type {} from "../desktop-app";
 import { atomicEditorTheme } from "../../vendor/obsidian-editor/src/atomic-theme";
 import { obsidianMarkdown } from "../../vendor/obsidian-editor/src/obsidian/index";
 import "../../vendor/obsidian-editor/src/styles/inline-preview.css";
@@ -107,6 +108,131 @@ class WorkspaceMarkdownEditor {
     this.view.contentDOM.setAttribute("aria-label", "Note text");
     this.view.contentDOM.setAttribute("role", "textbox");
     this.view.contentDOM.setAttribute("aria-multiline", "true");
+    const dropHint = document.createElement("div");
+    dropHint.className = "workspace-file-drop";
+    dropHint.textContent = "Drop files to insert links";
+    dropHint.hidden = true;
+    dropHint.setAttribute("role", "status");
+    main.append(dropHint);
+    let blockedTimer = 0;
+    const nativeFilePath = () => {
+      try {
+        return window.parent.inboxZeroDesktop?.getDroppedFilePath;
+      } catch {
+        return null;
+      }
+    };
+    const isFileDrag = (event: DragEvent) =>
+      event.dataTransfer?.types.some((type) =>
+        ["Files", "text/uri-list"].includes(type),
+      );
+    main.addEventListener(
+      "dragover",
+      (event) => {
+        if (!isFileDrag(event) || !event.dataTransfer) return;
+        window.clearTimeout(blockedTimer);
+        event.preventDefault();
+        event.stopPropagation();
+        const types = event.dataTransfer.types;
+        const canReadPath =
+          nativeFilePath() ||
+          types.includes("text/uri-list") ||
+          types.includes("text/plain");
+        event.dataTransfer.dropEffect = canReadPath ? "copy" : "none";
+        dropHint.dataset.blocked = String(!canReadPath);
+        dropHint.textContent = canReadPath
+          ? "Drop files to insert links"
+          : "⊘  This browser doesn’t share the folder path";
+        dropHint.hidden = false;
+      },
+      true,
+    );
+    main.addEventListener("dragleave", (event) => {
+      if (
+        !(event.relatedTarget instanceof Node) ||
+        !main.contains(event.relatedTarget)
+      )
+        dropHint.hidden = true;
+    });
+    main.addEventListener(
+      "drop",
+      (event) => {
+        window.clearTimeout(blockedTimer);
+        dropHint.hidden = true;
+        if (!event.dataTransfer || !isFileDrag(event)) return;
+        const files = Array.from(event.dataTransfer.files);
+        const urls = (
+          event.dataTransfer.getData("text/uri-list") ||
+          (files.length ? event.dataTransfer.getData("text/plain") : "")
+        )
+          .split(/\r?\n/)
+          .map(toLocalFileUrl)
+          .filter((url): url is string => Boolean(url));
+        if (!files.length && !urls.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const links = files.length
+          ? files.flatMap((file, index) => {
+              let path: string | undefined;
+              try {
+                path = nativeFilePath()?.(file);
+              } catch {}
+              const url =
+                toLocalFileUrl(path) ||
+                (urls.length === files.length ? urls[index] : undefined);
+              return url ? [markdownFileLink(file.name, url)] : [];
+            })
+          : urls.map((url) => {
+              const name =
+                new URL(url).pathname.split("/").filter(Boolean).at(-1) || url;
+              let label = name;
+              try {
+                label = decodeURIComponent(name);
+              } catch {}
+              return markdownFileLink(label, url);
+            });
+        if (
+          !links.length ||
+          (files.length > 0 && links.length < files.length)
+        ) {
+          dropHint.textContent = links.length
+            ? "⊘  Some folder paths are unavailable"
+            : "⊘  This drop doesn’t include a folder path";
+          dropHint.dataset.blocked = "true";
+          dropHint.hidden = false;
+          blockedTimer = window.setTimeout(() => {
+            dropHint.hidden = true;
+            delete dropHint.dataset.blocked;
+            dropHint.textContent = "Drop files to insert links";
+          }, 2200);
+          if (!links.length) return;
+        }
+        const { state } = this.view;
+        const position = this.view.posAtCoords({
+          x: event.clientX,
+          y: event.clientY,
+        });
+        const line = state.doc.lineAt(position ?? state.selection.main.head);
+        const onTitle = line.number === 1 && /^#(?:\s|$)/.test(line.text);
+        const from = onTitle
+          ? line.to
+          : (position ?? state.selection.main.head);
+        const before = state.sliceDoc(line.from, from);
+        const after = state.sliceDoc(from, line.to);
+        const insert =
+          (onTitle ? "\n" : before && !/\s$/.test(before) ? " " : "") +
+          links.join("\n") +
+          (after && !/^\s/.test(after) ? " " : "");
+        this.view.dispatch({
+          changes: { from, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+          userEvent: "input.drop",
+        });
+        this.view.focus();
+      },
+      true,
+    );
   }
   live() {
     const documents = () => this.options.documents?.() ?? [];
@@ -142,6 +268,29 @@ class WorkspaceMarkdownEditor {
           const parsed = new URL(url, location.href);
           if (["https:", "http:", "mailto:"].includes(parsed.protocol))
             window.open(parsed.href, "_blank", "noopener,noreferrer");
+          else if (parsed.protocol === "file:") {
+            const popup = this.popover("Local folder");
+            const field = document.createElement("input");
+            field.readOnly = true;
+            field.value = parsed.href;
+            field.setAttribute("aria-label", "Local folder URL");
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.textContent = "Copy folder link";
+            copy.onclick = () => {
+              navigator.clipboard.writeText(parsed.href).then(
+                () => {
+                  copy.textContent = "Copied";
+                },
+                () => {
+                  field.select();
+                },
+              );
+            };
+            popup.append(field, copy);
+            popup.showPopover();
+            field.select();
+          }
         } catch {}
       },
     });
@@ -337,4 +486,40 @@ class WorkspaceMarkdownEditor {
     return popup;
   }
 }
+
+function toLocalFileUrl(value?: string | null) {
+  const path = value?.trim().replace(/^"(.*)"$/, "$1");
+  if (!path) return;
+  try {
+    if (/^file:\/\//i.test(path)) {
+      const url = new URL(path);
+      return url.href.replace(/[()]/g, (character) =>
+        character === "(" ? "%28" : "%29",
+      );
+    }
+    if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path)) return;
+    const portable = path.replaceAll("\\", "/");
+    const encoded = portable
+      .split("/")
+      .map((part, index) =>
+        index === 0 && /^[a-z]:$/i.test(part)
+          ? part
+          : encodeURIComponent(part).replace(/[()]/g, (character) =>
+              character === "(" ? "%28" : "%29",
+            ),
+      )
+      .join("/");
+    return new URL(
+      encoded.startsWith("//")
+        ? `file:${encoded}`
+        : `file:///${encoded.replace(/^\//, "")}`,
+    ).href;
+  } catch {}
+}
+
+function markdownFileLink(name: string, url: string) {
+  const folder = new URL(".", url).href;
+  return `[${name.replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&")}](${folder})`;
+}
+
 window.WorkspaceMarkdownEditor = WorkspaceMarkdownEditor;

@@ -57,11 +57,7 @@ export function ForwardMessageDialog({
     abort.current = controller;
     try {
       const prepared = await prepareMessageForward(message, controller.signal);
-      if (prepared.attachments.length)
-        prepared.attachments.forEach((file, index) =>
-          submit(index === 0 ? prepared.text : "", file),
-        );
-      else submit(prepared.text, null);
+      submit(prepared.text, prepared.attachments);
       onForwarded(target);
     } catch (error) {
       if (!controller.signal.aborted)

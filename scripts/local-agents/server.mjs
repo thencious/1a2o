@@ -8,6 +8,7 @@ import {resolve, dirname} from 'node:path';
 import {childEnvironment, panelOptions, validOrigin} from './policy.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {panelTaskIds,nextScheduledCallDue} from './scheduled-calls.mjs';
+import {createTerminalReplay} from './terminal-replay.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
 process.loadEnvFile(resolve(root,'apps/web/.env.local'));
@@ -72,7 +73,22 @@ function rpc(method,args={}){
 }
 function save(){writeFileSync(file+'.tmp',JSON.stringify(panels));renameSync(file+'.tmp',file);}
 function emit(id,message){for(const client of clients.get(id)??[])if(client.readyState===1)client.send(JSON.stringify(message));}
-function stopTerminal(id){const entry=terminals.get(id);if(entry){if(!entry.exited)entry.pty.kill();terminals.delete(id);}}
+function stopTerminal(id){
+ const entry=terminals.get(id);
+ if(!entry)return;
+ terminals.delete(id);
+ for(const client of clients.get(id)??[])client.close();
+ if(!entry.exited)entry.pty.kill();
+ entry.replay.terminal.dispose();
+}
+function sizeTerminal(entry,cols,rows){
+ entry.replay.terminal.write('',()=>{
+  if(entry.exited || terminals.get(entry.panelId)!==entry)return;
+  if(entry.replay.terminal.cols===cols && entry.replay.terminal.rows===rows)return;
+  entry.pty.resize(cols,rows);
+  entry.replay.terminal.resize(cols,rows);
+ });
+}
 function startTerminal(panel,cols=80,rows=24){
  if(terminals.has(panel.id))return terminals.get(panel.id);
  if(!panel.chat_id && !panel.new_chat)throw new Error('Choose a chat or create a new one first.');
@@ -80,16 +96,34 @@ function startTerminal(panel,cols=80,rows=24){
  const codexHome=process.env.CODEX_HOME||resolve(process.env.USERPROFILE,'.codex');
  const hasHistory=panel.chat_id && globSync(`**/*${panel.chat_id}*.jsonl`,{cwd:resolve(codexHome,'sessions')}).length>0;
  const fresh=panel.new_chat&&!hasHistory;
- const args=[...(fresh?[]:['resume',panel.chat_id]),'--remote','unix://','--cd',panel.cwd,...(fresh?['-c','tui.status_line=["model-with-reasoning","session-id"]']:[])];
+ const args=[...(fresh?[]:['resume',panel.chat_id]),'--remote','unix://','--cd',panel.cwd,'--no-alt-screen',...(fresh?['-c','tui.status_line=["model-with-reasoning","session-id"]']:[])];
  // Preserve the user's native keymap, approval settings and sandbox.
  const child=pty.spawn(executable,args,{name:'xterm-256color',cols:fresh?120:cols,rows,cwd:panel.cwd,env:{...cleanEnv,TERM:'xterm-256color',COLORTERM:'truecolor'},useConpty:true});
- const entry={pty:child,buffer:'',exited:false,detectSession:fresh,pendingSize:null};terminals.set(panel.id,entry);
+ const replay=createTerminalReplay(fresh?120:cols,rows);
+ const entry={panelId:panel.id,pty:child,replay,sessionOutput:'',exited:false,detectSession:fresh,pendingSize:null};terminals.set(panel.id,entry);
  child.onData(chunk=>{
-  entry.buffer=(entry.buffer+chunk).slice(-2_000_000);
-  if(entry.detectSession){const id=entry.buffer.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];if(id){panel.chat_id=id;entry.detectSession=false;save();emit(panel.id,{type:'session',panel});if(entry.pendingSize)entry.pty.resize(...entry.pendingSize);}}
-  emit(panel.id,{type:'output',data:chunk});
+  if(terminals.get(panel.id)!==entry)return;
+  entry.replay.terminal.write(chunk,()=>{
+   if(terminals.get(panel.id)===entry)emit(panel.id,{type:'output',data:chunk});
+  });
+  if(entry.detectSession){
+   entry.sessionOutput=(entry.sessionOutput+chunk).slice(-2_000_000);
+   const id=entry.sessionOutput.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
+   if(id){
+    panel.chat_id=id;entry.detectSession=false;entry.sessionOutput='';save();emit(panel.id,{type:'session',panel});
+    if(entry.pendingSize)sizeTerminal(entry,...entry.pendingSize);
+   }
+  }
  });
- child.onExit(({exitCode})=>{entry.exited=true;emit(panel.id,{type:'exit',code:exitCode});});
+ child.onExit(({exitCode})=>{
+  if(terminals.get(panel.id)!==entry)return;
+  entry.exited=true;
+  entry.replay.terminal.write('',()=>{
+   if(terminals.get(panel.id)!==entry)return;
+   entry.exitCode=exitCode;
+   emit(panel.id,{type:'exit',code:exitCode});
+  });
+ });
  return entry;
 }
 async function command(input){
@@ -183,23 +217,42 @@ handler=async(request,response)=>{
  }catch(error){response.writeHead(400,{'Content-Type':'application/json'});response.end(JSON.stringify({error:error.message}));}
 };
 const ws=new WebSocketServer({noServer:true,maxPayload:300000});
+const responsiveClients=new WeakSet();
+const heartbeat=setInterval(()=>{
+ for(const client of ws.clients){
+  if(client.readyState!==1)continue;
+  if(!responsiveClients.delete(client)){client.terminate();continue;}
+  client.ping();
+ }
+},25000);
+heartbeat.unref();
+ws.on('close',()=>clearInterval(heartbeat));
 server.on('upgrade',(request,socket,head)=>{
  const url=new URL(request.url,'http://127.0.0.1');const ticket=tickets.get(url.searchParams.get('ticket'));
  if(url.pathname!=='/terminal'||!validOrigin(request.headers.origin,baseUrl)||!ticket||ticket.expires<Date.now()){socket.destroy();return;}
  tickets.delete(url.searchParams.get('ticket'));
  ws.handleUpgrade(request,socket,head,client=>{
+  client.on('error',()=>client.terminate());
   const id=ticket.panelId;const panel=panels.find(item=>item.id===id);
   if(!panel){client.close();return;}
   let entry;
   try{entry=startTerminal(panel);}catch(error){client.send(JSON.stringify({type:'error',message:error.message}));client.close();return;}
-  if(!clients.has(id))clients.set(id,new Set());clients.get(id).add(client);
-  client.send(JSON.stringify({type:'output',data:entry.buffer}));
-  if(panel.chat_id)client.send(JSON.stringify({type:'session',panel}));
-  if(entry.exited)client.send(JSON.stringify({type:'exit',code:0}));
+  responsiveClients.add(client);
+  client.on('pong',()=>responsiveClients.add(client));
+  // Attach at the same point in the parser queue where the snapshot is taken.
+  entry.replay.terminal.write('',()=>{
+   if(client.readyState!==1)return;
+   if(terminals.get(id)!==entry){client.close();return;}
+   if(!clients.has(id))clients.set(id,new Set());clients.get(id).add(client);
+   client.send(JSON.stringify(entry.replay.snapshot()));
+   if(panel.chat_id)client.send(JSON.stringify({type:'session',panel}));
+   if(entry.exitCode!==undefined)client.send(JSON.stringify({type:'exit',code:entry.exitCode}));
+  });
   client.on('message',raw=>{
    try{const message=JSON.parse(raw.toString());
+    if(entry.exited||terminals.get(id)!==entry)return;
     if(message.type==='input'&&typeof message.data==='string'&&message.data.length<=200000)entry.pty.write(message.data);
-    if(message.type==='resize'&&Number.isInteger(message.cols)&&Number.isInteger(message.rows)&&message.cols>=10&&message.cols<=500&&message.rows>=4&&message.rows<=300){if(entry.detectSession)entry.pendingSize=[message.cols,message.rows];else entry.pty.resize(message.cols,message.rows);}
+    if(message.type==='resize'&&Number.isInteger(message.cols)&&Number.isInteger(message.rows)&&message.cols>=10&&message.cols<=500&&message.rows>=4&&message.rows<=300){if(entry.detectSession)entry.pendingSize=[message.cols,message.rows];else sizeTerminal(entry,message.cols,message.rows);}
    }catch(error){client.send(JSON.stringify({type:'error',message:error.message}));}
   });
   client.on('close',()=>{clients.get(id)?.delete(client);if(!clients.get(id)?.size)for(const taskId of panelTaskIds(panel))rpc('editing',{taskId,active:false}).catch(()=>{});});

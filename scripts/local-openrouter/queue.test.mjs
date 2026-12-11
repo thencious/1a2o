@@ -4,7 +4,20 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {claimNextJob,initializeBatchQueue,enqueueMessages,claimEmailBatch} from './queue.mjs';
+import {claimNextJob,initializeBatchQueue,enqueueMessages,claimEmailBatch,recordArrivalFailure} from './queue.mjs';
+
+test('an inbox outage backs off without advancing the discovery checkpoint or delaying other inboxes', () => {
+ const db = new DatabaseSync(':memory:');
+ initializeBatchQueue(db, 100);
+ db.exec("INSERT INTO accounts(id, head_after, head_cursor) VALUES ('a', 123, 'cursor'), ('b', 456, NULL)");
+ for (let i = 0; i < 7; i++) recordArrivalFailure(db, 'a', 100_000 + i * 60_000);
+ const [failed, healthy] = db.prepare('SELECT * FROM accounts ORDER BY id').all();
+ assert.equal(failed.head_after, 123);
+ assert.equal(failed.head_cursor, 'cursor');
+ assert.equal(failed.head_retry_at - failed.head_at, 60_000);
+ assert.equal(healthy.head_retry_at, 0);
+ db.close();
+});
 
 test('claims different messages across connections and resumes an interrupted claim after its lease',()=>{
  const directory=mkdtempSync(join(tmpdir(),'inbox-jobs-'));

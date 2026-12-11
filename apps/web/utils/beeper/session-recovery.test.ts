@@ -17,7 +17,8 @@ vi.mock("./connection", () => ({
   assertBeeperOwner: (id: string) => {
     if (id !== "owner") throw new Error("Owner required");
   },
-  beeperSession: async () => ({ client }),
+  beeperConnection: async () => ({ owner: "owner" }),
+  legacySession: async () => ({ client }),
 }));
 vi.mock("./desktop-startup", () => ({ ensureBeeperDesktop: available }));
 vi.mock("./recovery-settings", () => ({

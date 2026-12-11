@@ -24,6 +24,13 @@ vi.mock("next/link", () => ({
 vi.mock("@/components/ui/sidebar", () => ({
   SidebarTrigger: () => null,
 }));
+const revealWorkspace = vi.hoisted(() => vi.fn());
+vi.mock("@/components/WorkspaceRetention", () => ({
+  useRevealWorkspace: () => revealWorkspace,
+  useVisibleWorkspacePathname: () => "/account-1/mail",
+  useWorkspaceHref: (href: string) => href,
+}));
+vi.mock("@/hooks/useAttention", () => ({ useAttention: () => ({}) }));
 
 afterEach(cleanup);
 vi.mock("@/hooks/useAppNavigation", () => ({
@@ -65,6 +72,13 @@ function renderSidebar(overrides: Partial<MailSidebarProps> = {}) {
 }
 
 describe("MailSidebar", () => {
+  it("reveals the retained chat when its navigation link is clicked", () => {
+    renderSidebar();
+    const chat = screen.getByRole("link", { name: "Chat" });
+    fireEvent.click(chat);
+    expect(revealWorkspace).toHaveBeenCalledWith(chat.getAttribute("href"));
+  });
+
   it("reports a click on the row for the view that's already open", () => {
     const onNavigate = vi.fn();
     renderSidebar({ activeType: "inbox", onNavigate });

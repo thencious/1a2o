@@ -291,9 +291,11 @@
 .note-dates time,
 .note-date-icon {
   display: inline-flex;
-  gap: 4px;
   align-items: center;
   white-space: nowrap;
+}
+.note-dates time {
+  gap: 2px;
 }
 .note-date-icon svg {
   flex: none;

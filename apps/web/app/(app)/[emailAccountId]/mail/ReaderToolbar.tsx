@@ -14,7 +14,7 @@ import {
   MailReaderToolbar,
   type MailReaderToolbarButton,
 } from "@inboxzero/mail-ui/MailReaderSurface";
-import { MailLabelChip } from "@/app/(app)/[emailAccountId]/mail/MailLabelChip";
+import { LabelChip } from "@/components/workspace/LabelChip";
 import type { EmailMessageCellLabel } from "@/components/EmailMessageCellLabels";
 import { Tooltip } from "@/components/Tooltip";
 import { Button } from "@/components/ui/button";
@@ -79,7 +79,7 @@ export function ReaderToolbar({
       isStarred={isStarred}
       isUnread={isUnread}
       labelChips={labels.map((label) => (
-        <MailLabelChip
+        <LabelChip
           color={label.color}
           href={labelHref(label.id)}
           key={label.id}

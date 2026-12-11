@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 // The menu can fire before the page subscribes (e.g. a window still loading),
 // so hold the request until a listener arrives.
@@ -10,6 +10,7 @@ ipcRenderer.on("desktop:open-settings", () => {
 });
 
 contextBridge.exposeInMainWorld("inboxZeroDesktop", {
+  getDroppedFilePath: (file: File) => webUtils.getPathForFile(file),
   setUnreadCount: (count: number) =>
     ipcRenderer.send("desktop:unread-count", count),
   signalReady: () => ipcRenderer.send("desktop:ready"),

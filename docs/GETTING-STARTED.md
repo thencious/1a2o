@@ -8,12 +8,12 @@
 
 ## First server installation
 
-The host administrator follows [LOCAL-SETUP.md](../LOCAL-SETUP.md) once to provision the backend, configure Google or Microsoft OAuth and enable the provider APIs. Configure optional host services such as Beeper Desktop and OpenRouter here too. Keep API keys on the host.
+The host administrator follows [LOCAL-SETUP.md](../LOCAL-SETUP.md) once to provision the backend, configure Google or Microsoft OAuth and enable the provider APIs. Configure the local messaging owner and optional AI provider here too. Keep API keys on the host.
 
 ## Connect your accounts
 
 1. **Sign in with Gmail or Outlook.** Your first mailbox opens the account setup screen.
-2. **Connect your other accounts.** Each Google or Microsoft approval covers mail and calendar access for that account. Approve contacts access in the same prompt to import its address book when contacts are enabled. You can also connect LinkedIn or, on a host configured for Messages, approve 1a2o in Beeper Desktop and paste its access token. You can skip optional connections and add them later.
+2. **Connect your other accounts.** Each Google or Microsoft approval covers mail and calendar access for that account. Approve contacts access in the same prompt to import its address book when contacts are enabled. You can also connect LinkedIn. Under **Messages**, choose **Connect apps directly** to sign in or pair each app, or **Connect with Beeper** to use the chat accounts you manage in Beeper Desktop. The setup walks you through creating a Beeper access token. You can use both methods together. You can skip optional connections and add them later.
 3. **Open All inboxes.** Mail synchronization starts in the background. Connected calendars and contacts appear in their respective tabs as they sync. Tasks and Notes save locally from the first edit.
 
 To move Tasks and Notes across devices, configure [encrypted sync](SYNC.md). To use ChatGPT in Chat, sign in from the Chat tab. Background AI uses the host's configured provider.

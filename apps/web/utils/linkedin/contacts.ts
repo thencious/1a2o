@@ -33,6 +33,8 @@ const storedConnection = z.object({
   error: z.string().nullable(),
   account: z.custom<ContactAccount>(),
 });
+const legacyRedirectMessage =
+  "LinkedIn needs you to sign in or complete verification. Reconnect to continue; saved contacts are retained.";
 const locks = new Map<string, Promise<unknown>>();
 
 export async function linkedInContactsStatus(userId: string) {
@@ -66,7 +68,10 @@ export async function linkedInContactsStatus(userId: string) {
             ? new Date(saved.cooldownUntil).toISOString()
             : null,
         requiresReconnect,
-        error: saved.error,
+        error:
+          !requiresReconnect && saved.error === legacyRedirectMessage
+            ? "Waiting to recheck LinkedIn contacts automatically."
+            : saved.error,
         lastSyncAt: saved.account.fetchedAt,
         nextSyncAt: requiresReconnect
           ? null
@@ -147,6 +152,7 @@ export async function connectLinkedInContacts(userId: string, token: string) {
       result = null;
     }
     const now = Date.now();
+    const previous = result ? null : await read(userId);
     await save(userId, {
       userId,
       token,
@@ -161,9 +167,11 @@ export async function connectLinkedInContacts(userId: string, token: string) {
         name: "LinkedIn connections",
         network: "LinkedIn",
         source: "linkedin-portability",
-        contacts: result?.contacts ?? [],
-        pages: result?.pages ?? 0,
-        fetchedAt: result ? new Date(now).toISOString() : null,
+        contacts: result?.contacts ?? previous?.account.contacts ?? [],
+        pages: result?.pages ?? previous?.account.pages ?? 0,
+        fetchedAt: result
+          ? new Date(now).toISOString()
+          : (previous?.account.fetchedAt ?? null),
       },
     });
     return linkedInContactsStatus(userId);
@@ -176,7 +184,7 @@ export async function syncLinkedInContacts(userId: string, force = false) {
       now = Date.now();
     if (
       !saved ||
-      linkedInRequiresReconnect(saved) ||
+      (linkedInRequiresReconnect(saved) && !force) ||
       now < (saved.cooldownUntil ?? 0) ||
       now < (force ? saved.lastAttemptAt + 60_000 : saved.nextSyncAt)
     )
@@ -225,6 +233,7 @@ export async function syncLinkedInContacts(userId: string, force = false) {
       const result = await readLinkedInConnections(saved.token);
       await save(userId, {
         ...saved,
+        requiresReconnect: false,
         error: null,
         cooldownUntil: undefined,
         lastAttemptAt: now,
@@ -266,8 +275,10 @@ export async function disconnectLinkedInContacts(userId: string) {
 }
 
 function linkedInRequiresReconnect(saved: z.infer<typeof storedConnection>) {
-  if (saved.requiresReconnect) return true;
-  if (!saved.browserSession) return false;
+  if (!saved.browserSession) return saved.requiresReconnect;
+  // Old releases could not distinguish an unrelated redirect from a login prompt.
+  if (saved.requiresReconnect && saved.error !== legacyRedirectMessage)
+    return true;
   const now = Date.now() / 1000;
   return !saved.browserSession.cookies.some(
     (cookie) =>

@@ -144,6 +144,8 @@ export const conversationSummarySchema = z.object({
 });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
+const mailboxConnectionSchema = z.enum(["ready", "offline", "blocked_auth"]);
+
 export const mailboxViewSchema = z.object({
   conversations: z.array(conversationSummarySchema),
   counts: z.object({
@@ -153,7 +155,10 @@ export const mailboxViewSchema = z.object({
   }),
   nextPage: z.string().nullable(),
   coverage: z.array(coverageSchema),
-  connection: z.enum(["ready", "offline", "blocked_auth"]).optional(),
+  connection: mailboxConnectionSchema.optional(),
+  accountConnections: z
+    .record(accountIdSchema, mailboxConnectionSchema)
+    .optional(),
 });
 export type MailboxView = z.infer<typeof mailboxViewSchema>;
 

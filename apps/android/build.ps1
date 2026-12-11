@@ -32,4 +32,6 @@ $artifact=Join-Path $artifacts '1a2o-android.apk'
 $apk=if($Release) {'app/build/outputs/apk/release/app-release.apk'} else {'app/build/outputs/apk/debug/app-debug.apk'}
 Copy-Item -LiteralPath (Join-Path $project $apk) -Destination $artifact -Force
 Write-Host "Installable APK: $artifact"
-Get-FileHash -LiteralPath $artifact -Algorithm SHA256
+$checksum = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+"$checksum  $(Split-Path -Leaf $artifact)" | Set-Content -LiteralPath "$artifact.sha256" -Encoding ascii
+Write-Host "SHA-256: $checksum"

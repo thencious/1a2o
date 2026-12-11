@@ -1,4 +1,4 @@
-﻿
+
 import {createRoot} from 'react-dom/client';
 import {MessagesWorkspace} from '../../../apps/web/app/(app)/[emailAccountId]/messages/MessagesWorkspace';
 const now=Date.now();
@@ -20,7 +20,7 @@ history.supported=[
 {...initial('supported'),id:'m5',text:'Great. The team is excited to get this into people’s hands.',time:new Date(now-3_000_000).toISOString()},
 ];
 const sends:any[]=[];const receipts:any={};let reactions=0,recalls=0;
-const fixture={sends,history,
+const fixture={sends,history,scheduledMessages:[] as {chatId:string}[],
  send:(input:any)=>new Promise(resolve=>{sends.push({input,resolve});}),
  release:(index:number,fail=false)=>{const row=sends[index];if(fail){row.resolve({serverError:'Delivery could not be confirmed.'});return;}const message={id:`final-${index}`,chatId:row.input.chatId,sender:'You',replyToMessageId:row.input.replyToMessageId,text:row.input.text,time:new Date().toISOString(),outgoing:true,deleted:false,attachments:[],status:'PENDING',canReact:false,canRecall:false};receipts[`pending-${index}`]=message;row.resolve({data:{pendingMessageID:`pending-${index}`,chatID:row.input.chatId}});},
  confirm:(index:number,seen?:boolean)=>{const message=receipts[`pending-${index}`];Object.assign(message,{status:'SUCCESS',seen,readReceipts:message.chatId==='supported',canReact:message.chatId==='supported',canRecall:message.chatId==='supported'});if(!history[message.chatId].some((m:any)=>m.id===message.id))history[message.chatId].push(message);},
@@ -34,6 +34,7 @@ window.fetch=async(input:any)=>{
  if(url.pathname.endsWith('/groups'))data=[];else if(url.pathname.endsWith('/participants'))data={supported:false,participants:[]};else if(url.pathname.endsWith('/status'))data={configured:true,running:true,accounts:conversations.map(c=>({id:c.id,name:c.account,network:c.network,status:'connected'}))};
  else if(url.pathname.endsWith('/conversations'))data={items:conversations,hasMore:false,cursor:null};
  else if(url.pathname.endsWith('/thread')){const chatId=url.searchParams.get('chatId')!;data={items:history[chatId].map((m:any)=>({...m})),hasMore:false,cursor:null};}
+ else if(url.pathname.endsWith('/scheduled'))data=fixture.scheduledMessages.filter(row=>row.chatId===url.searchParams.get('chatId'));
  else if(url.pathname.endsWith('/receipt'))data=receipts[url.searchParams.get('pendingId')!];
  else if(url.pathname.includes('/automation'))data={enabled:false,working:false,rules:[]};
  else data={items:[],accounts:[],contacts:[],enabled:false};

@@ -13,12 +13,26 @@ export function readMessageDrafts(
     const key = storage.key(i);
     if (!key?.startsWith(messageDraftPrefix)) continue;
     const id = key.slice(messageDraftPrefix.length);
-    const text = storage.getItem(key) || "";
-    if (!text.trim()) continue;
-    const at = Number(storage.getItem(updatedPrefix + id));
-    result[id] = { text, updatedAt: Number.isFinite(at) && at > 0 ? at : 0 };
+    const draft = readMessageDraft(storage, id);
+    if (draft) result[id] = draft;
   }
   return result;
+}
+
+export function readMessageDraft(
+  storage: Storage,
+  id: string,
+): MessageDraft | undefined {
+  const text = storage.getItem(messageDraftPrefix + id) || "";
+  if (!text.trim()) return;
+  const at = Number(storage.getItem(updatedPrefix + id));
+  return { text, updatedAt: Number.isFinite(at) && at > 0 ? at : 0 };
+}
+
+export function draftIdFromStorageKey(key: string) {
+  for (const prefix of [messageDraftPrefix, updatedPrefix]) {
+    if (key.startsWith(prefix)) return key.slice(prefix.length);
+  }
 }
 
 export function saveMessageDraft(

@@ -27,11 +27,9 @@ import type {
 } from "../../chat-rule-state";
 import {
   buildProviderRuleActionFields,
-  buildHiddenRuleNotFoundError,
-  buildVisibleOrgManagedRuleError,
   loadRuleSnapshotAfterWrite,
+  readRuleForChange,
   trackRuleToolCall,
-  validateRuleWasReadRecently,
 } from "./shared";
 
 export const updateRuleTool = ({
@@ -103,73 +101,49 @@ export const updateRuleTool = ({
       await previousUpdate;
       trackRuleToolCall({ tool: "update_rule", email, logger });
       try {
-        const readValidationError = validateRuleWasReadRecently({
+        const resultOfRead = await readRuleForChange(
           ruleName,
           getRuleReadState,
-        });
-
-        if (readValidationError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: readValidationError,
-          });
-        }
-
-        const rule = await prisma.rule.findUnique({
-          where: { name_emailAccountId: { name: ruleName, emailAccountId } },
-          select: {
-            id: true,
-            name: true,
-            enabled: true,
-            updatedAt: true,
-            organizationRuleId: true,
-            instructions: true,
-            from: true,
-            to: true,
-            subject: true,
-            conditionalOperator: true,
-            emailAccount: {
-              select: {
-                rulesRevision: true,
+          () =>
+            prisma.rule.findUnique({
+              where: {
+                name_emailAccountId: { name: ruleName, emailAccountId },
               },
-            },
-            actions: {
               select: {
-                type: true,
-                content: true,
-                label: true,
+                id: true,
+                name: true,
+                enabled: true,
+                updatedAt: true,
+                organizationRuleId: true,
+                instructions: true,
+                from: true,
                 to: true,
-                cc: true,
-                bcc: true,
                 subject: true,
-                url: true,
-                folderName: true,
-                delayInMinutes: true,
+                conditionalOperator: true,
+                emailAccount: {
+                  select: {
+                    rulesRevision: true,
+                  },
+                },
+                actions: {
+                  select: {
+                    type: true,
+                    content: true,
+                    label: true,
+                    to: true,
+                    cc: true,
+                    bcc: true,
+                    subject: true,
+                    url: true,
+                    folderName: true,
+                    delayInMinutes: true,
+                  },
+                },
               },
-            },
-          },
-        });
-
-        if (!rule) {
-          return buildHiddenRuleNotFoundError();
-        }
-
-        if (rule.organizationRuleId) {
-          return buildVisibleOrgManagedRuleError();
-        }
-
-        const staleReadError = validateRuleWasReadRecently({
-          ruleName,
-          getRuleReadState,
-          currentRulesRevision: rule.emailAccount.rulesRevision,
-          currentRuleUpdatedAt: rule.updatedAt,
-        });
-        if (staleReadError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: staleReadError,
-          });
-        }
+            }),
+        );
+        if (resultOfRead.error) return resultOfRead.error;
+        const { rule } = resultOfRead;
 
         if (hasPendingRuleDeletion?.(rule.name)) {
           return hideToolErrorFromUser({

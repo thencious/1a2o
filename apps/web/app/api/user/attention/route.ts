@@ -4,6 +4,11 @@ import { attentionOwner, readAttention } from "@/utils/attention/store";
 import { attentionCounts } from "@/utils/attention/policy";
 import { readDesktopActivation } from "@/utils/attention/desktop-activation.mjs";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
+import {
+  healthPath,
+  readHealth,
+  healthWarnings,
+} from "@/utils/attention/inbound-health.mjs";
 
 export const GET = withAuth("attention", async (request) => {
   if (request.auth.userId !== attentionOwner())
@@ -12,6 +17,10 @@ export const GET = withAuth("attention", async (request) => {
   return NextResponse.json(
     {
       enabled: true,
+      inboundWarnings: healthWarnings(
+        readHealth(healthPath(localWorkspaceRoot(), request.auth.userId)),
+        Date.now(),
+      ),
       counts: attentionCounts(state),
       through: Date.now(),
       activation: readDesktopActivation(localWorkspaceRoot()),

@@ -1,4 +1,4 @@
-export function parseTabOrder(raw: string | null): string[] {
+export function parseSavedOrder(raw: string | null): string[] {
   try {
     const value: unknown = JSON.parse(raw ?? "[]");
     return Array.isArray(value) && value.every((id) => typeof id === "string")
@@ -9,7 +9,7 @@ export function parseTabOrder(raw: string | null): string[] {
   }
 }
 
-export function orderedTabs<T extends { id: string }>(
+export function applySavedOrder<T extends { id: string }>(
   items: T[],
   saved: string[],
 ): T[] {
@@ -25,17 +25,20 @@ export function orderedTabs<T extends { id: string }>(
   return [...result, ...remaining.values()];
 }
 
-export function insertTab(
+export function moveItem(
   ids: string[],
   source: string,
   target: string,
-  side: "before" | "after",
+  side?: "before" | "after",
 ): string[] {
-  if (source === target || !ids.includes(source) || !ids.includes(target))
-    return ids;
-  const remaining = ids.filter((id) => id !== source);
+  const from = ids.indexOf(source);
+  const to = ids.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return ids;
+  const position = side ?? (from < to ? "after" : "before");
+  const remaining = [...ids];
+  remaining.splice(from, 1);
   remaining.splice(
-    remaining.indexOf(target) + (side === "after" ? 1 : 0),
+    remaining.indexOf(target) + Number(position === "after"),
     0,
     source,
   );

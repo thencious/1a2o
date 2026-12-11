@@ -1,20 +1,18 @@
 import { Link, Section, Text } from "@react-email/components";
+import {
+  BookingDetails,
+  type BookingTimeDetails,
+} from "./components/booking-details";
 import { BookingEmailLayout } from "./components/booking-email-layout";
 
-export type GuestBookingRescheduledEmailProps = {
+export type GuestBookingRescheduledEmailProps = BookingTimeDetails & {
   cancelUrl: string;
   rescheduleUrl: string;
   eventTitle: string;
-  formattedTime: string;
   previousFormattedTime: string;
   guestName: string;
   hostName: string;
   location?: string | null;
-  dateMonth?: string;
-  dateDay?: string;
-  dateWeekday?: string;
-  timeRange?: string;
-  timezoneLabel?: string;
   meetingLink?: string | null;
 };
 
@@ -22,23 +20,18 @@ export default function GuestBookingRescheduledEmail({
   cancelUrl,
   rescheduleUrl,
   eventTitle,
-  formattedTime,
   previousFormattedTime,
   guestName,
   hostName,
   location,
-  dateMonth,
-  dateDay,
-  dateWeekday,
-  timeRange,
-  timezoneLabel,
   meetingLink,
+  ...timing
 }: GuestBookingRescheduledEmailProps) {
   const meetingTitle = `${eventTitle} with ${hostName}`;
   return (
     <BookingEmailLayout
       headline={`Your meeting with ${hostName} was rescheduled`}
-      subline={formattedTime}
+      subline={timing.formattedTime}
     >
       <Section className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
         <Text className="m-0 text-[13px] font-medium text-amber-800">
@@ -56,45 +49,7 @@ export default function GuestBookingRescheduledEmail({
         Here are the new details:
       </Text>
 
-      <Section className="mb-5 overflow-hidden rounded-2xl border border-gray-200">
-        <Section className="bg-[#FAFBFD] px-6 py-4">
-          <table>
-            <tr>
-              {dateMonth && dateDay ? (
-                <td className="pr-4">
-                  <Section className="w-[60px] rounded-xl border border-gray-200 bg-white py-1.5 text-center">
-                    <Text className="m-0 text-[10px] font-semibold uppercase tracking-wider text-red-600">
-                      {dateMonth}
-                    </Text>
-                    <Text className="m-0 text-[22px] font-semibold leading-none text-gray-900">
-                      {dateDay}
-                    </Text>
-                    {dateWeekday ? (
-                      <Text className="m-0 mt-1 text-[10px] text-gray-500">
-                        {dateWeekday}
-                      </Text>
-                    ) : null}
-                  </Section>
-                </td>
-              ) : null}
-              <td>
-                <Text className="m-0 text-[16px] font-medium tracking-tight text-gray-900">
-                  {meetingTitle}
-                </Text>
-                {timeRange || timezoneLabel ? (
-                  <Text className="m-0 mt-1 text-[13px] text-gray-600">
-                    {[timeRange, timezoneLabel].filter(Boolean).join(" · ")}
-                  </Text>
-                ) : (
-                  <Text className="m-0 mt-1 text-[13px] text-gray-600">
-                    {formattedTime}
-                  </Text>
-                )}
-              </td>
-            </tr>
-          </table>
-        </Section>
-
+      <BookingDetails title={meetingTitle} {...timing}>
         {meetingLink || location ? (
           <Section className="px-6 py-3">
             {meetingLink ? (
@@ -115,7 +70,7 @@ export default function GuestBookingRescheduledEmail({
             ) : null}
           </Section>
         ) : null}
-      </Section>
+      </BookingDetails>
 
       <Section className="mb-6">
         {meetingLink ? (

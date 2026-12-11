@@ -1,53 +1,19 @@
 import { NextResponse } from "next/server";
-import { withEmailProvider } from "@/utils/middleware";
+import { mailboxReadRoute } from "@/utils/mail-api/mailbox-read";
 import {
   searchRequestSchema,
   searchResultSchema,
   mailHttpErrorResponse,
 } from "@inboxzero/mail-core/protocol/mail-http";
-import {
-  accountMismatchResponse,
-  bodyAccountMismatchResponse,
-  mailRequestId,
-  sourceFailureResponse,
-  unsupportedVersionResponse,
-} from "@/utils/mail-api/authorization";
-import { createEmailProviderMailboxSource } from "@/utils/mail-api/source";
+import { sourceFailureResponse } from "@/utils/mail-api/authorization";
 
-export const POST = withEmailProvider(
+export const POST = mailboxReadRoute(
   "mail/v1/search",
-  async (request, context) => {
-    const params = await context.params;
-    const body = await request.json();
-    const requestId = mailRequestId(request, body);
-    const mismatch = accountMismatchResponse(
-      request,
-      params.accountId,
-      requestId,
-    );
-    if (mismatch) return mismatch;
-    const version = unsupportedVersionResponse(requestId, body.protocolVersion);
-    if (version) return version;
-    const parsed = searchRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        mailHttpErrorResponse({ requestId, code: "invalid", retryable: false }),
-        { status: 400 },
-      );
-    }
-    const bodyMismatch = bodyAccountMismatchResponse(
-      request.auth.emailAccountId,
-      parsed.data,
-      requestId,
-    );
-    if (bodyMismatch) return bodyMismatch;
-    const source = createEmailProviderMailboxSource({
-      provider: request.emailProvider,
-      accountId: request.auth.emailAccountId,
-    });
+  searchRequestSchema,
+  async ({ source, data, requestId, signal }) => {
     const result = await source.search({
-      ...parsed.data,
-      signal: request.signal,
+      ...data,
+      signal,
     });
     if ("status" in result && result.status === "unsupported") {
       return NextResponse.json(
@@ -62,7 +28,7 @@ export const POST = withEmailProvider(
     if (result.status !== "ok") return sourceFailureResponse(result, requestId);
     return NextResponse.json(
       searchResultSchema.parse({
-        protocolVersion: parsed.data.protocolVersion,
+        protocolVersion: data.protocolVersion,
         requestId,
         ...result.value,
       }),

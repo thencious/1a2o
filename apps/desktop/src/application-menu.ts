@@ -5,8 +5,7 @@ import {
   Menu,
   type MenuItemConstructorOptions,
 } from "electron";
-
-const PRODUCT_NAME = "1a2o";
+import { productName } from "../package.json";
 
 export function configureDesktopApplicationMenu({
   checkForUpdates,
@@ -26,7 +25,7 @@ export function configureDesktopApplicationMenu({
   platform?: NodeJS.Platform;
 }) {
   app.setAboutPanelOptions({
-    applicationName: PRODUCT_NAME,
+    applicationName: productName,
     applicationVersion: app.getVersion(),
   });
 
@@ -51,7 +50,7 @@ export function configureDesktopApplicationMenu({
           recordDiagnosticsItem,
           { type: "separator" },
           {
-            label: `About ${PRODUCT_NAME}`,
+            label: `About ${productName}`,
             click: () => app.showAboutPanel(),
           },
         ];
@@ -59,9 +58,9 @@ export function configureDesktopApplicationMenu({
     ...(platform === "darwin"
       ? [
           {
-            label: PRODUCT_NAME,
+            label: productName,
             submenu: [
-              { label: `About ${PRODUCT_NAME}`, role: "about" },
+              { label: `About ${productName}`, role: "about" },
               { type: "separator" },
               checkForUpdatesItem,
               { type: "separator" },
@@ -69,11 +68,11 @@ export function configureDesktopApplicationMenu({
               { type: "separator" },
               { role: "services" },
               { type: "separator" },
-              { label: `Hide ${PRODUCT_NAME}`, role: "hide" },
+              { label: `Hide ${productName}`, role: "hide" },
               { role: "hideOthers" },
               { role: "unhide" },
               { type: "separator" },
-              { label: `Quit ${PRODUCT_NAME}`, role: "quit" },
+              { label: `Quit ${productName}`, role: "quit" },
             ],
           } satisfies MenuItemConstructorOptions,
         ]

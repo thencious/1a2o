@@ -1,3 +1,4 @@
+import { productName } from "../package.json";
 import { app, dialog, Notification } from "electron";
 import type { AppUpdater, UpdateInfo } from "electron-updater";
 import { captureDesktopError } from "./sentry";
@@ -80,7 +81,7 @@ export async function checkForDesktopUpdatesManually(
     await dialog.showMessageBox({
       type: "info",
       message: "Updates are unavailable in development builds",
-      detail: "Install a released version of 1a2o to receive updates.",
+      detail: `Install a released version of ${productName} to receive updates.`,
     });
     return false;
   }
@@ -106,7 +107,7 @@ export async function checkForDesktopUpdatesManually(
       await dialog.showMessageBox({
         type: "info",
         message: "You're up to date",
-        detail: `1a2o ${app.getVersion()} is the latest version.`,
+        detail: `${productName} ${app.getVersion()} is the latest version.`,
       });
       return true;
     }
@@ -121,9 +122,9 @@ export async function checkForDesktopUpdatesManually(
 
     await dialog.showMessageBox({
       type: "info",
-      message: `Downloading 1a2o ${result.updateInfo.version}`,
+      message: `Downloading ${productName} ${result.updateInfo.version}`,
       detail:
-        "You can keep using 1a2o. Restart to Update will appear in the app menu when it's ready.",
+        `You can keep using ${productName}. Restart to Update will appear in the app menu when it's ready.`,
     });
     return true;
   } catch (error) {
@@ -196,7 +197,7 @@ function notifyUpdateReady(version: string) {
     if (!Notification.isSupported()) return;
     new Notification({
       title: "Update ready to install",
-      body: `Restart 1a2o to finish updating to ${version}.`,
+      body: `Restart ${productName} to finish updating to ${version}.`,
     }).show();
   } catch (error) {
     logDesktopUpdateError(error);
@@ -213,7 +214,7 @@ async function promptToInstallDownloadedUpdate(
     defaultId: 0,
     cancelId: 1,
     message: "An update is ready to install",
-    detail: `1a2o ${downloadedVersion} has been downloaded. Restart now to finish updating.`,
+    detail: `${productName} ${downloadedVersion} has been downloaded. Restart now to finish updating.`,
   });
   if (response === 0) {
     prepareToQuit();

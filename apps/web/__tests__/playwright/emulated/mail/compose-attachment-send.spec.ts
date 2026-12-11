@@ -32,12 +32,13 @@ test("sends a new message with an image attachment", async ({
   });
 });
 
-test("sends a new message with an attachment too large for one request", async ({
+test("sends a new message with a dropped attachment too large for one request", async ({
   page,
 }, testInfo) => {
   test.setTimeout(ATTACHMENT_SEND_TIMEOUT_MS + 120_000);
   await sendAndVerifyAttachment(page, {
     subject: `Large attachment send ${testInfo.retry}`,
+    drop: true,
     file: {
       name: "large-example.bin",
       mimeType: "application/octet-stream",
@@ -56,9 +57,11 @@ async function sendAndVerifyAttachment(
   {
     subject,
     file,
+    drop,
   }: {
     subject: string;
     file: { name: string; mimeType: string; buffer: Buffer };
+    drop?: boolean;
   },
 ) {
   const { conversations, emailAccountId } = await openMail(page);
@@ -69,10 +72,31 @@ async function sendAndVerifyAttachment(
     .fill("recipient@example.com");
   await page.keyboard.press("Enter");
   await dialog.getByPlaceholder("Subject").fill(subject);
-  await dialog
-    .getByRole("textbox", { name: "Email message" })
-    .fill("Here is the file.");
-  await dialog.getByTestId("compose-attachments-input").setInputFiles(file);
+  const editor = dialog.getByRole("textbox", { name: "Email message" });
+  await editor.fill("Here is the file.");
+  if (drop) {
+    const transfer = await page.evaluateHandle(
+      ({ base64, name, mimeType }) => {
+        const data = new DataTransfer();
+        const bytes = Uint8Array.from(atob(base64), (char) =>
+          char.charCodeAt(0),
+        );
+        data.items.add(new File([bytes], name, { type: mimeType }));
+        return data;
+      },
+      {
+        base64: file.buffer.toString("base64"),
+        name: file.name,
+        mimeType: file.mimeType,
+      },
+    );
+    await editor.dispatchEvent("dragover", { dataTransfer: transfer });
+    await expect(dialog.getByText("Drop files to attach")).toBeVisible();
+    await editor.dispatchEvent("drop", { dataTransfer: transfer });
+    await transfer.dispose();
+  } else {
+    await dialog.getByTestId("compose-attachments-input").setInputFiles(file);
+  }
   const attachments = dialog.getByRole("list", { name: "Attachments" });
   await expect(attachments).toContainText(file.name);
   await expect(attachments.locator("li[aria-busy]")).toHaveCount(0, {

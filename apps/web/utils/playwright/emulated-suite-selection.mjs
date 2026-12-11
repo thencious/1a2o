@@ -203,8 +203,7 @@ export function selectChangedPlaywrightTargets(changedFilesInput, appRoot) {
   }
 
   if (productFiles.length) {
-    const { dependenciesBySuite, sharedDependencies } =
-      getDependenciesBySuite(appRoot);
+    let graph;
     const uncoveredFiles = [];
     const focusedSharedFiles = [];
 
@@ -237,10 +236,11 @@ export function selectChangedPlaywrightTargets(changedFilesInput, appRoot) {
         }
       }
 
+      graph ??= createSuiteGraph(appRoot);
       const affectedSuites = directlyAffectedSuites.length
         ? directlyAffectedSuites
         : fullSuites.filter((suite) =>
-            dependenciesBySuite.get(suite).files.has(file.appPath),
+            graph.dependencies(suite).has(file.appPath),
           );
 
       if (!affectedSuites.length) {
@@ -251,12 +251,10 @@ export function selectChangedPlaywrightTargets(changedFilesInput, appRoot) {
       for (const suite of affectedSuites) {
         const canNarrow =
           fileExists &&
-          !sharedDependencies.has(file.appPath) &&
+          !graph.shared.has(file.appPath) &&
           !suiteEntryFiles.get(suite).includes(file.appPath);
         const features = canNarrow
-          ? dependenciesBySuite
-              .get(suite)
-              .features.filter(({ files }) => files.has(file.appPath))
+          ? graph.features(suite).filter(({ files }) => files.has(file.appPath))
           : [];
         if (features.length) {
           for (const { target } of features) targetFiles.add(target);
@@ -316,32 +314,34 @@ function getDirectlyAffectedSuites(appPath) {
   );
 }
 
-function getDependenciesBySuite(appRoot) {
-  const importsByFile = new Map();
-
+function createSuiteGraph(appRoot) {
+  const imports = new Map();
+  const resolutions = new Map();
+  const moduleGraph = { imports, resolutions };
+  const collect = (files) => collectDependencies(files, appRoot, moduleGraph);
+  const shared = collect(sharedAppEntryFiles);
+  const bySuite = new Map();
+  const features = new Map();
   return {
-    sharedDependencies: collectDependencies(
-      sharedAppEntryFiles,
-      appRoot,
-      importsByFile,
-    ),
-    dependenciesBySuite: new Map(
-      fullSuites.map((suite) => [
-        suite,
-        {
-          files: collectDependencies(
-            [...sharedAppEntryFiles, ...suiteEntryFiles.get(suite)],
-            appRoot,
-            importsByFile,
-          ),
-          features: getFeatureCoverage(suite, appRoot, importsByFile),
-        },
-      ]),
-    ),
+    shared,
+    dependencies(suite) {
+      if (!bySuite.has(suite)) {
+        bySuite.set(
+          suite,
+          new Set([...shared, ...collect(suiteEntryFiles.get(suite))]),
+        );
+      }
+      return bySuite.get(suite);
+    },
+    features(suite) {
+      if (!features.has(suite))
+        features.set(suite, getFeatureCoverage(suite, appRoot, moduleGraph));
+      return features.get(suite);
+    },
   };
 }
 
-function getFeatureCoverage(suite, appRoot, importsByFile) {
+function getFeatureCoverage(suite, appRoot, moduleGraph) {
   const target = getPlaywrightTargetPath(suite);
   const coveragePath = path.join(appRoot, target, "coverage.json");
   if (!existsSync(coveragePath)) return [];
@@ -378,12 +378,12 @@ function getFeatureCoverage(suite, appRoot, importsByFile) {
     files: collectDependencies(
       coverage[spec.slice(target.length + 1)],
       appRoot,
-      importsByFile,
+      moduleGraph,
     ),
   }));
 }
 
-function collectDependencies(entryFiles, appRoot, importsByFile) {
+function collectDependencies(entryFiles, appRoot, moduleGraph) {
   const dependencies = new Set();
   const pendingFiles = [...entryFiles];
 
@@ -392,7 +392,7 @@ function collectDependencies(entryFiles, appRoot, importsByFile) {
     if (dependencies.has(file)) continue;
     dependencies.add(file);
 
-    const imports = getLocalImports(file, appRoot, importsByFile);
+    const imports = getLocalImports(file, appRoot, moduleGraph);
     for (const importedFile of imports) {
       if (!dependencies.has(importedFile)) pendingFiles.push(importedFile);
     }
@@ -401,26 +401,28 @@ function collectDependencies(entryFiles, appRoot, importsByFile) {
   return dependencies;
 }
 
-function getLocalImports(file, appRoot, importsByFile) {
-  const cachedImports = importsByFile.get(file);
+function getLocalImports(file, appRoot, moduleGraph) {
+  const cachedImports = moduleGraph.imports.get(file);
   if (cachedImports) return cachedImports;
 
   const absolutePath = path.join(appRoot, file);
   if (!existsSync(absolutePath) || !statSync(absolutePath).isFile()) {
-    importsByFile.set(file, []);
+    moduleGraph.imports.set(file, []);
     return [];
   }
 
   const source = readFileSync(absolutePath, "utf8");
   const importedFiles = ts.preProcessFile(source, true, true).importedFiles;
   const resolvedImports = importedFiles
-    .map(({ fileName }) => resolveLocalImport(fileName, file, appRoot))
+    .map(({ fileName }) =>
+      resolveLocalImport(fileName, file, appRoot, moduleGraph.resolutions),
+    )
     .filter(Boolean);
-  importsByFile.set(file, resolvedImports);
+  moduleGraph.imports.set(file, resolvedImports);
   return resolvedImports;
 }
 
-function resolveLocalImport(importPath, importer, appRoot) {
+function resolveLocalImport(importPath, importer, appRoot, resolutions) {
   let candidate;
   if (importPath.startsWith("@/")) {
     candidate = importPath.slice(2);
@@ -430,10 +432,17 @@ function resolveLocalImport(importPath, importer, appRoot) {
     return;
   }
 
+  candidate = normalizePath(candidate);
+  if (!resolutions.has(candidate))
+    resolutions.set(candidate, findModule(candidate, appRoot));
+  return resolutions.get(candidate);
+}
+
+function findModule(candidate, appRoot) {
   for (const extension of sourceExtensions) {
     const file = `${candidate}${extension}`;
     const absolutePath = path.join(appRoot, file);
-    if (existsSync(absolutePath) && statSync(absolutePath).isFile()) {
+    if (statSync(absolutePath, { throwIfNoEntry: false })?.isFile()) {
       return normalizePath(file);
     }
   }
@@ -441,7 +450,7 @@ function resolveLocalImport(importPath, importer, appRoot) {
   for (const extension of sourceExtensions.slice(1)) {
     const file = path.join(candidate, `index${extension}`);
     const absolutePath = path.join(appRoot, file);
-    if (existsSync(absolutePath) && statSync(absolutePath).isFile()) {
+    if (statSync(absolutePath, { throwIfNoEntry: false })?.isFile()) {
       return normalizePath(file);
     }
   }

@@ -10,6 +10,7 @@
     "**/*.css"
   ],
   "exports": {
+    "./connection-notice": "./src/connection-notice.ts",
     "./MailApp": "./src/MailApp.tsx",
     "./MailBody": "./src/MailBody.tsx",
     "./MailProductFrame": "./src/MailProductFrame.tsx",

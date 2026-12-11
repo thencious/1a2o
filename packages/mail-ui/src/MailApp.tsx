@@ -8,6 +8,7 @@ import type {
   ConversationSummary,
 } from "@inboxzero/mail-core/queries";
 import type { MailUiHost } from "./host";
+import { mailEngineConnectionCopy } from "./connection-notice";
 import { MailMessageBody } from "./MailBody";
 import { MailProductFrame } from "./MailProductFrame";
 import { MailboxThreadList, MailReaderPane } from "./MailboxSurface";
@@ -27,10 +28,12 @@ type MailAccountSummary = {
 export function MailApp({
   accountIds,
   accounts,
+  productName,
   host,
 }: {
   accountIds: string[];
   accounts?: MailAccountSummary[];
+  productName: string;
   host: MailUiHost;
 }) {
   const client = useMailClient();
@@ -96,7 +99,7 @@ export function MailApp({
 
   const sidebar = (
     <aside style={styles.sidebar}>
-      <div style={styles.brand}>Inbox Zero</div>
+      <div style={styles.brand}>{productName}</div>
       {host.compose ? (
         <button
           style={styles.primaryButton}
@@ -364,17 +367,11 @@ function StatusLine({
 }: {
   mailbox: ReturnType<typeof useMailboxWindow>;
 }) {
-  if (mailbox.data?.connection === "blocked_auth") {
+  const notice = mailEngineConnectionCopy(mailbox.data?.connection);
+  if (notice) {
     return (
       <p role="status" style={styles.status}>
-        Reconnect this account to continue syncing.
-      </p>
-    );
-  }
-  if (mailbox.data?.connection === "offline") {
-    return (
-      <p role="status" style={styles.status}>
-        Waiting to sync. Catch-up will retry automatically.
+        {notice.title} {notice.description}
       </p>
     );
   }

@@ -11,19 +11,7 @@
     };
   // Hydrate both local copies after pairing, even before either tab is visited.
   async function hydrate(workspace) {
-    const key = workspace === "notes" ? "zenro.notes.v1" : "still.tasks.v1",
-      dirty =
-        workspace === "notes"
-          ? "zenro.notes.dirty"
-          : "open-inbox-zero.todo.dirty",
-      baseline =
-        workspace === "notes"
-          ? "zenro.notes.baseline"
-          : "zenro.tasks.saved-baseline",
-      revision =
-        workspace === "notes"
-          ? "zenro.notes.revision"
-          : "open-inbox-zero.todo.revision";
+    const { key, dirty, baseline, revision } = window.WorkspaceRuntime.storage[workspace];
     try {
       const requestedRevision = localStorage.getItem(revision);
       const response = await fetch(

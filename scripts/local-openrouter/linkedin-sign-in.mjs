@@ -1,3 +1,4 @@
+import { selectedBrowser } from "../../apps/web/utils/desktop-browser.mjs";
 import { chromium } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ export async function signIn({ browserType = chromium, send = message => { if (p
   const close = () => browser?.close().catch(() => {});
   process.once("disconnect", close);
   try {
-    browser = await browserType.launch({ channel: "msedge", headless: false, args: ["--window-size=1000,850"] });
+    browser = await browserType.launch({ channel: selectedBrowser() ?? "chrome", headless: false, args: ["--window-size=1000,850"] });
     const context = await browser.newContext();
     const page = await context.newPage();
     let csrf;
@@ -23,7 +24,7 @@ export async function signIn({ browserType = chromium, send = message => { if (p
     while (Date.now() < deadline && browser.isConnected() && !page.isClosed()) {
       const url = new URL(page.url());
       if (url.hostname === "www.linkedin.com" && /^\/(feed|mynetwork)(\/|$)/.test(url.pathname)) {
-        const cookies = (await context.cookies("https://www.linkedin.com")).filter(cookie => ["linkedin.com", ".linkedin.com", "www.linkedin.com", ".www.linkedin.com"].includes(cookie.domain));
+        const cookies = (await context.cookies("https://www.linkedin.com")).filter(cookie => ["linkedin.com", ".linkedin.com", "www.linkedin.com", ".www.linkedin.com"].includes(cookie.domain) && ["li_at", "JSESSIONID"].includes(cookie.name));
         if (["li_at", "JSESSIONID"].every(name => cookies.some(cookie => cookie.name === name && cookie.value))) {
           const userAgent = await page.evaluate(() => navigator.userAgent);
           send({ type: "session", session: { userAgent, csrf: csrf ?? cookies.find(cookie => cookie.name === "JSESSIONID").value.replace(/^"|"$/g, ""), cookies: cookies.map(({ name, value, domain, path, expires }) => ({ name, value, domain, path, expires })) } });

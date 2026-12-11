@@ -13,7 +13,7 @@ vi.mock("@/utils/middleware", () => ({
     (
       _name: string,
       handler: (
-        request: NextRequest & Record<string, unknown>,
+        request: NextRequest,
         context: { params: Promise<{ accountId: string }> },
       ) => Promise<Response>,
     ) =>
@@ -38,6 +38,37 @@ vi.mock("@/utils/middleware", () => ({
 describe("POST /enumeration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ["acc-1", "{", 400, "invalid"],
+    [
+      "acc-1",
+      JSON.stringify({ protocolVersion: 99 }),
+      409,
+      "unsupported_version",
+    ],
+    ["other", "{}", 403, "forbidden"],
+    [
+      "acc-1",
+      JSON.stringify({
+        ...enumerationInput(),
+        protocolVersion: 1,
+        session: { accountId: "other", generation: "g1" },
+      }),
+      403,
+      "forbidden",
+    ],
+  ] as const)("rejects an invalid or foreign read before provider access (%#)", async (accountId, body, status, code) => {
+    const result = await POST(
+      new NextRequest("http://localhost/api/mail", { method: "POST", body }),
+      {
+        params: Promise.resolve({ accountId }),
+      },
+    );
+    expect(result.status).toBe(status);
+    expect(await result.json()).toMatchObject({ error: { code } });
+    expect(getMessagesWithPagination).not.toHaveBeenCalled();
   });
 
   it("returns an adapter-readable throttled envelope for source pauses", async () => {

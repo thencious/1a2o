@@ -31,17 +31,8 @@
   const workspace = location.pathname.endsWith("/notes.html")
     ? "notes"
     : "tasks";
-  const key = workspace === "notes" ? "zenro.notes.v1" : "still.tasks.v1";
-  const dirtyKey =
-    workspace === "notes" ? "zenro.notes.dirty" : "open-inbox-zero.todo.dirty";
-  const revisionKey =
-    workspace === "notes"
-      ? "zenro.notes.revision"
-      : "open-inbox-zero.todo.revision";
-  const baselineKey =
-    workspace === "notes"
-      ? "zenro.notes.baseline"
-      : "zenro.tasks.saved-baseline";
+  const { key, dirty: dirtyKey, revision: revisionKey, baseline: baselineKey } =
+    window.WorkspaceRuntime.storage[workspace];
   if (!localStorage.getItem(key)) localStorage.setItem(key, "[]");
   if (!localStorage.getItem(baselineKey))
     localStorage.setItem(baselineKey, "[]");
@@ -62,12 +53,7 @@
   let syncing = false,
     timer;
   const read = () => JSON.parse(localStorage.getItem(key) || "[]");
-  const status = (value) => {
-    const element = document.getElementById("storage-status");
-    if (element)
-      element.textContent =
-        window.Onea2oCloud?.displayStatus(workspace, value) || value;
-  };
+  const status = (text) => window.WorkspaceRuntime.showStatus(workspace, text);
   const unavailable = () =>
     Promise.reject(
       new Error(
@@ -75,13 +61,7 @@
       ),
     );
   function save(tasks) {
-    const previous = new Map(read().map((item) => [item.id, item]));
-    for (const task of tasks)
-      if (
-        JSON.stringify({ ...task, updatedAt: undefined }) !==
-        JSON.stringify({ ...previous.get(task.id), updatedAt: undefined })
-      )
-        task.updatedAt = Date.now();
+    window.WorkspaceRuntime.stampChangedItems(tasks, read());
     localStorage.setItem(key, JSON.stringify(tasks));
     localStorage.setItem(dirtyKey, "true");
     window.Onea2oCloud?.changed(workspace);
@@ -172,7 +152,7 @@
     configureNtfy: unavailable,
     syncReminders: async () => null,
     async addToNotes(task) {
-      const k = "zenro.notes.v1",
+      const { key: k, dirty } = window.WorkspaceRuntime.storage.notes,
         items = JSON.parse(localStorage.getItem(k) || "[]"),
         id = `task-note-${task.id}`;
       if (items.some((item) => item.id === id)) return { existing: true };
@@ -184,7 +164,7 @@
         updatedAt: Date.now(),
       });
       localStorage.setItem(k, JSON.stringify(items));
-      localStorage.setItem("zenro.notes.dirty", "true");
+      localStorage.setItem(dirty, "true");
       return { existing: false };
     },
     addTask: unavailable,

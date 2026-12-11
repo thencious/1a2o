@@ -10,9 +10,12 @@ import {
   cancelScheduledMessage,
   findScheduledMessage,
   scheduleConversationMessage,
+  sendScheduledMessageNow,
+  updateScheduledMessage,
 } from "@/utils/messages/scheduled";
 import { getEmailAccountWithAi } from "@/utils/user/get";
 import prisma from "@/utils/prisma";
+import { generateConversationDraft } from "@/utils/messages/reply-draft";
 
 export const runMessageCommandAction = actionClient
   .metadata({ name: "runMessageCommand" })
@@ -127,4 +130,66 @@ export const cancelScheduledMessageAction = actionClientUser
   .inputSchema(z.object({ id: z.uuid() }))
   .action(({ ctx: { userId }, parsedInput }) =>
     cancelScheduledMessage(userId, parsedInput.id),
+  );
+
+export const sendScheduledMessageNowAction = actionClientUser
+  .metadata({ name: "sendScheduledMessageNow" })
+  .inputSchema(z.object({ id: z.uuid(), revision: z.iso.datetime() }))
+  .action(({ ctx: { userId, logger }, parsedInput }) =>
+    sendScheduledMessageNow(
+      userId,
+      parsedInput.id,
+      parsedInput.revision,
+      logger,
+    ),
+  );
+
+export const draftConversationReplyAction = actionClientUser
+  .metadata({ name: "draftConversationReply" })
+  .inputSchema(
+    z.object({
+      chatId: z.string().min(1).max(2000),
+      requirements: z.string().max(12_000),
+    }),
+  )
+  .action(({ ctx: { userId }, parsedInput }) =>
+    generateConversationDraft(
+      userId,
+      parsedInput.chatId,
+      parsedInput.requirements,
+    ),
+  );
+
+const scheduledMessageSchema = z.object({
+  chatId: z.string().min(1).max(2000),
+  id: z.uuid(),
+  text: z
+    .string()
+    .min(1)
+    .max(12_000)
+    .refine((s) => !!s.trim()),
+  timezone: z.string().min(1).max(120),
+  when: z.union([
+    z.object({ delayMinutes: z.number().int().positive().max(52_596_000) }),
+    z.object({ localTime: z.string().length(16) }),
+  ]),
+});
+
+export const scheduleLaterMessageAction = actionClientUser
+  .metadata({ name: "scheduleLaterMessage" })
+  .inputSchema(scheduledMessageSchema)
+  .action(({ ctx: { userId }, parsedInput: { when, ...data } }) =>
+    scheduleConversationMessage({ userId, ...data, ...when }),
+  );
+
+export const updateScheduledMessageAction = actionClientUser
+  .metadata({ name: "updateScheduledMessage" })
+  .inputSchema(
+    scheduledMessageSchema.extend({
+      revision: z.iso.datetime(),
+      when: scheduledMessageSchema.shape.when.optional(),
+    }),
+  )
+  .action(({ ctx: { userId }, parsedInput }) =>
+    updateScheduledMessage({ userId, ...parsedInput }),
   );

@@ -6,12 +6,7 @@ import { GroupItemType } from "@/generated/prisma/enums";
 import { saveLearnedPatterns } from "@/utils/rule/learned-patterns";
 import { hideToolErrorFromUser } from "../../tool-error-visibility";
 import type { RuleReadState } from "../../chat-rule-state";
-import {
-  buildHiddenRuleNotFoundError,
-  buildVisibleOrgManagedRuleError,
-  trackRuleToolCall,
-  validateRuleWasReadRecently,
-} from "./shared";
+import { readRuleForChange, trackRuleToolCall } from "./shared";
 
 export const updateLearnedPatternsTool = ({
   email,
@@ -68,53 +63,29 @@ export const updateLearnedPatternsTool = ({
     execute: async ({ ruleName, learnedPatterns }) => {
       trackRuleToolCall({ tool: "update_learned_patterns", email, logger });
       try {
-        const readValidationError = validateRuleWasReadRecently({
+        const resultOfRead = await readRuleForChange(
           ruleName,
           getRuleReadState,
-        });
-
-        if (readValidationError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: readValidationError,
-          });
-        }
-
-        const rule = await prisma.rule.findUnique({
-          where: { name_emailAccountId: { name: ruleName, emailAccountId } },
-          select: {
-            id: true,
-            name: true,
-            updatedAt: true,
-            organizationRuleId: true,
-            emailAccount: {
-              select: {
-                rulesRevision: true,
+          () =>
+            prisma.rule.findUnique({
+              where: {
+                name_emailAccountId: { name: ruleName, emailAccountId },
               },
-            },
-          },
-        });
-
-        if (!rule) {
-          return buildHiddenRuleNotFoundError();
-        }
-
-        if (rule.organizationRuleId) {
-          return buildVisibleOrgManagedRuleError();
-        }
-
-        const staleReadError = validateRuleWasReadRecently({
-          ruleName,
-          getRuleReadState,
-          currentRulesRevision: rule.emailAccount.rulesRevision,
-          currentRuleUpdatedAt: rule.updatedAt,
-        });
-        if (staleReadError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: staleReadError,
-          });
-        }
+              select: {
+                id: true,
+                name: true,
+                updatedAt: true,
+                organizationRuleId: true,
+                emailAccount: {
+                  select: {
+                    rulesRevision: true,
+                  },
+                },
+              },
+            }),
+        );
+        if (resultOfRead.error) return resultOfRead.error;
+        const { rule } = resultOfRead;
 
         const patternsToSave: Array<{
           type: GroupItemType;

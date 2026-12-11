@@ -220,7 +220,7 @@ public final class MainActivity extends Activity {
     private JSONObject request(URI origin,String path,JSONObject body) throws Exception {
         HttpURLConnection connection=(HttpURLConnection)origin.resolve(path).toURL().openConnection();
         connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(12000);connection.setReadTimeout(20000);
-        connection.setRequestProperty("Accept","application/json");connection.setRequestProperty("User-Agent","1a2o-Android/1.0");
+        connection.setRequestProperty("Accept","application/json");connection.setRequestProperty("User-Agent",BuildConfig.CLIENT_USER_AGENT);
         try {
             if(body!=null){connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");try(OutputStream output=connection.getOutputStream()){output.write(body.toString().getBytes(StandardCharsets.UTF_8));}}
             int code=connection.getResponseCode();
@@ -253,7 +253,7 @@ public final class MainActivity extends Activity {
         web=new WebView(this);web.setBackgroundColor(BACKGROUND);content.addView(web,new FrameLayout.LayoutParams(-1,-1));
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" 1a2o-Android/1.0");
+        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT);
         settings.setSupportMultipleWindows(true);settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         workspaceCache=new WorkspaceCache(this,server,CookieManager.getInstance().getCookie(server.toString()));
@@ -331,7 +331,7 @@ public final class MainActivity extends Activity {
         workspaceWarmup=new WebView(this);
         workspaceWarmup.getSettings().setJavaScriptEnabled(true);workspaceWarmup.getSettings().setDomStorageEnabled(true);
         workspaceWarmup.getSettings().setAllowFileAccess(false);workspaceWarmup.getSettings().setAllowContentAccess(false);
-        workspaceWarmup.getSettings().setUserAgentString(workspaceWarmup.getSettings().getUserAgentString()+" 1a2o-Android/1.0");
+        workspaceWarmup.getSettings().setUserAgentString(workspaceWarmup.getSettings().getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT);
         workspaceWarmup.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !sameServer(request.getUrl());}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){return workspaceCache.resource(Uri.parse(LoopbackProxy.mapOrigin(request.getUrl().toString(),browserOrigin,server)),false);}
@@ -343,7 +343,16 @@ public final class MainActivity extends Activity {
 
     private void showMenu(View anchor) {
         PopupMenu menu=new PopupMenu(this,anchor);
-        menu.getMenu().add("Reload").setOnMenuItemClickListener(item->{localWorkspace=false;web.loadUrl(browserOrigin.resolve(homePath).toString());return true;});
+        menu.getMenu().add("Reload").setOnMenuItemClickListener(item -> {
+            String currentUrl = web.getUrl();
+            if (!localWorkspace && currentUrl != null && sameServer(Uri.parse(currentUrl))) {
+                web.reload();
+            } else {
+                localWorkspace = false;
+                web.loadUrl(browserOrigin.resolve(homePath).toString());
+            }
+            return true;
+        });
         menu.getMenu().add("Local Tasks and Notes").setOnMenuItemClickListener(item->{openLocalWorkspace();return true;});
         menu.getMenu().add("Connection details").setOnMenuItemClickListener(item->{new AlertDialog.Builder(this).setTitle("Connected to 1a2o").setMessage(server+"\n\nYour server keeps your accounts and data. Keep it online to sync this device.").setPositiveButton("OK",null).show();return true;});
         menu.getMenu().add(preferences.getBoolean("backgroundNotifications",false)?"Turn off background notifications":"Enable background notifications").setOnMenuItemClickListener(item->{

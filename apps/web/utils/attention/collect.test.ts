@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   mail: vi.fn(),
   messages: vi.fn(),
   chats: vi.fn(),
+  accounts: vi.fn(),
+  contacts: vi.fn(),
   search: vi.fn(),
   tasks: vi.fn(),
   agents: vi.fn(),
@@ -27,15 +29,19 @@ vi.mock("@/utils/email/provider", () => ({
   createEmailProvider: async () => ({ getMessagesWithPagination: mocks.mail }),
 }));
 vi.mock("@/utils/beeper/connection", () => ({
-  beeperSession: async () => ({
+  beeperInbox: async () => ({
     settings: { groups: [] },
     client: {
-      messages: { list: mocks.messages, search: mocks.search },
-      chats: {
-        list: mocks.chats,
-      },
+      chats: { list: mocks.chats },
+      accounts: { list: mocks.accounts },
     },
   }),
+  beeperSession: async () => ({
+    client: { messages: { list: mocks.messages, search: mocks.search } },
+  }),
+}));
+vi.mock("@/utils/contacts/directory", () => ({
+  contactDirectory: mocks.contacts,
 }));
 vi.mock("@/utils/todo/storage", () => ({ getTodoState: mocks.tasks }));
 vi.mock("@/utils/todo/integration-store", () => ({
@@ -66,6 +72,8 @@ beforeEach(() => {
   mocks.mail.mockReset().mockResolvedValue({ messages: [] });
   mocks.messages.mockReset().mockResolvedValue({ items: [], hasMore: false });
   mocks.search.mockReset().mockResolvedValue({ items: [], hasMore: false });
+  mocks.accounts.mockReset().mockResolvedValue([]);
+  mocks.contacts.mockReset().mockResolvedValue({ accounts: [] });
   mocks.chats.mockReset().mockResolvedValue({
     items: [
       {
@@ -156,6 +164,61 @@ it("ignores stale unread messages returned outside the requested checkpoint wind
   );
   expect(result.events).toEqual([]);
   expect(result.counts.messages).toBe(0);
+});
+
+it("uses saved WhatsApp contact names and cleans names on previously queued notifications", async () => {
+  const phone = "+15555550123";
+  mocks.contacts.mockResolvedValue({
+    accounts: [
+      {
+        id: "saved",
+        contacts: [{ id: "person", name: "Alex Lee", phoneNumber: phone }],
+      },
+    ],
+  });
+  mocks.chats.mockResolvedValue({
+    items: [
+      {
+        id: "chat",
+        accountID: "whatsapp",
+        type: "single",
+        network: "WhatsApp",
+        title: `${phone} (WA)`,
+        unreadCount: 1,
+      },
+    ],
+    hasMore: false,
+  });
+  mocks.messages.mockResolvedValue({
+    items: [
+      {
+        id: "new",
+        chatID: "chat",
+        timestamp: new Date(now - 1000).toISOString(),
+        text: "New",
+      },
+    ],
+    hasMore: false,
+  });
+  mocks.state.events.queued = {
+    id: "queued",
+    title: "Jamie (WA) \u00b7 WhatsApp",
+    body: "Queued",
+    tab: "messages",
+    at: now - 3000,
+    path: "/account/messages?chatId=other-chat",
+  };
+
+  const result = await collectAttention(
+    "owner",
+    createScopedLogger("attention-test"),
+  );
+
+  expect(result.events.map((event) => event.title)).toEqual([
+    "Jamie \u00b7 WhatsApp",
+    "Alex Lee \u00b7 WhatsApp",
+  ]);
+  expect(mocks.state.events.queued.title).toBe("Jamie \u00b7 WhatsApp");
 });
 it("keeps the failed source's checkpoint so delivery can catch up", async () => {
   mocks.state.checkpoints["mail:account"] = now - 30_000;

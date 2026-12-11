@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolve } from "node:path";
+import { messagingConnectionWarnings } from "./connection-warnings";
 vi.mock("@/utils/contacts/directory", () => ({
   contactDirectory: async () => ({ accounts: [] }),
 }));
@@ -102,6 +104,74 @@ beforeEach(() => {
   });
 });
 describe("local Beeper integration", () => {
+  it("reports the direct WhatsApp bridge and Beeper account independently", async () => {
+    const local = (...path: string[]) =>
+      resolve(process.cwd(), ".context", "native-messages", ...path);
+    files.set(
+      local("preferences.json"),
+      JSON.stringify({ owner: "owner", backend: "mixed" }),
+    );
+    files.set(
+      local("host.json"),
+      JSON.stringify({ bridges: { whatsapp: { provision: "fixture" } } }),
+    );
+    files.set(
+      local("whatsapp", "install.json"),
+      JSON.stringify({ phase: "ready" }),
+    );
+    files.set(local("whatsapp", "linked.json"), "true");
+    files.set(
+      resolve(process.cwd(), "scripts/native-messages/networks.json"),
+      JSON.stringify({
+        whatsapp: { name: "WhatsApp", port: 29411 },
+      }),
+    );
+    api.accounts.list.mockResolvedValue([
+      {
+        accountID: "beeper-account",
+        network: "WhatsApp",
+        status: "attention_required",
+        user: {},
+      },
+    ]);
+
+    const response = (state: string) =>
+      Response.json({
+        logins: [
+          { id: "direct-account", name: "Direct WhatsApp", state_event: state },
+        ],
+      });
+    const bridge = vi
+      .fn()
+      .mockResolvedValueOnce(response("BAD_CREDENTIALS"))
+      .mockRejectedValueOnce(new Error("Connector unavailable"))
+      .mockResolvedValueOnce(response("CONNECTED"));
+    vi.stubGlobal("fetch", bridge);
+    try {
+      const disconnected = await beeperStatus("owner");
+      expect(disconnected.running).toBe(true);
+      expect(
+        messagingConnectionWarnings(disconnected).map(({ message }) => message),
+      ).toEqual([
+        "WhatsApp (direct) needs to reconnect.",
+        "WhatsApp in Beeper needs attention.",
+      ]);
+      const unavailable = await beeperStatus("owner");
+      expect(
+        messagingConnectionWarnings(unavailable).map(({ message }) => message),
+      ).toEqual([
+        "WhatsApp (direct) could not be reached. 1a2o will keep checking.",
+        "WhatsApp in Beeper needs attention.",
+      ]);
+      const recovered = await beeperStatus("owner");
+      expect(
+        messagingConnectionWarnings(recovered).map(({ message }) => message),
+      ).toEqual(["WhatsApp in Beeper needs attention."]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("protects literal outer quotes at the Beeper send boundary", async () => {
     await sendMessage("owner", {
       chatId: "chat",

@@ -28,8 +28,10 @@ import { AppProviders } from "@/providers/AppProviders";
 import { AssessUser } from "@/app/(app)/[emailAccountId]/assess";
 import { SentryIdentify } from "@/app/(app)/sentry-identify";
 import { AiAutomationStatusBanner } from "@/app/(app)/AiAutomationStatusBanner";
+import { AppBannerProvider } from "./AppAlertBanner";
 import { ErrorMessages } from "@/app/(app)/ErrorMessages";
 import { DesktopMailIndicators } from "@/app/(app)/DesktopMailIndicators";
+import { DesktopBrowserLinks } from "./DesktopBrowserLinks";
 import { DesktopUpdateToast } from "@/app/(app)/DesktopUpdateToast";
 import { ProviderRateLimitBanner } from "@/app/(app)/ProviderRateLimitBanner";
 import { MailEngineRuntime } from "@/utils/mail-engine/MailEngineHost";
@@ -117,25 +119,30 @@ export default async function AppLayout({
         <AppProviders>
           <MailEngineRuntime>
             <WorkspaceRetentionProvider key={session.user.id}>
-              <SideNavWithTopNav
-                defaultOpen={!isClosed}
-                feedbackEnabled={feedbackEnabled}
-                chatSidebarWidth={chatSidebarWidth}
-                sidebarWidth={sidebarWidth}
-              >
-                <DesktopMailIndicators />
-                <DesktopUpdateToast />
-                <AiAutomationStatusBanner />
-                <ErrorMessages
-                  checkBeeper={
-                    process.env.LOCAL_BEEPER_ENABLED === "true" &&
-                    process.env.LOCAL_BEEPER_OWNER_ID === session.user.id
-                  }
-                  checkLinkedIn={bypassPremiumChecks}
-                />
-                <ProviderRateLimitBanner />
-                <WorkspaceRetentionOutlet>{children}</WorkspaceRetentionOutlet>
-              </SideNavWithTopNav>
+              <AppBannerProvider>
+                <SideNavWithTopNav
+                  defaultOpen={!isClosed}
+                  feedbackEnabled={feedbackEnabled}
+                  chatSidebarWidth={chatSidebarWidth}
+                  sidebarWidth={sidebarWidth}
+                >
+                  <DesktopMailIndicators />
+                  <DesktopUpdateToast />
+                  <DesktopBrowserLinks />
+                  <AiAutomationStatusBanner />
+                  <ErrorMessages
+                    checkBeeper={
+                      process.env.LOCAL_BEEPER_ENABLED === "true" &&
+                      process.env.LOCAL_BEEPER_OWNER_ID === session.user.id
+                    }
+                    checkLinkedIn={bypassPremiumChecks}
+                  />
+                  <ProviderRateLimitBanner />
+                  <WorkspaceRetentionOutlet>
+                    {children}
+                  </WorkspaceRetentionOutlet>
+                </SideNavWithTopNav>
+              </AppBannerProvider>
             </WorkspaceRetentionProvider>
             <EmailViewer />
             <SettingsDialog />

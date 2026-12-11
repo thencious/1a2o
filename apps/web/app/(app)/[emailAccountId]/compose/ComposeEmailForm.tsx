@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  EMAIL_ATTACHMENT_LIMITS,
   type EmailAttachmentMetadata,
   EMAIL_INLINE_IMAGE_MIME_TYPES,
 } from "@inboxzero/email-editor/core";
@@ -34,6 +35,7 @@ import { LoadingContent } from "@/components/LoadingContent";
 import { Tooltip } from "@/components/Tooltip";
 import { VoiceInput } from "@/components/voice/VoiceInput";
 import { toastError } from "@/components/Toast";
+import { FileDropHint, useFileDrop } from "@/components/FileDropHint";
 import { Button } from "@/components/ui/button";
 import { getAccountScopedKey } from "@/utils/swr";
 import { useEmailAccountFull } from "@/hooks/useEmailAccountFull";
@@ -427,6 +429,21 @@ function ComposeEmailFormContent({
     isSubmitting,
     replyingToEmail,
   });
+  const { hint: fileDropHint, dropProps } = useFileDrop({
+    disabled:
+      isSubmitting || isDiscarding
+        ? "Wait for this draft to finish"
+        : undefined,
+    onFiles: (files) => {
+      if (
+        files.some((file) => file.size > EMAIL_ATTACHMENT_LIMITS.maxFileBytes)
+      )
+        return "Files must be 10 MB or smaller";
+      addFiles(files, "attachment").catch(() =>
+        toastError({ description: "The dropped files could not be attached." }),
+      );
+    },
+  });
 
   const handleEditorStateChange = (state: EmailEditorState) => {
     removeUnusedInlineAttachments(state.inlineContentIds);
@@ -584,6 +601,7 @@ function ComposeEmailFormContent({
 
   return (
     <form
+      {...dropProps}
       data-inline-reply={isInlineReply || undefined}
       ref={formRef}
       style={
@@ -596,6 +614,7 @@ function ComposeEmailFormContent({
       }
       onSubmit={handleSubmit(onSubmit)}
       className={cn(
+        "relative",
         isComposeWindow
           ? "flex h-full min-h-0 flex-col overflow-hidden [&_[data-email-editor-root]]:min-h-0 [&_[data-email-editor-root]]:flex-1"
           : "space-y-2",
@@ -606,6 +625,7 @@ function ComposeEmailFormContent({
           "space-y-2 border-t border-border pt-4",
       )}
     >
+      <FileDropHint hint={fileDropHint} />
       <ComposeHeaderFields
         isComposeWindow={isComposeWindow}
         isInlineReply={isInlineReply}

@@ -10,7 +10,7 @@ import {
 import type { ChatMessage } from "@/utils/beeper/types";
 import type { MessageMention } from "@/utils/beeper/mentions";
 
-const queues = new Map<string, Promise<void>>();
+const queues = new Map<string, { settled: Promise<void>; lastTime: number }>();
 
 export function useMessageOutbox(chatId: string, onSubmitted: () => void) {
   const { mutate } = useSWRConfig();
@@ -78,84 +78,98 @@ export function useMessageOutbox(chatId: string, onSubmitted: () => void) {
 
   const submit = (
     text: string,
-    attachment: File | null,
+    attachments: File[],
     replyTo?: Pick<ChatMessage, "id" | "sender" | "text"> | null,
     mentions?: MessageMention[],
   ) => {
-    const requestId = crypto.randomUUID();
-    const message: ChatMessage = {
-      id: `local:${requestId}`,
-      chatId,
-      sender: "You",
-      text,
-      replyToMessageId: replyTo?.id,
-      replyToPreview: replyTo
-        ? { sender: replyTo.sender, text: replyTo.text.slice(0, 500) }
-        : undefined,
-      time: new Date().toISOString(),
-      outgoing: true,
-      deleted: false,
-      status: "PENDING",
-      attachments: [],
-    };
-    // The bubble is committed before file encoding or any network request.
-    update((entries) => [
-      ...entries,
-      { requestId, message, attachmentName: attachment?.name },
-    ]);
-    const task = (queues.get(chatId) ?? Promise.resolve()).then(async () => {
-      try {
-        const file = attachment
-          ? {
-              name: attachment.name,
-              mime: attachment.type,
-              content: await fileBase64(attachment),
-            }
-          : undefined;
-        const result = await sendBeeperMessageAction({
+    const previous = queues.get(chatId);
+    const now = Math.max(Date.now(), (previous?.lastTime ?? 0) + 1);
+    // The connected send APIs accept one file per message.
+    const parts = (attachments.length ? attachments : [undefined]).map(
+      (file, index) => {
+        const requestId = crypto.randomUUID();
+        const quote = index === 0 ? replyTo : undefined;
+        const message: ChatMessage = {
+          id: `local:${requestId}`,
           chatId,
-          requestId,
-          text,
-          replyToMessageId: replyTo?.id,
-          attachment: file,
-          ...(mentions?.length ? { mentions } : {}),
-        });
-        if (!result?.data || result.serverError || result.validationErrors)
-          throw new Error(getActionErrorMessage(result ?? {}));
-        await update((entries) =>
-          entries.map((entry) =>
-            entry.requestId === requestId
-              ? {
-                  ...entry,
-                  pendingId: result.data!.pendingMessageID,
-                  receiptChatId: result.data!.chatID,
-                }
-              : entry,
-          ),
-        );
-      } catch (error) {
-        await update((entries) =>
-          entries.map((entry) =>
-            entry.requestId === requestId
-              ? {
-                  ...entry,
-                  error:
-                    error instanceof Error
-                      ? error.message
-                      : "Delivery could not be confirmed.",
-                }
-              : entry,
-          ),
-        );
-        return;
+          sender: "You",
+          text: index === 0 ? text : "",
+          replyToMessageId: quote?.id,
+          replyToPreview: quote
+            ? { sender: quote.sender, text: quote.text.slice(0, 500) }
+            : undefined,
+          time: new Date(now + index).toISOString(),
+          outgoing: true,
+          deleted: false,
+          status: "PENDING",
+          attachments: [],
+        };
+        return {
+          file,
+          entry: { requestId, message, attachmentName: file?.name },
+        };
+      },
+    );
+    // Commit the whole batch before encoding the first file.
+    update((entries) => [...entries, ...parts.map(({ entry }) => entry)]);
+    const task = (previous?.settled ?? Promise.resolve()).then(async () => {
+      for (const [index, { file, entry }] of parts.entries()) {
+        const { requestId, message } = entry;
+        try {
+          const attachment = file
+            ? {
+                name: file.name,
+                mime: file.type,
+                content: await fileBase64(file),
+              }
+            : undefined;
+          const result = await sendBeeperMessageAction({
+            chatId,
+            requestId,
+            text: message.text,
+            replyToMessageId: message.replyToMessageId,
+            attachment,
+            ...(index === 0 && mentions?.length ? { mentions } : {}),
+          });
+          if (!result?.data || result.serverError || result.validationErrors)
+            throw new Error(getActionErrorMessage(result ?? {}));
+          const { pendingMessageID, chatID } = result.data;
+          await update((entries) =>
+            entries.map((entry) =>
+              entry.requestId === requestId
+                ? {
+                    ...entry,
+                    pendingId: pendingMessageID,
+                    receiptChatId: chatID,
+                  }
+                : entry,
+            ),
+          );
+        } catch (error) {
+          await update((entries) =>
+            entries.map((entry) =>
+              entry.requestId === requestId
+                ? {
+                    ...entry,
+                    error:
+                      error instanceof Error
+                        ? error.message
+                        : "Delivery could not be confirmed.",
+                  }
+                : entry,
+            ),
+          );
+          continue;
+        }
+        onSubmitted();
       }
-      onSubmitted();
     });
     // A failed submission must not block the following messages or retry itself.
     const settled = task.catch(() => {});
-    queues.set(chatId, settled);
+    const queue = { settled, lastTime: now + parts.length - 1 };
+    queues.set(chatId, queue);
     settled.finally(() => {
-      if (queues.get(chatId) === settled) queues.delete(chatId);
+      if (queues.get(chatId) === queue) queues.delete(chatId);
     });
   };
   return { outbox, submit };

@@ -161,9 +161,44 @@ export function buildHiddenRuleNotFoundError() {
   });
 }
 
-export function buildVisibleOrgManagedRuleError() {
+function buildVisibleOrgManagedRuleError() {
   return {
     success: false as const,
     error: RULE_MANAGED_BY_ORGANIZATION_ERROR,
   };
+}
+
+type RuleVersion = {
+  organizationRuleId: string | null;
+  updatedAt: Date;
+  emailAccount: { rulesRevision: number };
+};
+
+export async function readRuleForChange<T extends RuleVersion>(
+  ruleName: string,
+  getRuleReadState: (() => RuleReadState | null) | undefined,
+  load: () => Promise<T | null>,
+) {
+  const check = (rule?: T) =>
+    validateRuleWasReadRecently({
+      ruleName,
+      getRuleReadState,
+      currentRulesRevision: rule?.emailAccount.rulesRevision,
+      currentRuleUpdatedAt: rule?.updatedAt,
+    });
+  const unread = check();
+  if (unread)
+    return {
+      error: hideToolErrorFromUser({ success: false, error: unread }),
+    } as const;
+  const rule = await load();
+  if (!rule) return { error: buildHiddenRuleNotFoundError() } as const;
+  if (rule.organizationRuleId)
+    return { error: buildVisibleOrgManagedRuleError() } as const;
+  const stale = check(rule);
+  if (stale)
+    return {
+      error: hideToolErrorFromUser({ success: false, error: stale }),
+    } as const;
+  return { rule } as const;
 }

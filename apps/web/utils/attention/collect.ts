@@ -2,9 +2,11 @@ import "server-only";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import { createEmailProvider } from "@/utils/email/provider";
-import { beeperSession } from "@/utils/beeper/connection";
+import { beeperInbox, beeperSession } from "@/utils/beeper/connection";
 import { allowedConversation } from "@/utils/beeper/conversations";
 import { networkName } from "@/utils/beeper/network";
+import { messagingDisplayName } from "@/utils/contacts/conversation-names";
+import { loadConversationNames } from "@/utils/contacts/load-conversation-names";
 import { getTodoState } from "@/utils/todo/storage";
 import { getTodoIntegration } from "@/utils/todo/integration-store";
 import { taskPolicy } from "@/utils/todo/task-rules";
@@ -19,9 +21,10 @@ import {
   suppressViewedMessages,
 } from "./policy";
 import { readAttention, updateAttention } from "./store";
-import type { AttentionState } from "./types";
+import type { AttentionEvent, AttentionState } from "./types";
 
 const running = new Map<string, Promise<Awaited<ReturnType<typeof collect>>>>();
+const messageTitleSeparator = " \u00b7 ";
 export async function collectAttention(userId: string, logger: Logger) {
   const pending = running.get(userId);
   if (pending) return pending;
@@ -141,13 +144,17 @@ async function collect(userId: string, logger: Logger) {
       enqueueAttention(current, event);
     suppressViewedMessages(current, Date.now());
     current.agents = state.agents;
+    const events = Object.values(current.events)
+      .filter((event) => !event.deliveredAt && !event.readAt)
+      .sort((a, b) => a.at - b.at)
+      .slice(0, 50)
+      .map(normalizePendingMessageTitle);
+    // Windows re-reads these events by ID before displaying them.
+    for (const event of events) current.events[event.id] = event;
     return {
       enabled: true,
       counts: attentionCounts(current),
-      events: Object.values(current.events)
-        .filter((event) => !event.deliveredAt && !event.readAt)
-        .sort((a, b) => a.at - b.at)
-        .slice(0, 50),
+      events,
       errors,
     };
   });
@@ -159,13 +166,14 @@ async function collectMessages(
   now: number,
 ) {
   if (!primary || process.env.LOCAL_BEEPER_ENABLED !== "true") return;
-  const { client, settings } = await beeperSession(userId);
+  const { client, settings } = await beeperInbox(userId);
   const cutoff = state.checkpoints.messages ?? state.startedAt;
   // Search indexing can lag behind the live conversation feed. Read unread
   // conversations directly, with overlap for delayed bridge delivery.
   const since = Math.max(state.startedAt, cutoff - 15 * 60_000);
   let chatCursor: string | undefined;
   const chatCursors = new Set<string>();
+  let names: ReturnType<typeof loadConversationNames> | undefined;
   do {
     const chats = await client.chats.list({
       limit: 200,
@@ -180,10 +188,12 @@ async function collectMessages(
         !allowedConversation(chat, settings.groups)
       )
         continue;
+      const room = await beeperSession(userId, chat.id);
+      let title: string | undefined;
       let cursor: string | undefined;
       const cursors = new Set<string>();
       do {
-        const page = await client.messages.list(chat.id, {
+        const page = await room.client.messages.list(chat.id, {
           cursor,
           direction: "before",
         });
@@ -199,11 +209,22 @@ async function collectMessages(
             at > now
           )
             continue;
+          if (title === undefined) {
+            const { displayName } = await (names ??= loadConversationNames(
+              userId,
+              client.accounts.list().catch(() => []),
+            ));
+            title = displayName(chat);
+          }
+          const name =
+            title ||
+            messagingDisplayName(message.senderName ?? "", chat.network) ||
+            "New message";
           enqueueAttention(state, {
             id: eventId("messages", message.id),
             tab: "messages",
             title: clean(
-              `${chat.title || message.senderName || "New message"} \u00b7 ${networkName(chat.network)}`,
+              `${name}${messageTitleSeparator}${networkName(chat.network)}`,
               160,
             ),
             body: clean(
@@ -234,6 +255,19 @@ async function collectMessages(
   } while (chatCursor);
   state.checkpoints.messages = now;
 }
+
+function normalizePendingMessageTitle(event: AttentionEvent) {
+  if (event.tab !== "messages") return event;
+  const separator = event.title.lastIndexOf(messageTitleSeparator);
+  if (separator < 0) return event;
+  const name = event.title.slice(0, separator);
+  const network = event.title.slice(separator + messageTitleSeparator.length);
+  const displayName = messagingDisplayName(name, network);
+  return displayName === name
+    ? event
+    : { ...event, title: `${displayName}${messageTitleSeparator}${network}` };
+}
+
 function clean(value: string, limit: number) {
   return convert(value, { wordwrap: false })
     .replace(

@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { Download, Play } from "lucide-react";
+import { Download, ImageIcon, Play } from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+const imageRetryDelays = [400, 1500];
 
 export function MessageMedia({
   url,
@@ -21,7 +23,26 @@ export function MessageMedia({
   withHeader?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [image, setImage] = useState<{
+    attempt: number;
+    status: "loading" | "loaded" | "failed";
+  }>({ attempt: 0, status: "loading" });
   const player = useRef<HTMLVideoElement>(null);
+  const imageUrl = image.attempt
+    ? `${url}${url.includes("?") ? "&" : "?"}imageAttempt=${image.attempt}`
+    : url;
+  const retryDelay = imageRetryDelays[image.attempt];
+  const previewUnavailable =
+    image.status === "failed" && retryDelay === undefined;
+
+  useEffect(() => {
+    if (video || image.status !== "failed" || retryDelay === undefined) return;
+    const timer = window.setTimeout(() => {
+      setImage({ attempt: image.attempt + 1, status: "loading" });
+    }, retryDelay);
+    return () => window.clearTimeout(timer);
+  }, [image, retryDelay, video]);
+
   useEffect(() => {
     if (!open || !video) return;
     let wasFullscreen = false;
@@ -42,7 +63,15 @@ export function MessageMedia({
       document.removeEventListener("fullscreenchange", fullscreenChanged);
   }, [open, video]);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next && !video && image.status === "failed") {
+          setImage({ attempt: image.attempt + 1, status: "loading" });
+        }
+        setOpen(next);
+      }}
+    >
       <DialogTrigger asChild>
         <button
           type="button"
@@ -83,16 +112,41 @@ export function MessageMedia({
               </span>
             </>
           ) : (
-            <Image
-              unoptimized
-              width={640}
-              height={360}
-              src={url}
-              alt={name}
-              loading="lazy"
-              className="block max-h-80 max-w-full"
-              style={{ width: "auto", height: "auto", borderRadius: "inherit" }}
-            />
+            <>
+              {image.status !== "loaded" && (
+                <span className="flex min-h-16 w-44 max-w-full items-center gap-2 px-3 text-left text-xs text-muted-foreground">
+                  <ImageIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {previewUnavailable
+                    ? "Preview unavailable"
+                    : "Loading image…"}
+                </span>
+              )}
+              <Image
+                key={imageUrl}
+                unoptimized
+                width={640}
+                height={360}
+                src={imageUrl}
+                alt={name}
+                loading={open ? "eager" : "lazy"}
+                className={
+                  image.status === "loaded"
+                    ? "block max-h-80 max-w-full"
+                    : "absolute inset-0 size-full opacity-0"
+                }
+                style={
+                  image.status === "loaded"
+                    ? { width: "auto", height: "auto", borderRadius: "inherit" }
+                    : undefined
+                }
+                onLoad={() =>
+                  setImage({ attempt: image.attempt, status: "loaded" })
+                }
+                onError={() =>
+                  setImage({ attempt: image.attempt, status: "failed" })
+                }
+              />
+            </>
           )}
         </button>
       </DialogTrigger>
@@ -139,8 +193,9 @@ export function MessageMedia({
               unoptimized
               width={1920}
               height={1080}
-              src={url}
+              src={imageUrl}
               alt={name}
+              loading="eager"
               className="mx-auto max-h-[80dvh] max-w-full"
               style={{ width: "auto", height: "auto" }}
             />

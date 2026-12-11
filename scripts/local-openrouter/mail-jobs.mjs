@@ -1,8 +1,10 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { healthPath } from "../../apps/web/utils/attention/inbound-health.mjs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { runDesktopNotificationsOnce } from "./windows-notifications.mjs";
+import { checkInboundHealth } from "./inbound-health.mjs";
 
 export async function runMailJobsOnce({ secret, fetchImpl = fetch }) {
   if (!secret) throw new Error("Local scheduled mail requires CRON_SECRET");
@@ -43,6 +45,24 @@ async function main() {
   process.on("SIGINT", () => { stopping = true; });
   heartbeat();
   const timer = setInterval(heartbeat, 30_000);
+  const owner = process.env.LOCAL_BEEPER_OWNER_ID || process.env.LOCAL_AGENTS_OWNER_ID;
+  const retryFile = owner && healthPath(root, owner) + ".retry";
+  let checkingInbound = false;
+  async function checkMail() {
+    if (checkingInbound || stopping) return;
+    checkingInbound = true;
+    try {
+      if (retryFile) rmSync(retryFile, { force: true });
+      await checkInboundHealth({ root, owner, secret: process.env.CRON_SECRET, python: process.env.LOCAL_AGENTS_PYTHON });
+      status.inboundMonitorError = null;
+    } catch (error) { status.inboundMonitorError = error.message; }
+    finally { checkingInbound = false; }
+  }
+  void checkMail();
+  const inboundTimer = setInterval(checkMail, 120_000);
+  const retryTimer = setInterval(() => {
+    if (retryFile && existsSync(retryFile)) void checkMail();
+  }, 1000);
   let notificationsRunning = false;
   let linkedInRunning = false;
   const linkedInTimer = setInterval(async () => {
@@ -88,6 +108,8 @@ async function main() {
     }
   } finally {
     clearInterval(timer);
+    clearInterval(inboundTimer);
+    clearInterval(retryTimer);
     clearInterval(notificationsTimer);
     clearInterval(linkedInTimer);
     status.phase = "stopped";

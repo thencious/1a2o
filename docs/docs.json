@@ -202,8 +202,8 @@
     }
   },
   "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
+    "light": "/branding/1a2o.png",
+    "dark": "/branding/1a2o.png"
   },
   "api": {
     "openapi": "openapi.json"

@@ -43,6 +43,48 @@ describe("live connection warnings", () => {
     });
   });
 
+  it("identifies the accounts behind a group warning and removes only recovered accounts", async () => {
+    const mailbox = (id: string, disconnectedAt: Date | null) => ({
+      id,
+      email: `${id}@example.test`,
+      account: { disconnectedAt, updatedAt },
+    });
+    const failed = [
+      mailbox("a", updatedAt),
+      mailbox("c", null),
+      mailbox("e", updatedAt),
+    ];
+    prisma.emailAccount.findMany.mockResolvedValueOnce(failed as never);
+    const group = (await readConnectionWarnings("owner"))[
+      ACCOUNT_DISCONNECTED_ERROR_TYPE
+    ];
+    expect(prisma.emailAccount.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "owner",
+          account: {
+            OR: [{ disconnectedAt: { not: null } }, { refresh_token: null }],
+          },
+        },
+      }),
+    );
+    expect(group).toMatchObject({
+      message: "3 mailboxes need to reconnect.",
+      actionUrl: "/accounts",
+      affectedMailboxes: ["a", "c", "e"].map((id) => ({
+        id,
+        actionUrl: `/${id}/permissions/consent`,
+        actionLabel: "Reconnect account",
+      })),
+    });
+    prisma.emailAccount.findMany.mockResolvedValueOnce([failed[1]] as never);
+    const remaining = (await readConnectionWarnings("owner"))[
+      ACCOUNT_DISCONNECTED_ERROR_TYPE
+    ];
+    expect(remaining.affectedMailboxes).toEqual([group.affectedMailboxes![1]]);
+    expect(remaining.actionUrl).toBe("/c/permissions/consent");
+  });
+
   it("clears a calendar warning when any copy of the same grant works", async () => {
     const expired = {
       email: "work@example.com",
@@ -87,7 +129,7 @@ describe("live connection warnings", () => {
       },
     ] as never);
     expect(
-      (await readConnectionWarnings("user"))[CALENDAR_DISCONNECTED_ERROR_TYPE],
+      (await readConnectionWarnings("user"))[ACCOUNT_DISCONNECTED_ERROR_TYPE],
     ).toMatchObject({ actionUrl: "/mail/permissions/consent" });
 
     prisma.emailAccount.findMany.mockResolvedValue([
@@ -95,5 +137,34 @@ describe("live connection warnings", () => {
     ] as never);
     const warnings = await readConnectionWarnings("user");
     expect(Object.keys(warnings)).toEqual([ACCOUNT_DISCONNECTED_ERROR_TYPE]);
+  });
+  it("uses the matching mailbox when a calendar was linked under another account", async () => {
+    prisma.emailAccount.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: "owner",
+          email: "actual@example.com",
+          account: { provider: "google" },
+        },
+      ] as never);
+    prisma.calendarConnection.findMany.mockResolvedValueOnce([
+      {
+        email: "ACTUAL@example.com",
+        emailAccountId: "other",
+        provider: "google",
+        isConnected: false,
+        updatedAt,
+        emailAccount: {
+          email: "other@example.com",
+          account: { provider: "microsoft" },
+        },
+      },
+    ] as never);
+    const warnings = await readConnectionWarnings("user");
+    expect(Object.keys(warnings)).toEqual([ACCOUNT_DISCONNECTED_ERROR_TYPE]);
+    expect(warnings[ACCOUNT_DISCONNECTED_ERROR_TYPE].actionUrl).toBe(
+      "/owner/permissions/consent",
+    );
   });
 });

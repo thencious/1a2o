@@ -1,7 +1,16 @@
 import "server-only";
 import type { z } from "zod";
 import type { beeperRecoveryPreferences } from "@/utils/actions/beeper.validation";
-import { assertBeeperOwner, beeperSession } from "./connection";
+import {
+  assertBeeperOwner,
+  beeperConnection,
+  legacySession,
+} from "./connection";
+import {
+  nativePreferences,
+  matrixJSON,
+  startHelper,
+} from "@/utils/native-messages/host";
 import { ensureBeeperDesktop } from "./desktop-startup";
 import {
   getBeeperRecoverySettings,
@@ -16,8 +25,53 @@ const checks = new Map<
   { at: number; promise: Promise<BeeperRecoveryStatus> }
 >();
 
-export async function ensureBeeperSession(userId: string, manual = false) {
+export async function ensureBeeperSession(
+  userId: string,
+  manual = false,
+  backend?: "native" | "desktop",
+) {
   assertBeeperOwner(userId);
+  if (backend) return backend === "native" ? checkDirect() : checkLegacy(userId, manual);
+  const preferences = await nativePreferences();
+  const mode = preferences?.owner === userId ? preferences.backend : "desktop";
+  if (mode === "mixed") {
+    const [direct, legacy] = await Promise.allSettled([
+      checkDirect(),
+      checkLegacy(userId, manual),
+    ]);
+    if (legacy.status === "fulfilled" && legacy.value.phase === "ready")
+      return legacy.value;
+    if (direct.status === "fulfilled" && direct.value.phase === "ready")
+      return direct.value;
+    if (legacy.status === "fulfilled") return legacy.value;
+    if (direct.status === "fulfilled") return direct.value;
+    throw new Error("Messaging connections are unavailable.");
+  }
+  return mode === "native" ? checkDirect() : checkLegacy(userId, manual);
+}
+async function checkDirect() {
+  const base = { keyStored: false, autoStart: true, autoVerify: false };
+  try {
+    await matrixJSON("/account/whoami");
+    return { ...base, phase: "ready", message: "Local messaging connected." };
+  } catch {
+    startHelper("runtime");
+    return {
+      ...base,
+      phase: "offline",
+      message: "Local messaging is starting.",
+    };
+  }
+}
+async function checkLegacy(userId: string, manual: boolean) {
+  if (!(await beeperConnection(userId)))
+    return {
+      phase: "connection-required",
+      keyStored: false,
+      autoStart: false,
+      autoVerify: false,
+      message: "Connect your messaging apps directly or with Beeper in Messages settings.",
+    };
   const previous = checks.get(userId);
   if (!manual && previous && Date.now() - previous.at < 30_000)
     return previous.promise;
@@ -40,7 +94,7 @@ export async function ensureBeeperSession(userId: string, manual = false) {
           "Beeper is not available yet. Open Beeper and enable its Desktop API.",
         );
       try {
-        const { client } = await beeperSession(userId);
+        const { client } = await legacySession(userId);
         const setup = await client.app.setup.retrieve();
         return recoverBeeperSession({
           setup,

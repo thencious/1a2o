@@ -155,7 +155,7 @@ public final class NotificationService extends Service {
         connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("Cookie", cookies);
-        connection.setRequestProperty("User-Agent", "1a2o-Android/1.0");
+        connection.setRequestProperty("User-Agent", BuildConfig.CLIENT_USER_AGENT);
         try {
             int status = connection.getResponseCode();
             if (status == 401 || status == 403) { disable(); return null; }

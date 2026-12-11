@@ -1,7 +1,7 @@
 /* Still — browser-local notes and tasks. Editor: TOAST UI (MIT). */
 (() => {
   const $ = (id) => document.getElementById(id);
-  const key = "still.tasks.v1";
+  const { key } = window.WorkspaceRuntime.storage.tasks;
   const checkIcon = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
   const _circleIcon =
     '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>';

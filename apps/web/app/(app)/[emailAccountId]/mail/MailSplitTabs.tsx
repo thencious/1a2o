@@ -8,10 +8,7 @@ import {
   NewSplitDialog,
   type ExistingSplit,
 } from "@/app/(app)/[emailAccountId]/mail/NewSplitDialog";
-import {
-  SplitTabs,
-  type MailSplitTab,
-} from "@/app/(app)/[emailAccountId]/mail/SplitTabs";
+import { FilterTabs, type FilterTab } from "@/components/workspace/FilterTabs";
 import { useSplitCounts } from "@/app/(app)/[emailAccountId]/mail/use-split-counts";
 import type { SystemType } from "@/generated/prisma/enums";
 import { useLabels } from "@/hooks/useLabels";
@@ -58,7 +55,7 @@ export const MailSplitTabs = memo(function MailSplitTabs({
   mailboxType,
   onSelectMailbox,
 }: {
-  splits: (MailSplit & MailSplitTab)[];
+  splits: (MailSplit & FilterTab)[];
   activeSplitId: string | null;
   onSelectSplit: (splitId: string | null) => void;
   onToggleSplit: (splitId: string) => void;
@@ -244,7 +241,7 @@ export const MailSplitTabs = memo(function MailSplitTabs({
 
   return (
     <>
-      <SplitTabs
+      <FilterTabs
         splits={splits}
         countsById={countsById}
         leading={leading}

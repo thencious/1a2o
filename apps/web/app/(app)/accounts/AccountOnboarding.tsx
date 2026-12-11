@@ -2,16 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import useSWR from "swr";
+import { useState } from "react";
 import { AddAccount } from "./AddAccount";
 import type { GetEmailAccountsResponse } from "@/app/api/user/email-accounts/route";
 import { LinkedInContactsConnection } from "@/components/LinkedInContactsConnection";
+import { MessagingConnections } from "@/components/MessagingConnections";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { connectBeeperAction } from "@/utils/actions/beeper";
 import { completedOnboardingAction } from "@/utils/actions/onboarding";
-import type { BeeperStatus } from "@/utils/beeper/types";
 import { getActionErrorMessage } from "@/utils/error";
 import { prefixPath } from "@/utils/path";
 
@@ -24,18 +21,25 @@ export type AccountOnboardingOptions = {
 
 export function AccountOnboarding({
   accounts,
+  reconnectById,
+  statusKnown,
   enabledProviders,
   calendarConnections,
   beeperAvailable,
   contactsEnabled,
 }: AccountOnboardingOptions & {
+  reconnectById: ReadonlyMap<
+    string,
+    { actionUrl: string; actionLabel: string }
+  >;
+  statusKnown: boolean;
   accounts: GetEmailAccountsResponse["emailAccounts"];
 }) {
   const router = useRouter();
   const [finishing, setFinishing] = useState(false);
   const [failure, setFailure] = useState("");
   const usableMailboxes = accounts.filter(
-    ({ account }) => !account.disconnectedAt,
+    ({ id }) => statusKnown && !reconnectById.has(id),
   );
 
   async function finish() {
@@ -72,7 +76,8 @@ export function AccountOnboarding({
         </p>
         <ul className="divide-y text-sm">
           {accounts.map((mailbox) => {
-            const { provider, disconnectedAt } = mailbox.account;
+            const { provider } = mailbox.account;
+            const reconnect = reconnectById.get(mailbox.id);
             const supportsCalendar =
               (provider === "google" || provider === "microsoft") &&
               enabledProviders.includes(provider);
@@ -91,14 +96,19 @@ export function AccountOnboarding({
                 className="flex flex-wrap items-center justify-between gap-2 py-2"
               >
                 <span className="min-w-0 break-words">{mailbox.email}</span>
-                {disconnectedAt || (supportsCalendar && !calendarConnected) ? (
+                {!statusKnown ? (
+                  <span className="text-muted-foreground">
+                    Checking connection
+                  </span>
+                ) : reconnect || (supportsCalendar && !calendarConnected) ? (
                   <Link
-                    href={prefixPath(mailbox.id, "/permissions/consent")}
+                    href={
+                      reconnect?.actionUrl ??
+                      prefixPath(mailbox.id, "/permissions/consent")
+                    }
                     className="underline"
                   >
-                    {disconnectedAt
-                      ? "Reconnect account"
-                      : "Allow calendar access"}
+                    {reconnect?.actionLabel ?? "Allow calendar access"}
                   </Link>
                 ) : (
                   <span className="text-muted-foreground">
@@ -121,7 +131,17 @@ export function AccountOnboarding({
         />
       </section>
 
-      {beeperAvailable && <BeeperOnboarding />}
+      {beeperAvailable && (
+        <section
+          aria-labelledby="setup-messages"
+          className="space-y-3 rounded-lg border p-4"
+        >
+          <h2 id="setup-messages" className="font-medium">
+            Messages
+          </h2>
+          <MessagingConnections />
+        </section>
+      )}
 
       <section
         aria-labelledby="setup-contacts"
@@ -151,83 +171,5 @@ export function AccountOnboarding({
         Open All inboxes
       </Button>
     </div>
-  );
-}
-
-function BeeperOnboarding() {
-  const { data, mutate } = useSWR<BeeperStatus>("/api/user/messages/status", {
-    refreshInterval: 5000,
-  });
-  const [token, setToken] = useState("");
-  const [failure, setFailure] = useState("");
-  const [connecting, setConnecting] = useState(false);
-
-  async function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setConnecting(true);
-    setFailure("");
-    try {
-      const result = await connectBeeperAction({ token: token.trim() });
-      if (!result?.data || result.serverError || result.validationErrors)
-        throw new Error(getActionErrorMessage(result ?? {}));
-      setToken("");
-      await mutate();
-    } catch (error) {
-      setFailure(
-        error instanceof Error ? error.message : "Could not connect Beeper.",
-      );
-    } finally {
-      setConnecting(false);
-    }
-  }
-
-  return (
-    <section
-      aria-labelledby="setup-messages"
-      className="space-y-3 rounded-lg border p-4"
-    >
-      <h2 id="setup-messages" className="font-medium">
-        Messages
-      </h2>
-      {data?.running ? (
-        <p className="text-sm text-muted-foreground">
-          Beeper connected
-          {data.accounts.length
-            ? ` · ${data.accounts.length} messaging accounts`
-            : ""}
-        </p>
-      ) : (
-        <form className="space-y-2" onSubmit={connect}>
-          <p className="text-sm text-muted-foreground">
-            Link your messaging accounts in Beeper Desktop, then approve a
-            connection in its Desktop API settings.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              aria-label="Beeper access token"
-              placeholder="Beeper access token"
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              className="w-full sm:w-64"
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              loading={connecting}
-              disabled={!token.trim()}
-            >
-              Connect Beeper
-            </Button>
-          </div>
-          {failure && (
-            <p role="alert" className="text-sm text-destructive">
-              {failure}
-            </p>
-          )}
-        </form>
-      )}
-    </section>
   );
 }

@@ -6,6 +6,7 @@ function fixture({ url = "https://www.linkedin.com/feed/", expires = -1, failure
   let closed = false;
   const cookies = ["li_at", "JSESSIONID"].map(name => ({ name, value: name === "li_at" ? "fake-private-session" : '"ajax:fake"', domain: ".linkedin.com", path: "/", expires }));
   cookies.push({ name: "unrelated", value: "not-imported", domain: ".example.org", path: "/", expires });
+  cookies.push({ name: "analytics%40org", value: "discard", domain: ".linkedin.com", path: "/", expires });
   const page = { on() {}, async goto() { if (failure) throw new Error("private internal details"); }, url: () => url, isClosed: () => false, evaluate: async () => "Fixture browser user agent" };
   const browser = { newContext: async () => ({ newPage: async () => page, cookies: async () => cookies }), isConnected: () => !closed, close: async () => { closed = true; } };
   return { browserType: { launch: async () => browser }, closed: () => closed };

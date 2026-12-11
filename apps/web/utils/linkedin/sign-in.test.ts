@@ -1,15 +1,30 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { spawn, accept } = vi.hoisted(() => ({
   spawn: vi.fn(),
   accept: vi.fn(),
 }));
+const oauth = vi.hoisted(() => ({
+  open: vi.fn(),
+  connect: vi.fn(),
+  env: {
+    LOCAL_BEEPER_OWNER_ID: "owner",
+    LINKEDIN_CONTACTS_CLIENT_ID: "",
+    LINKEDIN_CONTACTS_CLIENT_SECRET: "",
+  },
+}));
+vi.mock("@/utils/desktop-browser.mjs", () => ({ openBrowserLink: oauth.open }));
 vi.mock("server-only", () => ({}));
 vi.mock("node:child_process", () => ({ spawn }));
 vi.mock("node:fs", () => ({ existsSync: () => true }));
-vi.mock("@/env", () => ({ env: { LOCAL_BEEPER_OWNER_ID: "owner" } }));
-vi.mock("./contacts", () => ({ acceptLinkedInBrowserSession: accept }));
+vi.mock("@/env", () => ({ env: oauth.env }));
+vi.mock("./contacts", () => ({
+  connectLinkedInContacts: oauth.connect,
+  acceptLinkedInBrowserSession: accept,
+  syncLinkedInContacts: async () => ({ requiresReconnect: false, error: null }),
+}));
 import { EventEmitter } from "node:events";
 import {
+  finishLinkedInAuthorization,
   startLinkedInSignIn,
   cancelLinkedInSignIn,
   linkedInSignInStatus,
@@ -91,4 +106,34 @@ describe("desktop LinkedIn sign-in", () => {
       "private internal details",
     );
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  oauth.env.LINKEDIN_CONTACTS_CLIENT_ID = "";
+  oauth.env.LINKEDIN_CONTACTS_CLIENT_SECRET = "";
+});
+
+it("uses the regular browser and verifies contacts before completing a single-use authorization", async () => {
+  oauth.env.LINKEDIN_CONTACTS_CLIENT_ID = "client";
+  oauth.env.LINKEDIN_CONTACTS_CLIENT_SECRET = "secret";
+  oauth.open.mockResolvedValue(true);
+  oauth.connect.mockResolvedValue({ error: null });
+  const exchange = vi
+    .fn()
+    .mockResolvedValue(Response.json({ access_token: "fixture" }));
+  vi.stubGlobal("fetch", exchange);
+  await startLinkedInSignIn("owner");
+  expect(spawn).not.toHaveBeenCalled();
+  const authorization = new URL(oauth.open.mock.calls.at(-1)![0]);
+  expect(authorization.origin).toBe("https://www.linkedin.com");
+  const callback = new URL(authorization.searchParams.get("redirect_uri")!);
+  callback.searchParams.set("code", "example");
+  expect((await finishLinkedInAuthorization(callback)).ok).toBe(false);
+  expect(exchange).not.toHaveBeenCalled();
+  callback.searchParams.set("state", authorization.searchParams.get("state")!);
+  expect((await finishLinkedInAuthorization(callback)).ok).toBe(true);
+  expect(oauth.connect).toHaveBeenCalledWith("owner", "fixture");
+  expect((await finishLinkedInAuthorization(callback)).ok).toBe(false);
+  expect(exchange).toHaveBeenCalledTimes(1);
 });

@@ -14,6 +14,8 @@ The computer/server must remain online. On a private network, keep both devices 
 
 ## Everyday use
 
+- On a paired device, use **Reload** in the connection menu to get the latest server changes on the tab you are viewing. For an Android app update, install the new signed APK over your existing installation to keep your pairing and local data.
+- In Messages, enter `/draft` for a suggested reply based on the current conversation. Add instructions after the command to guide the draft. Enter `/later` with optional message text to open the scheduler. It starts at one hour and lets you choose a delay, today, tomorrow, or a specific date and time.
 - The app remembers your connection and session across restarts. Tasks and Notes keep their browser-local copies in WebView storage as well as using the server's normal synchronization. Clearing app storage or uninstalling removes this device's local copies. The Android app pins Tasks/Notes static files in private application storage independently of the browser's evictable cache. After one successful connection to an updated server, **Local Tasks and Notes** in the connection menu and **Open local Tasks and Notes** on the retry screen open that workspace without the server. Pending edits remain local until a connection can sync them. Other features require the server.
 - The connection menu contains reload, server details, notification controls, and **Pair again or change server**. A network failure shows a retry screen while retaining the saved connection.
 - Android Back navigates within the workspace and exits full-screen media first.

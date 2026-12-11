@@ -78,7 +78,7 @@ the affected product areas and features. The selector traces imports from each
 tested Next.js route and combines those results with explicit product boundaries.
 An area's optional `coverage.json` maps each spec filename to the app-relative
 component or hook entry points that its assertions and screenshots exercise.
-For example, the mail split-tabs spec owns `SplitTabs.tsx`; changes to that
+For example, the mail split-tabs spec owns `FilterTabs.tsx`; changes to that
 component or its imported split picker select the same spec. Multiple matching
 specs are combined, including any specs directly changed by the PR.
 

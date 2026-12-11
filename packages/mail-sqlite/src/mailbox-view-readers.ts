@@ -69,7 +69,7 @@ async function readMailboxPages(
   const coverage = await readCoverage(tx, query.accountIds);
   const complete = coverage.every((item) => item.metadata === "complete");
   const accountConnections = await tx.query(
-    `SELECT connection FROM accounts WHERE account_id IN (${query.accountIds.map(() => "?").join(",")})`,
+    `SELECT account_id, connection FROM accounts WHERE account_id IN (${query.accountIds.map(() => "?").join(",")})`,
     query.accountIds,
   );
   return {
@@ -83,6 +83,12 @@ async function readMailboxPages(
       },
       nextPage,
       coverage,
+      accountConnections: Object.fromEntries(
+        accountConnections.map((row) => [
+          String(row.account_id),
+          connectionStatus(row.connection),
+        ]),
+      ),
       connection: worstConnection(
         accountConnections.map((row) => connectionStatus(row.connection)),
       ),

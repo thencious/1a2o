@@ -1,99 +1,60 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
-import { useOptionalMailClient } from "@inboxzero/mail-react/MailEngineProvider";
+import { memo } from "react";
+import { useMailboxWindow } from "@inboxzero/mail-react/use-mailbox-window";
 import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
 import { Button } from "@/components/ui/button";
-import { toastError } from "@/components/Toast";
+import Link from "next/link";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import { getAccountLinkingUrl } from "@/utils/account-linking";
-import { isMicrosoftProvider } from "@/utils/email/provider-types";
-import { mailEngineConnectionCopy } from "@/utils/mail-engine/connection-notice";
-import { redirectToSafeUrl } from "@/utils/redirect";
+import { useUserErrors } from "@/hooks/useUserErrors";
+import { getAccountRecoveryAction } from "@/utils/error-messages/recovery-action";
+import { mailEngineConnectionCopy } from "@inboxzero/mail-ui/connection-notice";
 
 export const MailEngineConnectionBanner = memo(
   function MailEngineConnectionBanner() {
-    const { emailAccountId, emailAccount, provider } = useAccount();
-    const client = useOptionalMailClient();
-    const [connection, setConnection] = useState<
-      "ready" | "offline" | "blocked_auth" | undefined
-    >();
-    const [reconnecting, setReconnecting] = useState(false);
-    const copy = mailEngineConnectionCopy(connection);
-
-    useEffect(() => {
-      if (!client || !emailAccountId) {
-        setConnection(undefined);
-        return;
-      }
-      const handle = client.observeMailbox({
-        accountIds: [emailAccountId],
+    const { emailAccountId, emailAccount } = useAccount();
+    const { affectedMailboxes } = useUserErrors();
+    const needsReconnect = affectedMailboxes.some(
+      ({ id }) => id === emailAccountId,
+    );
+    const enabled =
+      Boolean(emailAccountId) &&
+      !needsReconnect &&
+      !emailAccount?.account.disconnectedAt;
+    const mailbox = useMailboxWindow(
+      {
+        accountIds: emailAccountId ? [emailAccountId] : [],
         predicate: { kind: "role", role: "inbox" },
         order: "newest_first",
         pageSize: 1,
         after: null,
-      });
-      const apply = () => {
-        setConnection(handle.getSnapshot().data?.connection);
-      };
-      const unsubscribe = handle.subscribe(apply);
-      apply();
-      return () => {
-        unsubscribe();
-        handle.close();
-      };
-    }, [client, emailAccountId]);
-
-    if (!copy || emailAccount?.account.disconnectedAt) return null;
-
-    if (connection === "offline") {
-      return (
-        <p
-          className="border-border border-b px-4 py-2 text-muted-foreground text-sm"
-          role="status"
-        >
-          {copy.title} {copy.description}
-        </p>
-      );
-    }
+      },
+      { enabled },
+    );
+    const connection = mailbox.data?.connection;
+    const copy = mailEngineConnectionCopy(connection);
+    if (!enabled || !copy) return null;
 
     return (
       <AppAlertBanner
-        variant="warning"
+        id={`mail-engine:${emailAccountId}:${connection}`}
+        variant={connection === "offline" ? "status" : "warning"}
+        title={copy.title}
+        description={copy.description}
         action={
-          copy.action ? (
+          copy.action && (
             <Button
-              disabled={reconnecting || !emailAccountId}
-              onClick={() => {
-                setReconnecting(true);
-                getAccountLinkingUrl(
-                  isMicrosoftProvider(provider) ? "microsoft" : "google",
-                  { reconnectEmailAccountId: emailAccountId },
-                )
-                  .then((url) =>
-                    redirectToSafeUrl(url, { allowExternal: true }),
-                  )
-                  .catch((error: unknown) => {
-                    toastError({
-                      title: "Error initiating reconnection",
-                      description:
-                        error instanceof Error
-                          ? error.message
-                          : "Please try again or contact support",
-                    });
-                  })
-                  .finally(() => setReconnecting(false));
-              }}
               size="xs"
               variant="ghost"
+              asChild
               className="text-inherit underline"
             >
-              {copy.action}
+              <Link href={getAccountRecoveryAction(emailAccountId).actionUrl}>
+                {copy.action}
+              </Link>
             </Button>
-          ) : null
+          )
         }
-        description={copy.description}
-        title={copy.title}
       />
     );
   },

@@ -68,10 +68,27 @@ export type MentionParticipants = {
   supported: boolean;
   participants: ChatParticipant[];
 };
+export type MessagingConnectionTarget =
+  | { source: "direct"; networkKey?: string }
+  | { source: "beeper" };
+
 export type BeeperStatus = {
+  backend?: "native"|"desktop"|"mixed";
   recovery?: import("./recovery-policy").BeeperRecoveryStatus;
   configured: boolean;
   running: boolean;
-  accounts: { id: string; name: string; network: string; status: string }[];
+  accounts: {
+    id: string;
+    name: string;
+    network: string;
+    networkKey?: string;
+    source?: "Direct" | "Beeper";
+    status: string;
+  }[];
+  connectionWarnings?: {
+    id: string;
+    message: string;
+    target?: MessagingConnectionTarget;
+  }[];
   error?: string;
 };

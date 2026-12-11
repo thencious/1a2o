@@ -37,7 +37,7 @@ describe("message outbox", () => {
     const mentions = [
       { userId: "@whatsapp_123:beeper.com", label: "Alex", start: 3, end: 8 },
     ];
-    act(() => view.result.current.submit("Hi @Alex", null, null, mentions));
+    act(() => view.result.current.submit("Hi @Alex", [], null, mentions));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0][0]).toMatchObject({ text: "Hi @Alex", mentions });
     expect(view.result.current.outbox[0].message.text).toBe("Hi @Alex");
@@ -58,8 +58,8 @@ describe("message outbox", () => {
       wrapper: wrapper(),
     });
     act(() => {
-      view.result.current.submit("First", null);
-      view.result.current.submit("Second", null);
+      view.result.current.submit("First", []);
+      view.result.current.submit("Second", []);
     });
     await waitFor(() =>
       expect(
@@ -89,13 +89,70 @@ describe("message outbox", () => {
     ]);
   });
 
+  it("queues files in selection order and keeps individual results when one fails", async () => {
+    let finish!: (value: unknown) => void;
+    send.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    send.mockRejectedValueOnce(new Error("Upload failed"));
+    send.mockResolvedValueOnce({
+      data: { pendingMessageID: "third", chatID: "file-batch" },
+    });
+    const view = renderHook(() => useMessageOutbox("file-batch", vi.fn()), {
+      wrapper: wrapper(),
+    });
+    const files = [
+      new File(["photo"], "photo.png", { type: "image/png" }),
+      new File(["report"], "report.pdf", { type: "application/pdf" }),
+      new File(["receipt"], "receipt.csv", { type: "text/csv" }),
+    ];
+    act(() =>
+      view.result.current.submit("Here they are", files, {
+        id: "original",
+        sender: "Alex",
+        text: "Can you send these?",
+      }),
+    );
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(
+      view.result.current.outbox.map((entry) => entry.attachmentName),
+    ).toEqual(files.map((file) => file.name));
+    await act(async () =>
+      finish({ data: { pendingMessageID: "first", chatID: "file-batch" } }),
+    );
+    await waitFor(() =>
+      expect(
+        view.result.current.outbox.map((entry) => entry.pendingId),
+      ).toEqual(["first", undefined, "third"]),
+    );
+    const requests = send.mock.calls.map(([input]) => input);
+    expect(requests.map((input) => input.attachment.name)).toEqual(
+      files.map((file) => file.name),
+    );
+    expect(requests.map((input) => input.text)).toEqual([
+      "Here they are",
+      "",
+      "",
+    ]);
+    expect(requests.map((input) => input.replyToMessageId)).toEqual([
+      "original",
+      undefined,
+      undefined,
+    ]);
+    expect(view.result.current.outbox[1].error).toBe("Upload failed");
+    expect(new Set(requests.map((input) => input.requestId)).size).toBe(3);
+  });
+
   it("retains unconfirmed content when navigating away and never retries automatically", async () => {
     send.mockRejectedValueOnce(new Error("Connection lost"));
     const Wrapper = wrapper();
     const first = renderHook(() => useMessageOutbox("failed-chat", vi.fn()), {
       wrapper: Wrapper,
     });
-    act(() => first.result.current.submit("Keep my message", null));
+    act(() => first.result.current.submit("Keep my message", []));
     await waitFor(() =>
       expect(first.result.current.outbox[0]?.error).toBe("Connection lost"),
     );

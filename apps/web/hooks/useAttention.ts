@@ -6,6 +6,7 @@ export function useAttention() {
     enabled: boolean;
     counts: Partial<Record<AttentionTab, number>>;
     through: number;
+    inboundWarnings?: { id: string; since: number; message: string }[];
     activation?: { id: string; path: string; createdAt: number } | null;
   }>(
     "/api/user/attention",

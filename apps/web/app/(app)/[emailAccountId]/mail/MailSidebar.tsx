@@ -212,6 +212,7 @@ export function MailSidebar({
   className,
 }: MailSidebarProps) {
   const navigation = useNavigation();
+  const revealWorkspace = useRevealWorkspace();
   const chatHref = useWorkspaceHref(
     `${prefixPath(emailAccountId, "/assistant")}?accountScope=${unified ? "all" : "single"}`,
   );
@@ -219,6 +220,17 @@ export function MailSidebar({
   const pathname = useVisibleWorkspacePathname();
   const { groups, toggleGroup } = useSidebarGroups();
   const showTools = groups.tools;
+  const mailPath = prefixPath(emailAccountId, "/mail");
+  const inboxHref = unified
+    ? `${mailPath}?accountScope=all&split=all`
+    : hrefFor({ kind: "type", type: "inbox" });
+  const sentIsActive = !activeLabelId && !activeFolderId && activeType === "sent";
+  const mailFolderHref = (type: string) => {
+    if (type === "sent" && sentIsActive) return inboxHref;
+    return unified
+      ? `${mailPath}?accountScope=all&type=${type}`
+      : hrefFor({ kind: "type", type });
+  };
   const [isAddingLabel, setIsAddingLabel] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const sidebarFolders = getMailSidebarFolders(folders);
@@ -306,7 +318,15 @@ export function MailSidebar({
             : "mb-3.5 w-full shrink-0 justify-start gap-2 rounded-xl px-3"
         }
       >
-        <Link href={chatHref} onNavigate={onNavigate} aria-label="Chat">
+        <Link
+            href={chatHref}
+            prefetch
+            onNavigate={() => {
+              revealWorkspace?.(chatHref);
+              onNavigate();
+            }}
+            aria-label="Chat"
+          >
           <MessageSquareIcon className="size-4 shrink-0" />
           {!collapsed && "Chat"}
         </Link>
@@ -318,9 +338,7 @@ export function MailSidebar({
         {!unified && (
           <nav className="flex flex-col gap-px">
             <NavRow
-              href={
-                unified ? undefined : hrefFor({ kind: "type", type: "inbox" })
-              }
+              href={inboxHref}
               onNavigate={onNavigate}
               active={
                 pathname.includes("/mail") &&
@@ -350,7 +368,7 @@ export function MailSidebar({
                 {MAILBOX_ITEMS.map(({ name, type, countId, Icon }) => (
                   <NavRow
                     key={type}
-                    href={hrefFor({ kind: "type", type })}
+                    href={mailFolderHref(type)}
                     onNavigate={onNavigate}
                     active={
                       !activeLabelId && !activeFolderId && activeType === type
@@ -570,7 +588,12 @@ export function MailSidebar({
                 <div className="relative">
                   <NavRow
                     key={item.href}
-                    href={item.href}
+                    prefetch
+                    href={
+                      item.id === "mail" && pathname === mailPath
+                        ? inboxHref
+                        : item.href
+                    }
                     onNavigate={onNavigate}
                     active={
                       pathname === item.href.split("?")[0] ||
@@ -610,7 +633,7 @@ export function MailSidebar({
                 <nav
                   aria-label="Mail folders"
                   className={cn(
-                    "flex flex-col gap-px",
+                    "mt-px flex flex-col gap-px",
                     !collapsed && "ml-3 border-l border-border/60 pl-1",
                   )}
                 >
@@ -621,7 +644,7 @@ export function MailSidebar({
                   ).map(({ name, type, countId, Icon }) => (
                     <NavRow
                       key={type}
-                      href={`${prefixPath(emailAccountId, "/mail")}?accountScope=${unified ? "all" : "single"}&type=${type}`}
+                      href={mailFolderHref(type)}
                       onNavigate={onNavigate}
                       active={
                         pathname.includes("/mail") &&
@@ -912,6 +935,7 @@ function GroupHeading({
 
 function NavRow({
   href,
+  prefetch,
   onClick,
   onNavigate,
   active,
@@ -924,6 +948,7 @@ function NavRow({
   attentionDot,
 }: {
   href?: string;
+  prefetch?: boolean;
   /** For rows that open something in place rather than navigating. */
   onClick?: () => void;
   onNavigate: () => void;
@@ -965,7 +990,7 @@ function NavRow({
     row = (
       <Link
         href={href}
-        prefetch={name === "Mail" ? true : undefined}
+        prefetch={prefetch}
         onNavigate={() => {
           revealWorkspace?.(href);
           onNavigate();

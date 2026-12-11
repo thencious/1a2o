@@ -59,6 +59,9 @@ import { useOptimisticArchive } from "@/app/(app)/[emailAccountId]/mail/use-opti
 import { useOptionalMailClient } from "@inboxzero/mail-react/MailEngineProvider";
 import { MailProductFrame } from "@inboxzero/mail-ui/MailProductFrame";
 import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
+import Link from "next/link";
+import { getAccountRecoveryAction } from "@/utils/error-messages/recovery-action";
+import { AppAlertBanner, AppBannerOutlet } from "@/app/(app)/AppAlertBanner";
 import { MailEngineConnectionBanner } from "@/utils/mail-engine/MailEngineConnectionBanner";
 import { useThreadSelection } from "@/app/(app)/[emailAccountId]/mail/use-thread-selection";
 import {
@@ -1571,7 +1574,7 @@ export function MailShell() {
 
   return (
     <MailProductFrame
-      className="mail-account-theme mail-shell flex min-h-0 flex-1 flex-col bg-background"
+      className="mail-account-theme mail-shell relative flex min-h-0 flex-1 flex-col bg-background"
       style={mailboxTheme}
       floating={senderCommandsPanel}
       dialogs={labelPickerDialog}
@@ -1593,7 +1596,41 @@ export function MailShell() {
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <MailEngineConnectionBanner />
+        <AppBannerOutlet />
+        {isAllAccounts ? (
+          combinedAccounts.map(({ id, email }) => {
+            const state = combinedThreadState.accountConnections?.[id];
+            if (state === "blocked_auth")
+              return (
+                <AppAlertBanner
+                  key={id}
+                  id={`mail-engine:${id}:blocked_auth`}
+                  variant="warning"
+                  title={`Authorization needed for ${email}`}
+                  action={
+                    <Link
+                      className="underline"
+                      href={getAccountRecoveryAction(id).actionUrl}
+                    >
+                      Reconnect
+                    </Link>
+                  }
+                />
+              );
+            if (state === "offline")
+              return (
+                <OfflineMailboxWarning
+                  key={id}
+                  id={id}
+                  email={email}
+                  cached={Boolean(combinedThreadState.threads.length)}
+                />
+              );
+            return null;
+          })
+        ) : (
+          <MailEngineConnectionBanner />
+        )}
         <div className="flex min-h-0 min-w-0 flex-1">
           {showList && (
             <MailListPanel layout={layout}>
@@ -1662,12 +1699,7 @@ export function MailShell() {
                   labelsByAccount={isAllAccounts ? labelsByAccount : undefined}
                 />
               )}
-              {isAllAccounts && combinedThreadState.failedAccountIds.length ? (
-                <div className="border-border border-b bg-amber-50 px-3 py-2 text-amber-900 text-xs dark:bg-amber-950/30 dark:text-amber-200">
-                  Some inboxes couldn&apos;t be loaded. Try again shortly or
-                  check their connections.
-                </div>
-              ) : null}
+
               <MailPanelErrorBoundary
                 resetKey={JSON.stringify([
                   emailAccountId,
@@ -1808,6 +1840,31 @@ function useStableOrderedIds(threads: ListThread[]) {
     if (!unchanged) previous.current = ids;
     return previous.current;
   }, [threads]);
+}
+
+function OfflineMailboxWarning({
+  id,
+  email,
+  cached,
+}: {
+  id: string;
+  email: string;
+  cached: boolean;
+}) {
+  const [sustained, setSustained] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSustained(true), 60_000);
+    return () => clearTimeout(timer);
+  }, []);
+  if (cached && !sustained) return null;
+  return (
+    <AppAlertBanner
+      id={`mail-engine:${id}:offline`}
+      variant="warning"
+      title={`Waiting to sync ${email}`}
+      description="Recent emails may be missing. Catch-up will retry automatically."
+    />
+  );
 }
 
 const EMPTY_SEARCH_THREADS: ListThread[] = [];

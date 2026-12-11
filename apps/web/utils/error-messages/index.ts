@@ -1,3 +1,4 @@
+import { getAccountRecoveryAction } from "./recovery-action";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import { captureException } from "@/utils/error";
@@ -73,13 +74,6 @@ export async function getUserErrorMessages(
   return options?.skipMailboxMigration
     ? errorMessages
     : addLegacyAccountRecoveryAction(userId, errorMessages);
-}
-
-export function getAccountRecoveryAction(emailAccountId: string) {
-  return {
-    actionUrl: `/${emailAccountId}/permissions/consent`,
-    actionLabel: "Reconnect account",
-  };
 }
 
 export async function addUserErrorMessage(

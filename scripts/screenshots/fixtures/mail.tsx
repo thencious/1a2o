@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MailThreadRow } from '../../../packages/mail-ui/src/MailThreadRow';
 import { MailMessageBody } from '../../../packages/mail-ui/src/MailBody';
-import { MailLabelChip } from '../../../apps/web/app/(app)/[emailAccountId]/mail/MailLabelChip';
-import { SplitTabs } from '../../../apps/web/app/(app)/[emailAccountId]/mail/SplitTabs';
+import { LabelChip } from '../../../apps/web/components/workspace/LabelChip';
+import { FilterTabs } from '../../../apps/web/components/workspace/FilterTabs';
 import { Button } from '../../../apps/web/components/ui/button';
 import { Archive, Reply, Forward, Trash2, RefreshCw, PenSquare } from 'lucide-react';
 
@@ -26,10 +26,10 @@ function Mail() {
   const current = rows[focused];
   return <main style={{ height: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column' }}>
     <header className="mb-4 flex items-center justify-between"><h1 className="text-2xl font-semibold">Mail</h1><div className="flex items-center gap-3"><select aria-label="Mailboxes" className="h-9 rounded-md border bg-background px-3"><option>All inboxes</option><option>work@example.com</option><option>alex@example.org</option></select><Button aria-label="Refresh mail" variant="ghost" size="icon"><RefreshCw className="size-4"/></Button></div></header>
-    <SplitTabs splits={splits} activeSplitId={null} selectedSplitIds={new Set(splits.map(s => s.id))} countsById={new Map([['All', 42], ['To Reply', 8], ['Awaiting Reply', 5], ['Notification', 14], ['Marketing', 12], ['Cold Email', 3]])} onSelect={() => {}} onFocus={() => {}} onNewSplit={() => {}} canCreateSplits={false}/>
+    <FilterTabs splits={splits} activeSplitId={null} selectedSplitIds={new Set(splits.map(s => s.id))} countsById={new Map([['All', 42], ['To Reply', 8], ['Awaiting Reply', 5], ['Notification', 14], ['Marketing', 12], ['Cold Email', 3]])} onSelect={() => {}} onFocus={() => {}} onNewSplit={() => {}} canCreateSplits={false}/>
     <section className="mt-3 flex min-h-0 flex-1 overflow-hidden rounded-lg border">
       <div style={{ flex: '0 0 47%', overflow: 'auto', borderRight: '1px solid #3a3a3a', background: '#232323' }}>
-        {rows.map(([sender, subject, snippet, label, inbox, color, date], index) => <MailThreadRow key={subject} index={index} layout="split" participantSummary={sender} subject={subject} snippet={snippet} date={date} labels={label ? [<MailLabelChip key={label} name={label}/>] : []} accountLabel={inbox} accountEmail={inbox} isUnread={index < 4} isStarred={index === 0} isDraft={false} messageCount={index === 0 ? 3 : 1} isFocused={focused === index} isSelected={false} hasAnySelection={false} selectionEnabled={false} expandedPreview style={{ borderLeft: `4px solid ${color}`, background: focused === index ? '#2c3037' : undefined }} onOpen={setFocused} onToggleSelect={() => {}} onSelectRangeTo={() => {}}/>)}
+        {rows.map(([sender, subject, snippet, label, inbox, color, date], index) => <MailThreadRow key={subject} index={index} layout="split" participantSummary={sender} subject={subject} snippet={snippet} date={date} labels={label ? [<LabelChip key={label} name={label}/>] : []} accountLabel={inbox} accountEmail={inbox} isUnread={index < 4} isStarred={index === 0} isDraft={false} messageCount={index === 0 ? 3 : 1} isFocused={focused === index} isSelected={false} hasAnySelection={false} selectionEnabled={false} expandedPreview style={{ borderLeft: `4px solid ${color}`, background: focused === index ? '#2c3037' : undefined }} onOpen={setFocused} onToggleSelect={() => {}} onSelectRangeTo={() => {}}/>)}
       </div>
       <article className="min-w-0 flex-1" style={{ background: '#222831' }}>
         <div className="flex items-center gap-1 border-b px-4 py-2"><Button variant="ghost" size="icon" aria-label="Archive"><Archive className="size-4"/></Button><Button variant="ghost" size="icon" aria-label="Delete"><Trash2 className="size-4"/></Button><div className="flex-1"/><Button variant="ghost" size="icon" aria-label="Compose"><PenSquare className="size-4"/></Button></div>

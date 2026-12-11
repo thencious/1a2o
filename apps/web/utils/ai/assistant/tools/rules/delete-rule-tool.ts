@@ -3,14 +3,8 @@ import { z } from "zod";
 import type { SystemType } from "@/generated/prisma/enums";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
-import { hideToolErrorFromUser } from "../../tool-error-visibility";
 import type { RuleReadState } from "../../chat-rule-state";
-import {
-  buildHiddenRuleNotFoundError,
-  buildVisibleOrgManagedRuleError,
-  trackRuleToolCall,
-  validateRuleWasReadRecently,
-} from "./shared";
+import { readRuleForChange, trackRuleToolCall } from "./shared";
 
 export const deleteRuleTool = ({
   email,
@@ -38,55 +32,31 @@ export const deleteRuleTool = ({
     execute: async ({ ruleName }) => {
       trackRuleToolCall({ tool: "delete_rule", email, logger });
       try {
-        const readValidationError = validateRuleWasReadRecently({
+        const resultOfRead = await readRuleForChange(
           ruleName,
           getRuleReadState,
-        });
-
-        if (readValidationError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: readValidationError,
-          });
-        }
-
-        const rule = await prisma.rule.findUnique({
-          where: { name_emailAccountId: { name: ruleName, emailAccountId } },
-          select: {
-            id: true,
-            name: true,
-            enabled: true,
-            systemType: true,
-            organizationRuleId: true,
-            updatedAt: true,
-            emailAccount: {
-              select: {
-                rulesRevision: true,
+          () =>
+            prisma.rule.findUnique({
+              where: {
+                name_emailAccountId: { name: ruleName, emailAccountId },
               },
-            },
-          },
-        });
-
-        if (!rule) {
-          return buildHiddenRuleNotFoundError();
-        }
-
-        if (rule.organizationRuleId) {
-          return buildVisibleOrgManagedRuleError();
-        }
-
-        const staleReadError = validateRuleWasReadRecently({
-          ruleName,
-          getRuleReadState,
-          currentRulesRevision: rule.emailAccount.rulesRevision,
-          currentRuleUpdatedAt: rule.updatedAt,
-        });
-        if (staleReadError) {
-          return hideToolErrorFromUser({
-            success: false,
-            error: staleReadError,
-          });
-        }
+              select: {
+                id: true,
+                name: true,
+                enabled: true,
+                systemType: true,
+                organizationRuleId: true,
+                updatedAt: true,
+                emailAccount: {
+                  select: {
+                    rulesRevision: true,
+                  },
+                },
+              },
+            }),
+        );
+        if (resultOfRead.error) return resultOfRead.error;
+        const { rule } = resultOfRead;
 
         if (rule.systemType) {
           return {

@@ -6,7 +6,7 @@
 
 1a2o brings communication and planning together in a dark desktop workspace, with an Android companion. OpenRouter powers background classification and task analysis. Chat can use OpenRouter or a separate ChatGPT sign-in. You choose which accounts and services to connect.
 
-[Get started](docs/GETTING-STARTED.md) | [Android](docs/ANDROID.md) | [Screenshot gallery](docs/FEATURES.md) | [Backup and recovery](docs/SYNC.md) | [Releases](https://github.com/thencious/1a2o/releases)
+[Get started](docs/GETTING-STARTED.md) | [Android](docs/ANDROID.md) | [Screenshot gallery](docs/FEATURES.md) | [Backup and recovery](docs/SYNC.md) | [Architecture](docs/ARCHITECTURE.md) | [Releases](https://github.com/thencious/1a2o/releases)
 
 | Tasks | Notes |
 | --- | --- |
@@ -27,20 +27,24 @@ A Gmail and Outlook client built on [Inbox Zero](https://github.com/elie222/inbo
 - AI classification, multi-label filters, category focus, and editable rules.
 - Compose, drafts, reply, forward, attachments, scheduled sending, and reminders.
 - Up/down navigation, recipient addresses in the list and reader, Sent, Drafts, Archive, Spam, and Trash views.
-- Manual refresh, reconnect warnings, and background history synchronization.
+- On Windows, 1a2o checks incoming mail for each Gmail and Outlook account every two minutes. If reads keep failing for five minutes, a banner names the mailbox and Windows sends a notification, even while cached mail is visible.
+- Use **Retry sync** in the banner to request a refresh and verify incoming mail. If authorization has expired, **Reconnect account** opens consent for the affected mailbox. The monitor also checks for changes to the Windows proxy after sustained failures.
 
 ![Mail: combined inbox and reading pane](docs/screenshots/mail.png)
 
 ## Messages
 
-One conversation list across Beeper-connected accounts, with the newest message from each conversation. Groups are included; Discord servers are excluded.
+One conversation list across linked messaging accounts, with the newest message from each conversation. Groups are included and Discord servers are excluded. During setup or in Messages settings, choose **Connect apps directly** to sign in to each network, or **Connect with Beeper** to use accounts managed by Beeper Desktop. You can use both in one inbox. Each conversation shows its connection in the header.
 
 - Platform filters and Business, Casual, Notification, and Other rule labels.
 - Ctrl-click selection and conversation combining, with optional contact combining.
 - Combined histories retain platform colors; choose the account used for the next message.
 - Immediate outgoing bubbles, delivery status, queued pasted images with removable thumbnails, media viewing, and link previews.
 - Replies, mentions, editing, reactions, recall, forwarding, and read receipts **where the network exposes them**.
-- `/invite` prepares a meeting from recent conversation context and contacts; `/add` extracts and combines contact information. Other slash requests can go to Chat with their location as context.
+- `/draft` writes an editable reply from the current conversation. Add instructions after the command to guide the reply.
+- `/later` opens a message scheduler for the selected chat. Include the message after the command or enter it in the scheduler. Choose a delay, pick a date and time, or type `MMDDHHMM`.
+- Each chat can have multiple scheduled messages. Click a preview or time to edit it inline, or use the row controls to send now or cancel.
+- `/invite` prepares a meeting from recent conversation context and contacts. `/add` extracts and combines contact information. Other slash requests can go to Chat with their location as context.
 
 ![Messages: conversation list and thread](docs/screenshots/messages.png)
 
@@ -157,15 +161,30 @@ Bulk unsubscribe defaults to all inboxes and all time, with a mailbox selector, 
 
 Start with [Getting started](docs/GETTING-STARTED.md), then follow the [local server guide](LOCAL-SETUP.md). The backend runs on your Windows computer or a self-hosted server. Provider OAuth apps and API keys are supplied by the installer; credentials are not included here.
 
-Mail, messaging, calendars, agents, and AI need their configured services. Beeper Desktop runs on the backend host. Android needs a reachable backend for live provider operations; Tasks and Notes retain local copies and can sync with the configured private cloud independently.
+Mail, messaging, calendars, agents, and AI need their configured services. Independent messaging runs on the backend host. Windows x64 prepares the selected connector on demand with Git, Python 3.11+ and the local Node installation. The host must be running for live messages. Networks control which history and actions are available. Beeper Desktop is used only for a previously connected Beeper inbox. Android needs a reachable backend for live provider operations; Tasks and Notes retain local copies and can sync with the configured private cloud independently.
 
-Tasks and Notes currently have both a backend cloud worker and direct browser cloud synchronization, using revision checks and conflict recovery. See the [sync architecture and recovery guide](docs/SYNC.md) for the precise behavior and tests. This is not a collaborative text CRDT or a guarantee of zero conflicts.
+Tasks and Notes save locally. The host worker syncs to the private cloud while it is healthy. Paired clients can sync directly when the host is unavailable. Revision checks and recovery history protect concurrent edits. [Sync and recovery](docs/SYNC.md)
 
 ## OpenRouter usage
 
 The optional gateway persists request counters and cooldowns and resets daily quotas at **00:00 UTC**. Set limits to your actual provider allowance. The default configuration is conservative; adding credits does not remove model-specific rate limits.
 
 The configured existing-mail classifier uses batches of up to ten emails, an old-mail budget of 500 calls/day, and reserved capacity for new mail and interactive work. Tools | Usage shows where recorded calls were spent, including failures. AI features send selected content to the configured provider.
+
+## Working on 1a2o
+
+Start in the workspace's route under `apps/web/app/(app)/[emailAccountId]/`. Browser, Windows and Android share the web interface. The desktop and Android projects own their platform integrations.
+
+| When changing | Start here |
+| --- | --- |
+| A tab, its tools or navigation | [Workspace navigation](apps/web/utils/workspace/navigation.ts) |
+| Shared filter controls, label chips or list selection | [Workspace components](apps/web/components/workspace) and [selection hook](apps/web/hooks/useListSelection.ts) |
+| Mail syncing, search or attachments | [Mail protocol](packages/mail-core) and [server adapter](apps/web/utils/mail-api) |
+| Contacts, chat histories or message commands | [Contacts](apps/web/utils/contacts), [Messages](apps/web/utils/messages) and [messaging adapters](apps/web/utils/beeper) |
+| Tasks and Notes across web and offline clients | [Editor assets](apps/web/public/open-todo-zero) and [host services](apps/web/utils/todo) |
+| Calendars, bookings or AI assistant rules | [Calendar](apps/web/utils/calendar), [scheduling](packages/scheduling) and [assistant tools](apps/web/utils/ai/assistant) |
+
+The [architecture guide](docs/ARCHITECTURE.md) maps the remaining services, explains how data crosses process boundaries, and lists build and regression commands.
 
 ## Screenshots, source, and licenses
 

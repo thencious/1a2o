@@ -778,9 +778,20 @@ describe("engine plus sqlite archive slice", () => {
       "blocked_auth",
     );
 
+    expect(
+      (await store.readMailboxView(inboxQuery)).view.accountConnections,
+    ).toEqual({
+      "acc-1": "blocked_auth",
+    });
+
     changeStatus = "page";
     now += 60_000;
     await engine.runUntil(deadline());
+    expect(
+      (await store.readMailboxView(inboxQuery)).view.accountConnections,
+    ).toEqual({
+      "acc-1": "ready",
+    });
     expect((await engine.getDiagnostics("acc-1")).connection).toBe("ready");
     expect(
       (await store.readMailboxView(inboxQuery)).view.counts

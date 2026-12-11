@@ -7,7 +7,7 @@ import { SafeError } from "@/utils/error";
 import {
   assertBeeperOwner,
   beeperDirectory,
-  beeperSession,
+  beeperInbox,
 } from "./connection";
 import { collectAccountContacts } from "./contact-pagination";
 import type { ContactAccount, ContactsSnapshot } from "./contact-types";
@@ -48,7 +48,7 @@ export async function syncBeeperContacts(
 }
 
 async function sync(userId: string): Promise<ContactsSnapshot> {
-  const { client } = await beeperSession(userId);
+  const { client } = await beeperInbox(userId);
   const previous = await cachedBeeperContacts(userId).catch(() => null);
   let accounts: Awaited<ReturnType<typeof client.accounts.list>>;
   try {

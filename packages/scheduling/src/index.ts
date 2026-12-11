@@ -451,7 +451,7 @@ function zonedDateTimeToUtc(
   return new Date(utcMs);
 }
 
-function getTimeZoneOffsetMs(date: Date, timezone: string): number {
+export function getTimeZoneOffsetMs(date: Date, timezone: string): number {
   const parts = getZonedParts(date, timezone);
   const localAsUtcMs = Date.UTC(
     parts.year,
@@ -465,7 +465,11 @@ function getTimeZoneOffsetMs(date: Date, timezone: string): number {
   return localAsUtcMs - date.getTime();
 }
 
-function getZonedParts(date: Date, timezone: string) {
+// Availability generation can inspect thousands of slots in the same zone.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+function zonedFormatter(timezone: string) {
+  const cached = zonedFormatters.get(timezone);
+  if (cached) return cached;
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     year: "numeric",
@@ -476,6 +480,13 @@ function getZonedParts(date: Date, timezone: string) {
     second: "2-digit",
     hourCycle: "h23",
   });
+  if (zonedFormatters.size >= 64) zonedFormatters.clear();
+  zonedFormatters.set(timezone, formatter);
+  return formatter;
+}
+
+function getZonedParts(date: Date, timezone: string) {
+  const formatter = zonedFormatter(timezone);
   const values = new Map(
     formatter
       .formatToParts(date)

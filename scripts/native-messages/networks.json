@@ -1,0 +1,22 @@
+{
+  "whatsapp": {"name":"WhatsApp","port":29411,"repo":"mautrix/whatsapp","ref":"v0.2611.0","cmd":"mautrix-whatsapp"},
+  "gmessages": {"name":"Google Messages","port":29412,"repo":"mautrix/gmessages","ref":"v0.2611.0","cmd":"mautrix-gmessages"},
+  "messenger": {"name":"Messenger","port":29413,"repo":"mautrix/meta","ref":"v0.2611.0","cmd":"mautrix-meta"},
+  "instagram": {"name":"Instagram","port":29414,"repo":"mautrix/meta","ref":"v0.2611.0","cmd":"mautrix-instagram"},
+  "line": {"name":"LINE","port":29415,"repo":"beeper/line","ref":"1.2.0","cmd":"matrix-line"},
+  "linkedin": {"name":"LinkedIn","port":29416,"repo":"mautrix/linkedin","ref":"v0.2611.0","cmd":"mautrix-linkedin"},
+  "twitter": {"name":"X","port":29417,"repo":"mautrix/twitter","ref":"v0.2609.0","cmd":"mautrix-twitter"},
+  "discord": {"name":"Discord","port":29418,"repo":"mautrix/discord","ref":"218c917ff91c5f76a1b36334dad42816dc085d32","cmd":"mautrix-discord"},
+  "slack": {"name":"Slack","port":29419,"repo":"mautrix/slack","ref":"v0.2611.0","cmd":"mautrix-slack"},
+  "googlechat": {"name":"Google Chat","port":29420,"repo":"mautrix/googlechat","ref":"c58955059800e4510414ff02253f0b96403701c2","cmd":"mautrix-googlechat"},
+  "gvoice": {"name":"Google Voice","port":29421,"repo":"mautrix/gvoice","ref":"v0.2611.0","cmd":"mautrix-gvoice"},
+  "telegram": {"name":"Telegram","port":29422,"repo":"mautrix/telegram","ref":"v0.2611.0","cmd":"mautrix-telegram"},
+  "groupme": {"name":"GroupMe","port":29423,"repo":"beeper/groupme","ref":"a27a541b7715744f83035f3f2395e8732f93470b","cmd":"mautrix-groupme"},
+  "tumblr": {"name":"Tumblr","port":29424,"repo":"beeper/tumblr-dms","ref":"v0.1.0","cmd":"tumblr-dms"},
+  "reddit": {"name":"Reddit","port":29425,"repo":"beeper/reddit","ref":"b85c63e2492a88fb9e8ef17e51b1cfc764b55858","cmd":"reddit"},
+  "signal": {"name":"Signal","port":29426,"local":"signal"},
+  "wechat": {"name":"WeChat","port":29427,"local":"wechat"},
+  "imessage": {"name":"iMessage","reason":"iMessage requires a Mac signed in to Messages."},
+  "snapchat": {"name":"Snapchat","reason":"An independently runnable personal Snapchat bridge is unavailable."},
+  "viber": {"name":"Viber","reason":"An independently runnable personal Viber bridge is unavailable."}
+}

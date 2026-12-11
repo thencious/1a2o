@@ -1,5 +1,6 @@
 "use client";
 
+import useSWR from "swr";
 import Link from "next/link";
 import { MobileDevicesSettings } from "./MobileDevicesSettings";
 import { CloudSyncSettings } from "./CloudSyncSettings";
@@ -73,7 +74,7 @@ export function SettingsContent() {
   const organizationMembership = user?.members?.find(
     (member) => member.emailAccountId === activeEmailAccountId,
   );
-  // No membership means no organization yet — the invite modal then creates one.
+  // No membership means no organization yet â€” the invite modal then creates one.
   const canInviteMembers =
     !!user &&
     !!activeEmailAccountId &&
@@ -105,6 +106,7 @@ export function SettingsContent() {
 
   return (
     <div className="space-y-10">
+      <LinkBrowserSetting />
       <MobileDevicesSettings />
       <CloudSyncSettings />
       <SettingsGroup
@@ -377,5 +379,50 @@ function SettingsGroup({
       )}
       {children}
     </section>
+  );
+}
+
+function LinkBrowserSetting() {
+  const url = "/api/user/link-browser";
+  const { data, mutate } = useSWR<{ choices: string[]; selected: string }>(url);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  if (!data?.choices.length) return null;
+  return (
+    <div>
+      <label className="flex items-center justify-between gap-3">
+        Desktop link browser
+        <select
+          className="rounded border bg-background p-2"
+          disabled={saving}
+          value={data.selected}
+          onChange={async (e) => {
+            const browser = e.currentTarget.value;
+            setSaving(true);
+            setError("");
+            try {
+              const response = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ browser }),
+              });
+              if (!response.ok) throw new Error();
+              await mutate({ ...data, selected: browser }, false);
+            } catch {
+              setError("Could not save the browser choice.");
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {data.choices.map((choice) => (
+            <option key={choice} value={choice}>
+              {choice === "chrome" ? "Google Chrome" : "Microsoft Edge"}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }

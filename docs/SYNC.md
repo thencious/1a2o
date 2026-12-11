@@ -1,15 +1,15 @@
 # Private Tasks and Notes sync
 
-Tasks and Notes save locally first. Every server save is an atomic encrypted file write. An independent host sync worker detects new revisions and uploads them to a private Cloudflare Worker/D1 service. Paired browser/Android clients also encrypt and sync directly to that service, so an online Android device does not need the host PC to upload Tasks or Notes. Both paths retry failed requests without requiring an AI agent. Closing the editor never deletes local data.
+Tasks and Notes save locally first. While the host is available, it writes encrypted snapshots atomically and its sync worker uploads new revisions to the private Cloudflare Worker/D1 service. If the host is unavailable, a paired browser or Android client with internet access can upload edits directly. The active writer retries failed requests. The local copy survives closing the editor.
 
 ## Storage and recovery
 
 - Browser/Android local storage retains all task and note records, unsent changes, their last acknowledged revision, and the merge baseline.
 - The host stores encrypted current snapshots and encrypted revision history under `.context/todo/`.
-- Cloud content is compressed and then encrypted with a separate AES-256-GCM recovery key **before** uploading. Large encrypted snapshots are split into database chunks below the provider?s row-size limit. The service only sees opaque document IDs, encrypted snapshots and revision metadata.
+- Cloud content is compressed and then encrypted with a separate AES-256-GCM recovery key **before** uploading. Large encrypted snapshots are split into database chunks below the provider's row-size limit. The service only sees opaque document IDs, encrypted snapshots and revision metadata.
 - The cloud API requires a high-entropy bearer secret. The master secret stays on the host. Each paired session gets a separate durable device capability limited to its own Tasks and Notes documents; Disconnect revokes that capability immediately, including while the host app is closed. Already downloaded local copies remain local. No keys, user data, recovery bundles or deployment-specific identifiers belong in Git.
 - A compare-and-swap revision prevents an older device from replacing newer cloud data. Retried uploads are idempotent.
-- Independent field changes merge. When both devices edit the same field, the newer record is retained and the other edit is preserved as a clearly named recovery copy. Deletion wins for the original ID; simultaneous edited content is retained under a new recovery ID rather than resurrecting the original.
+- Independent field changes merge. When both devices edit the same field, the newer record is retained and the other edit is retained in the record's recovery history. Deletion wins for the original ID; simultaneous edited content is retained under a new recovery ID rather than resurrecting the original.
 - Cloud and local history retain the latest 100 revisions per workspace plus one revision per day for the last 30 days. Current snapshots and recovered edit records are never removed by history retention. This is a recovery mechanism in addition to synchronization.
 
 A private recovery bundle is stored in `.context/sync/recovery.json`. **Copy it to a separate secure location.** It contains the cloud access token, encryption key and document namespace needed after losing the original host. Losing both the host and this key makes the encrypted cloud contents unrecoverable. Never post the bundle, email it to strangers, or commit it.
@@ -48,6 +48,6 @@ Notion's engineering write-ups describe durable local records, queued operations
 
 ## Autosave ordering
 
-The current implementation has two cloud transports: the backend worker and direct browser sync. They are separate paths, not a single mutually exclusive coordinator. Save acknowledgements record only the detached document actually sent; delayed host refreshes are discarded after a newer save, and cloud merge events do not share mutable editor objects with upload snapshots.
+The browser checks the host worker's status before each direct sync. A healthy worker heartbeat within the last 45 seconds gives the host ownership. If that worker is unavailable, a paired browser with connectivity can sync the local copy directly. Both paths use conditional writes against the cloud revision. Save acknowledgements record the detached document actually sent. Editors discard delayed host refreshes after a newer save.
 
 `node scripts/sync/autosave-browser-test.mjs` uses isolated fictional documents and delayed replies to cover in-flight typing, stale Notes/Tasks refreshes, and direct cloud save acknowledgements without connecting to a real cloud account.

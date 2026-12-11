@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useAction } from "next-safe-action/hooks";
 import { ShieldCheckIcon } from "lucide-react";
 import { ActionCard } from "@/components/ui/card";
@@ -11,10 +11,12 @@ import { updateAnalyticsConsentAction } from "@/utils/actions/organization";
 import { useOrganizationMembership } from "@/hooks/useOrganizationMembership";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
+import { AppBannerDismissButton } from "@/app/(app)/AppAlertBanner";
 
 export function OrgAnalyticsConsentBanner() {
   const { emailAccountId } = useAccount();
   const { data, isLoading, mutate } = useOrganizationMembership();
+  const [dismissedOrganization, setDismissedOrganization] = useState<string>();
 
   const { execute, isPending } = useAction(
     updateAnalyticsConsentAction.bind(null, emailAccountId),
@@ -37,7 +39,12 @@ export function OrgAnalyticsConsentBanner() {
     execute({ allowOrgAdminAnalytics: true });
   }, [execute]);
 
-  if (isLoading || !data?.organizationId || data.allowOrgAdminAnalytics) {
+  if (
+    isLoading ||
+    !data?.organizationId ||
+    data.allowOrgAdminAnalytics ||
+    dismissedOrganization === data.organizationId
+  ) {
     return null;
   }
 
@@ -57,9 +64,14 @@ export function OrgAnalyticsConsentBanner() {
       title={title}
       description={description}
       action={
-        <Button onClick={handleAllow} loading={isPending}>
-          Allow Access
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={handleAllow} loading={isPending}>
+            Allow Access
+          </Button>
+          <AppBannerDismissButton
+            onClick={() => setDismissedOrganization(data.organizationId)}
+          />
+        </div>
       }
     />
   );

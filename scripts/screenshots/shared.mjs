@@ -6,7 +6,7 @@ import { chromium } from '../../apps/web/node_modules/@playwright/test/index.mjs
 
 export const root = resolve(import.meta.dirname, '../..');
 export const app = resolve(root, 'apps/web');
-export const output = resolve(root, 'docs/screenshots');
+export const output = resolve(root, process.env.SCREENSHOT_OUTPUT_DIR || 'docs/screenshots');
 const require = createRequire(resolve(root, 'package.json'));
 const esbuild = require(require.resolve('esbuild', { paths: [dirname(require.resolve('tsx'))] }));
 const pointer = resolve(root, '.context/active-web-build.json');

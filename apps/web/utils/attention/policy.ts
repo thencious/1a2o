@@ -16,14 +16,13 @@ export function enqueueAttention(state: AttentionState, event: AttentionEvent) {
   if (!state.events[event.id]) state.events[event.id] = event;
 }
 export function attentionCounts(state: AttentionState) {
-  return Object.fromEntries(
-    attentionTabs.map((tab) => [
-      tab,
-      Object.values(state.events).filter(
-        (event) => event.tab === tab && !event.readAt,
-      ).length,
-    ]),
+  const counts = Object.fromEntries(
+    attentionTabs.map((tab) => [tab, 0]),
   ) as Record<AttentionTab, number>;
+  for (const event of Object.values(state.events)) {
+    if (!event.readAt && Object.hasOwn(counts, event.tab)) counts[event.tab]++;
+  }
+  return counts;
 }
 export function clearAttentionTab(
   state: AttentionState,

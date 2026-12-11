@@ -19,6 +19,7 @@ export function ProviderRateLimitBanner() {
 
   return (
     <AppAlertBanner
+      id={`${data.id}:${provider}:${retryAt}`}
       title={`${providerLabel} Is Rate Limiting This Account`}
       description={
         <p>

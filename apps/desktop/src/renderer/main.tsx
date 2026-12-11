@@ -1,3 +1,4 @@
+import { productName } from "../../package.json";
 import { createRoot } from "react-dom/client";
 import { MailEngineProvider } from "@inboxzero/mail-react/MailEngineProvider";
 import { MailApp } from "@inboxzero/mail-ui/MailApp";
@@ -41,6 +42,7 @@ async function startLocalMailApp(
     <MailEngineProvider client={mailClient}>
       <MailApp
         accountIds={accountIds}
+        productName={productName}
         host={{
           loadAttachment: async (input) => {
             const bytes = await ipc!.readAttachment(input);

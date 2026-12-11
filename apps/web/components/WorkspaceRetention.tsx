@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type ContextType,
 } from "react";
+import { observeWorkspaceDom } from "@/utils/workspace/observe-dom";
 import { WorkspacePageContext } from "@/components/WorkspacePageContext";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -29,9 +30,7 @@ import {
   workspaceSection,
 } from "@/utils/workspace/location";
 import {
-  captureWorkspaceFocus,
   restoreWorkspaceDom,
-  workspaceOwns,
   type WorkspaceDomState,
 } from "@/utils/workspace/dom-state";
 
@@ -116,11 +115,11 @@ export function useWorkspaceHref(href: string) {
   return context ? rememberedWorkspaceHref(href, context.locations) : href;
 }
 export function useWorkspaceNavigation() {
-  const context = useContext(Retention);
+  const locations = useContext(Retention)?.locations;
   return useCallback(
     (href: string) =>
-      context ? rememberedWorkspaceHref(href, context.locations) : href,
-    [context?.locations, context],
+      locations ? rememberedWorkspaceHref(href, locations) : href,
+    [locations],
   );
 }
 export function RetainedWorkspaceRoute({ children }: { children: ReactNode }) {
@@ -182,101 +181,17 @@ function WorkspacePanel({ entry, active }: { entry: Entry; active: boolean }) {
     accountSnapshot = useRef(account);
   if (active) accountSnapshot.current = account;
   useEffect(() => {
-    const container = root.current;
-    if (!container) return;
-    state.current.root = container;
-    const documents = new Map<Document, () => void>(),
-      frames = new Map<HTMLIFrameElement, () => void>();
-    const bindDocument = (doc: Document) => {
-      if (documents.has(doc)) return;
-      const focus = (event: Event) => {
-        const element = event.target as HTMLElement;
-        if (element?.tagName === "A" && element.closest("aside,nav")) return;
-        if (element?.closest("[data-section-group]")) return;
-        if (
-          visible.current &&
-          !restoring.current &&
-          element?.nodeType === 1 &&
-          workspaceOwns(container, element)
-        )
-          captureWorkspaceFocus(state.current, element);
-      };
-      const selection = () => {
-        const element = doc.activeElement;
-        if (
-          visible.current &&
-          !restoring.current &&
-          element &&
-          workspaceOwns(container, element)
-        )
-          captureWorkspaceFocus(state.current, element);
-      };
-      const pointer = () => {
+    if (!active || !root.current) return;
+    return observeWorkspaceDom(
+      root.current,
+      state.current,
+      () => restoring.current,
+      () => {
         interaction.current++;
-        if (visible.current) restoring.current = false;
-        selection();
-      };
-      const scroll = (event: Event) => {
-        if (!visible.current || restoring.current) return;
-        const target = event.target;
-        if (target === doc) {
-          const view = doc.defaultView;
-          if (view)
-            state.current.scroll.set(view, {
-              x: view.scrollX,
-              y: view.scrollY,
-            });
-        } else if (
-          (target as Node)?.nodeType === 1 &&
-          workspaceOwns(container, target as Node)
-        ) {
-          const element = target as HTMLElement;
-          state.current.scroll.set(element, {
-            x: element.scrollLeft,
-            y: element.scrollTop,
-          });
-        }
-      };
-      doc.addEventListener("focusin", focus, true);
-      doc.addEventListener("focusout", focus, true);
-      doc.addEventListener("selectionchange", selection);
-      doc.addEventListener("pointerdown", pointer, true);
-      doc.addEventListener("keydown", pointer, true);
-      doc.addEventListener("scroll", scroll, true);
-      documents.set(doc, () => {
-        doc.removeEventListener("focusin", focus, true);
-        doc.removeEventListener("focusout", focus, true);
-        doc.removeEventListener("selectionchange", selection);
-        doc.removeEventListener("pointerdown", pointer, true);
-        doc.removeEventListener("keydown", pointer, true);
-        doc.removeEventListener("scroll", scroll, true);
-      });
-    };
-    const bindFrames = () => {
-      for (const frame of container.querySelectorAll<HTMLIFrameElement>(
-        "iframe",
-      )) {
-        if (frames.has(frame)) continue;
-        const load = () => {
-          try {
-            if (frame.contentDocument) bindDocument(frame.contentDocument);
-          } catch {}
-        };
-        frame.addEventListener("load", load);
-        frames.set(frame, () => frame.removeEventListener("load", load));
-        load();
-      }
-    };
-    bindDocument(document);
-    bindFrames();
-    const observer = new MutationObserver(bindFrames);
-    observer.observe(container, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      for (const unbind of frames.values()) unbind();
-      for (const unbind of documents.values()) unbind();
-    };
-  }, []);
+        restoring.current = false;
+      },
+    );
+  }, [active]);
   useLayoutEffect(() => {
     if (!active) return;
     const version = interaction.current;

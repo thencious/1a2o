@@ -126,12 +126,36 @@ export async function readBrowserConnections(
         },
         signal: AbortSignal.any([deadline, AbortSignal.timeout(25_000)]),
       });
-      if ([301, 302, 303, 307, 308, 401, 403, 999].includes(response.status)) {
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const target = URL.canParse(response.headers.get("location") ?? "", url)
+          ? new URL(response.headers.get("location") ?? "", url)
+          : null;
         await response.body?.cancel();
+        const signIn =
+          target?.origin === url.origin &&
+          /^\/(?:login|uas|checkpoint|authwall|challenge|signup)(?:\/|$)/i.test(
+            target.pathname,
+          );
         throw new LinkedInSnapshotError(
-          401,
-          "LinkedIn needs you to sign in or complete verification. Reconnect to continue; saved contacts are retained.",
+          signIn ? 401 : response.status,
+          signIn
+            ? "LinkedIn requested sign-in or verification before sharing contacts."
+            : "LinkedIn redirected the contacts request without confirming access. Sync will retry automatically.",
         );
+      }
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        response.status === 451
+      ) {
+        await response.body?.cancel();
+        const message =
+          response.status === 451
+            ? "LinkedIn reports that contacts access is unavailable for legal reasons (HTTP 451)."
+            : response.status === 403
+              ? "LinkedIn denied this session access to contacts (HTTP 403)."
+              : "LinkedIn rejected the saved sign-in (HTTP 401). Reconnect to continue.";
+        throw new LinkedInSnapshotError(response.status, message);
       }
       if (!response.ok) {
         const header = response.headers.get("retry-after");
@@ -142,11 +166,13 @@ export async function readBrowserConnections(
         await response.body?.cancel();
         throw new LinkedInSnapshotError(
           response.status,
-          response.status === 429
+          response.status === 429 || response.status === 999
             ? "LinkedIn requested a pause. Sync will resume automatically; saved contacts are retained."
             : `LinkedIn contacts returned HTTP ${response.status}. Sync will retry automatically.`,
           Math.max(
-            response.status === 429 ? 3_600_000 : 900_000,
+            response.status === 429 || response.status === 999
+              ? 3_600_000
+              : 900_000,
             Number.isFinite(wait) ? wait : 0,
           ),
         );

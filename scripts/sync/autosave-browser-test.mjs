@@ -143,7 +143,7 @@ async function verifyCloudSnapshot() {
   const notesId = createHash("sha256").update(`${config.namespace}:notes`).digest("hex");
   await context.route("**/*", async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/test") return route.fulfill({ contentType: "text/html", body: `<script>addEventListener('onea2o-cloud-merge',e=>{if(e.detail.workspace==='notes')window.buffer=e.detail.items})</script><script src="/open-todo-zero/browser-cloud-client.js"></script>` });
+    if (url.pathname === "/test") return route.fulfill({ contentType: "text/html", body: `<script>addEventListener('onea2o-cloud-merge',e=>{if(e.detail.workspace==='notes')window.buffer=e.detail.items})</script><script src="/open-todo-zero/workspace-runtime.js"></script><script src="/open-todo-zero/browser-cloud-client.js"></script>` });
     if (url.pathname === "/api/user/todo/sync/connection") return route.fulfill({ json: { enabled: true, ...config } });
     if (url.origin === config.url) {
       const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization,Content-Type", "Access-Control-Allow-Methods": "GET,PUT,OPTIONS" };
@@ -186,7 +186,7 @@ async function verifyBackendCoordinator() {
  },state);
  await context.route('**/*', async route=>{
   const url=new URL(route.request().url());
-  if(url.pathname==='/test')return route.fulfill({contentType:'text/html',body:'<script src="/open-todo-zero/browser-cloud-client.js"></script>'});
+  if(url.pathname==='/test')return route.fulfill({contentType:'text/html',body:'<script src="/open-todo-zero/workspace-runtime.js"></script><script src="/open-todo-zero/browser-cloud-client.js"></script>'});
   if(url.pathname==='/api/user/todo/sync')return route.fulfill({json:{enabled:true,checkedAt:Date.now(),workspaces:{notes:{revision:state.revision,pending:false}}}});
   if(url.pathname==='/api/user/todo/state')return route.fulfill({json:state});
   if(url.pathname==='/api/user/todo/sync/connection')return route.fulfill({json:{enabled:true,url:'https://cloud.example.org',namespace:'fixture',key:'11'.repeat(32),token:'22'.repeat(32),deviceId:'33'.repeat(32)}});

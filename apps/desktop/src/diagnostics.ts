@@ -1,3 +1,4 @@
+import { productName } from "../package.json";
 import { randomUUID } from "node:crypto";
 import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
@@ -182,7 +183,7 @@ async function recordDiagnostics({
     cancelId: 1,
     message: "Record Diagnostics",
     detail:
-      "1a2o will record 30 seconds of performance data while you reproduce the problem. It includes timings and app state, not email content.",
+      `${productName} will record 30 seconds of performance data while you reproduce the problem. It includes timings and app state, not email content.`,
   });
   if (response !== 0) return;
 
@@ -249,18 +250,18 @@ async function recordDiagnostics({
     await showMessage({
       type: "info",
       message: "Diagnostics saved",
-      detail: `Saved to ${folder}. Send these files to 1a2o support.`,
+      detail: `Saved to ${folder}. Send these files to ${productName} support.`,
     });
     return;
   }
 
   const send = await showMessage({
     type: "info",
-    buttons: ["Send to 1a2o", "Done"],
+    buttons: [`Send to ${productName}`, "Done"],
     defaultId: 0,
     cancelId: 1,
     message: "Diagnostics saved",
-    detail: `Saved to ${folder}. Send them to 1a2o so we can look into the problem.`,
+    detail: `Saved to ${folder}. Send them to ${productName} so we can look into the problem.`,
   });
   if (send.response !== 0) return;
 
@@ -272,7 +273,7 @@ async function recordDiagnostics({
     await showMessage({
       type: "warning",
       message: "Could not send diagnostics",
-      detail: `Send the files in ${folder} to 1a2o support instead.`,
+      detail: `Send the files in ${folder} to ${productName} support instead.`,
     });
     return;
   }

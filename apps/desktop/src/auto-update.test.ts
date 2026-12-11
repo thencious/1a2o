@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkForDesktopUpdatesManually,
   DESKTOP_UPDATE_INTERVAL_MS,
@@ -53,8 +53,6 @@ vi.mock("electron-updater", () => ({ autoUpdater }));
 vi.mock("./sentry", () => ({ captureDesktopError: vi.fn() }));
 
 describe("startDesktopAutoUpdate", () => {
-  let errorSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     resetDesktopAutoUpdateForTests();
     autoUpdater.checkForUpdates.mockReset();
@@ -71,11 +69,7 @@ describe("startDesktopAutoUpdate", () => {
       response: 1,
     });
     app.isPackaged = true;
-    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    errorSpy.mockRestore();
+    vi.mocked(captureDesktopError).mockClear();
   });
 
   it("skips the update check in development", async () => {
@@ -89,8 +83,9 @@ describe("startDesktopAutoUpdate", () => {
     );
 
     await expect(startDesktopAutoUpdate(true)).resolves.toBe(false);
-    expect(console.error).toHaveBeenCalledWith("feed unavailable");
-    expect(captureDesktopError).toHaveBeenCalled();
+    expect(captureDesktopError).toHaveBeenCalledWith(new Error("feed unavailable"), {
+      area: "auto-update",
+    });
   });
 
   it("does not report a check that failed because the network dropped", async () => {
@@ -100,7 +95,6 @@ describe("startDesktopAutoUpdate", () => {
     );
 
     await expect(startDesktopAutoUpdate(true)).resolves.toBe(false);
-    expect(console.error).toHaveBeenCalledWith("net::ERR_NETWORK_CHANGED");
     expect(captureDesktopError).not.toHaveBeenCalled();
   });
 
@@ -110,7 +104,9 @@ describe("startDesktopAutoUpdate", () => {
     });
 
     await expect(startDesktopAutoUpdate(true)).resolves.toBe(false);
-    expect(console.error).toHaveBeenCalledWith("invalid feed URL");
+    expect(captureDesktopError).toHaveBeenCalledWith(new Error("invalid feed URL"), {
+      area: "auto-update",
+    });
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
   });
 
@@ -144,7 +140,7 @@ describe("startDesktopAutoUpdate", () => {
     expect(onUpdateReady).toHaveBeenCalledWith("0.2.0");
     expect(notificationOptions).toEqual([
       {
-        body: "Restart Inbox Zero to finish updating to 0.2.0.",
+        body: "Restart 1a2o to finish updating to 0.2.0.",
         title: "Update ready to install",
       },
     ]);
@@ -167,8 +163,6 @@ describe("startDesktopAutoUpdate", () => {
 });
 
 describe("checkForDesktopUpdatesManually", () => {
-  let errorSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     resetDesktopAutoUpdateForTests();
     autoUpdater.checkForUpdates.mockReset();
@@ -184,11 +178,7 @@ describe("checkForDesktopUpdatesManually", () => {
     });
     app.getVersion.mockReturnValue("0.1.0");
     app.isPackaged = true;
-    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    errorSpy.mockRestore();
+    vi.mocked(captureDesktopError).mockClear();
   });
 
   it("explains that development builds cannot check for updates", async () => {
@@ -218,7 +208,7 @@ describe("checkForDesktopUpdatesManually", () => {
 
     expect(dialog.showMessageBox).toHaveBeenCalledWith(
       expect.objectContaining({
-        detail: "Inbox Zero 0.1.0 is the latest version.",
+        detail: "1a2o 0.1.0 is the latest version.",
         message: "You're up to date",
       }),
     );
@@ -238,8 +228,8 @@ describe("checkForDesktopUpdatesManually", () => {
     expect(dialog.showMessageBox).toHaveBeenCalledWith(
       expect.objectContaining({
         detail:
-          "You can keep using Inbox Zero. Restart to Update will appear in the app menu when it's ready.",
-        message: "Downloading Inbox Zero 0.2.0",
+          "You can keep using 1a2o. Restart to Update will appear in the app menu when it's ready.",
+        message: "Downloading 1a2o 0.2.0",
       }),
     );
     expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled();
@@ -335,7 +325,9 @@ describe("checkForDesktopUpdatesManually", () => {
     rejectDownload(new Error("download failed"));
     await downloadPromise.catch(() => undefined);
 
-    expect(console.error).toHaveBeenCalledWith("download failed");
+    expect(captureDesktopError).toHaveBeenCalledWith(new Error("download failed"), {
+      area: "auto-update",
+    });
     expect(onDownloadProgress).toHaveBeenCalledWith(null);
   });
 
@@ -383,7 +375,9 @@ describe("checkForDesktopUpdatesManually", () => {
       checkForDesktopUpdatesManually(vi.fn(), { isPackaged: true }),
     ).resolves.toBe(false);
 
-    expect(console.error).toHaveBeenCalledWith("feed unavailable");
+    expect(captureDesktopError).toHaveBeenCalledWith(new Error("feed unavailable"), {
+      area: "auto-update",
+    });
     expect(dialog.showMessageBox).toHaveBeenCalledWith(
       expect.objectContaining({
         message: "Couldn't check for updates",

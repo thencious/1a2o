@@ -10,14 +10,14 @@ const { fullSuites, selectChangedPlaywrightTargets } = await import(
 const appRoot = path.resolve(import.meta.dirname, "..");
 const mail = "apps/web/app/(app)/[emailAccountId]/mail/";
 const scenarios = {
-  "Split tabs": [`${mail}SplitTabs.tsx`],
+  "Split tabs": ["apps/web/components/workspace/FilterTabs.tsx"],
   "Nested split picker": [`${mail}NewSplitDialog.tsx`],
   "Sender profile": [`${mail}SenderContextPanel.tsx`],
   "Sender profile hook": [`${mail}use-public-contact-context.ts`],
   "Label picker": [`${mail}LabelPickerDialog.tsx`],
   Sidebar: [`${mail}MailSidebar.tsx`],
   "Split tabs and sender profile": [
-    `${mail}SplitTabs.tsx`,
+    "apps/web/components/workspace/FilterTabs.tsx",
     `${mail}SenderContextPanel.tsx`,
   ],
   "Mail shell": [`${mail}MailShell.tsx`],

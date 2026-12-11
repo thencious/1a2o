@@ -50,8 +50,9 @@ def show_startup_window(start_workspace, open_workspace):
             ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(enabled), ctypes.sizeof(enabled))
         except (AttributeError, OSError):
             pass
-        logo = tk.Canvas(root, width=64, height=64, background="#171717", highlightthickness=0)
-        logo.create_oval(10, 10, 54, 54, outline="white", width=5)
+        artwork = Path(__file__).resolve().parents[2] / "apps/web/public/icons/icon-192x192.png"
+        image = tk.PhotoImage(master=root, file=str(artwork)).subsample(3)
+        logo = tk.Label(root, image=image, background="#171717", borderwidth=0, highlightthickness=0)
         logo.pack(pady=(28, 14))
         title = tk.Label(root, text="Starting 1a2o…", background="#171717", foreground="#dddddd", font=("Segoe UI", 17))
         title.pack()

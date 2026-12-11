@@ -332,7 +332,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
           } as CSSProperties
         }
       >
-        <Sidebar name="left-sidebar" collapsible="icon">
+        <Sidebar name="left-sidebar" collapsible="icon" className="absolute h-full">
           {renderMailSidebar({ collapsed: !isMailSidebarOpen, inSheet: false })}
           {isMailSidebarOpen ? (
             <PanelResizeHandle

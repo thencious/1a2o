@@ -1,10 +1,11 @@
 import { spawn, execFileSync } from "node:child_process";
 import { closeSync, openSync, existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, appendFileSync, statSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { delimiter, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { activeReleaseDirectory } from "./release-policy.mjs";
+import { applyWindowsProxy } from "./windows-proxy.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const tools = resolve(root, "../tools");
@@ -95,6 +96,19 @@ async function start() {
   const buildDirectory = activeReleaseDirectory(root);
   if (!existsSync(resolve(root, "apps/web", buildDirectory, "BUILD_ID"))) throw new Error("No installed production build is available. Run Build 1a2o.cmd.");
   let webRunning = await listening(3000);
+  const webEnvironment = { ...process.env };
+  applyWindowsProxy(webEnvironment);
+  const proxyKey = createHash("sha256").update(JSON.stringify([
+    webEnvironment.HTTPS_PROXY || webEnvironment.https_proxy || "",
+    webEnvironment.no_proxy || webEnvironment.NO_PROXY || "",
+    webEnvironment.NODE_USE_ENV_PROXY || "",
+  ])).digest("hex");
+  if (webRunning && process.argv[2] === "refresh-web-proxy") {
+    const web = JSON.parse(readFileSync(statePath, "utf8")).children.findLast(child => child.name === "web");
+    if (web?.proxyKey === proxyKey) return;
+    if (!stopRecordedService("web", "next.*start")) throw new Error("Could not identify the running mail server");
+    webRunning = false;
+  }
   if (webRunning) {
     try {
       const response = await fetch("http://127.0.0.1:3000/api/auth/ok", {signal:AbortSignal.timeout(45000)});
@@ -124,7 +138,7 @@ async function start() {
   function service(name, command, args, cwd = root) {
     const out = openSync(resolve(data, `logs/${name}.log`), "a");
     const err = openSync(resolve(data, `logs/${name}.err.log`), "a");
-    const environment = {...process.env};
+    const environment = name === "web" ? {...webEnvironment, CRON_SECRET: process.env.CRON_SECRET} : {...process.env};
     delete environment.LOCAL_NEXT_BUILD_DIR;
     if(name === "web" && buildDirectory !== ".next") environment.LOCAL_NEXT_BUILD_DIR=buildDirectory;
     const child = spawn(command, args, { cwd, env:environment, windowsHide: true, detached: true, stdio: ["ignore", out, err] });
@@ -132,7 +146,7 @@ async function start() {
     child.once("error", () => { console.error(`${name} failed to start; check .context/logs`); process.exitCode = 1; });
     const oldIndex = children.findIndex(entry=>entry.name===name);
     if (oldIndex>=0) children.splice(oldIndex,1);
-    children.push({ name, pid: child.pid, started: new Date().toISOString() });
+    children.push({ name, ...(name === "web" ? { proxyKey } : {}), pid: child.pid, started: new Date().toISOString() });
     record();
     child.unref();
     return child;
@@ -193,7 +207,7 @@ try {
     run(node, ["scripts/local-openrouter/release-build.mjs"], { timeout: 1_800_000 });
   } else if (command === "stop") {
     await stop();
-  } else if (command === "start" || command === "ensure" || command === "restart-ai" || command === "restart-mail-jobs") {
+  } else if (command === "refresh-web-proxy" || command === "start" || command === "ensure" || command === "restart-web" || command === "restart-ai" || command === "restart-mail-jobs") {
     // Concurrent clicks join one startup instead of spawning duplicate services.
     const lock = resolve(data,"startup.lock");
     let owned = false;
@@ -217,6 +231,7 @@ try {
       }
     }
     try {
+      if(command === "restart-web") stopRecordedService("web", "next.*start");
       if(command === "restart-ai") {
         stopRecordedService("ai-worker", "ai-worker[.]mjs");
         stopRecordedService("openrouter", "gateway[.]mjs");

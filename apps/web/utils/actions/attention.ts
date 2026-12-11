@@ -1,5 +1,8 @@
 "use server";
 import { z } from "zod";
+import { writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { healthPath, readHealth } from "@/utils/attention/inbound-health.mjs";
 import { actionClientUser } from "./safe-action";
 import { attentionTabs } from "@/utils/attention/types";
 import { updateAttention, attentionOwner } from "@/utils/attention/store";
@@ -7,6 +10,31 @@ import { clearAttentionTab, reportMessageView } from "@/utils/attention/policy";
 import { acknowledgeDesktopActivation } from "@/utils/attention/desktop-activation.mjs";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import { SafeError } from "@/utils/error";
+export const retryInboundMailAction = actionClientUser
+  .metadata({ name: "retryInboundMail" })
+  .inputSchema(z.object({ accountId: z.string().min(1).max(256) }))
+  .action(async ({ ctx: { userId }, parsedInput: { accountId } }) => {
+    if (userId !== attentionOwner())
+      throw new SafeError(
+        "Mailbox monitoring is available to the desktop owner.",
+      );
+    const path = healthPath(localWorkspaceRoot(), userId);
+    const requestedAt = Date.now();
+    await writeFile(path + ".retry", "", { mode: 0o600 });
+    while (Date.now() - requestedAt < 80_000) {
+      await delay(1000);
+      const state = readHealth(path);
+      if (state?.startedAt >= requestedAt) {
+        return {
+          verified: !state.incidents.monitor && !state.incidents[accountId],
+        };
+      }
+    }
+    throw new SafeError(
+      "The background mail check has not finished. The banner will update when it does.",
+    );
+  });
+
 export const reportMessageViewAction = actionClientUser
   .metadata({ name: "reportMessageView" })
   .inputSchema(

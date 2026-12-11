@@ -50,9 +50,11 @@ test("exposes engine diagnostics after metadata coverage", async ({
   expect(inspect.connection).toBe("ready");
   expect(inspect.coverageComplete).toBe(true);
   await expect(
-    page.getByRole("heading", {
-      name: "Reconnect this account to continue syncing.",
-    }),
+    page
+      .getByRole("region", { name: "Workspace alerts" })
+      .getByText("Reconnect this account to continue syncing.", {
+        exact: true,
+      }),
   ).toHaveCount(0);
 });
 
@@ -155,9 +157,11 @@ test("opens account reconnect from blocked_auth catch-up", async ({
   // finished just before the routes went in would leave nothing to block.
   await requestMailSync(page);
   await expect(
-    page.getByRole("heading", {
-      name: "Reconnect this account to continue syncing.",
-    }),
+    page
+      .getByRole("region", { name: "Workspace alerts" })
+      .getByText("Reconnect this account to continue syncing.", {
+        exact: true,
+      }),
   ).toBeVisible({ timeout: 60_000 });
   expect(changeRequests).toBeGreaterThan(0);
   expect(enumerationRequests).toBe(0);
@@ -188,7 +192,14 @@ test("opens account reconnect from blocked_auth catch-up", async ({
   await page.route("**/api/google/linking/auth-url**", fulfillReconnect);
   await page.route("**/api/outlook/linking/auth-url**", fulfillReconnect);
   await capturePlaywrightCheckpoint(page, testInfo, "mail-engine-blocked-auth");
-  await page.getByRole("button", { name: "Reconnect" }).click();
+  const reconnect = page
+    .getByRole("region", { name: "Workspace alerts" })
+    .getByRole("link", { name: "Reconnect", exact: true });
+  await expect(reconnect).toHaveAttribute(
+    "href",
+    `/${emailAccountId}/permissions/consent`,
+  );
+  await reconnect.click();
   await expect(page).toHaveURL(
     new RegExp(`${emailAccountId}/mail\\?reconnect=blocked`),
   );

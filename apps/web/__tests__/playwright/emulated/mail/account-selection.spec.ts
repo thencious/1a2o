@@ -104,3 +104,70 @@ test("chooses which accounts appear in All Accounts", async ({
     await deleteSecondEmailAccount(secondAccount.accountId);
   }
 });
+
+test("Manage accounts shows the exact mailboxes named by the reconnect warning", async ({
+  page,
+}, testInfo) => {
+  const failed = ["b", "c", "e"];
+  await page.route("**/api/user/email-accounts", async (route) => {
+    const response = await route.fetch();
+    const accounts = await response.json();
+    const template = accounts.emailAccounts[0];
+    expect(template).toBeTruthy();
+    const ids = [template.id, "b", "c", "d", "e"];
+    await route.fulfill({
+      json: {
+        ...accounts,
+        lastEmailAccountId: ids[0],
+        emailAccounts: ids.map((id) => ({
+          ...template,
+          id,
+          isPrimary: id === ids[0],
+          name: `Mailbox ${id}`,
+          email: `${id}@example.test`,
+        })),
+      },
+    });
+  });
+  await page.route("**/api/user/error-messages", (route) =>
+    route.fulfill({
+      json: {
+        "Account disconnected": {
+          message: "3 mailboxes need to reconnect.",
+          timestamp: new Date().toISOString(),
+          actionUrl: "/accounts",
+          actionLabel: "Manage accounts",
+          affectedMailboxes: failed.map((id) => ({
+            id,
+            actionUrl: `/${id}/permissions/consent`,
+            actionLabel: "Reconnect account",
+          })),
+        },
+      },
+    }),
+  );
+  await page.goto("/accounts");
+  const alerts = page.getByRole("region", { name: "Workspace alerts" });
+  await expect(alerts).toContainText("3 mailboxes need to reconnect.");
+  const actions = page.getByRole("link", {
+    name: /^Reconnect account .+@example\.test$/,
+  });
+  await expect(actions).toHaveCount(failed.length);
+  for (const [index, id] of failed.entries()) {
+    await expect(actions.nth(index)).toHaveAttribute(
+      "href",
+      `/${id}/permissions/consent`,
+    );
+    await expect(actions.nth(index)).toHaveAccessibleName(
+      `Reconnect account ${id}@example.test`,
+    );
+  }
+  await alerts.getByRole("button", { name: "Dismiss banner" }).click();
+  await expect(alerts).toHaveCount(0);
+  await expect(actions).toHaveCount(failed.length);
+  await capturePlaywrightCheckpoint(
+    page,
+    testInfo,
+    "account-reconnect-targets",
+  );
+});

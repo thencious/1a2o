@@ -3,7 +3,7 @@
 import { useAction } from "next-safe-action/hooks";
 import Link from "next/link";
 import { Trash2, MoreVertical, Settings } from "lucide-react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { AlertError } from "@/components/Alert";
@@ -22,6 +22,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useUserErrors } from "@/hooks/useUserErrors";
+import type { GetEmailAccountsResponse } from "@/app/api/user/email-accounts/route";
 import { useAccounts } from "@/hooks/useAccounts";
 import { deleteEmailAccountAction } from "@/utils/actions/user";
 import { toastSuccess, toastError } from "@/components/Toast";
@@ -53,6 +55,18 @@ export function AccountsContent({
 }) {
   const { data, isLoading, error, mutate } = useAccounts();
   const notification = useAccountNotifications();
+  const {
+    data: warnings,
+    affectedMailboxes,
+    error: statusError,
+    mutate: refreshStatus,
+  } = useUserErrors();
+  const reconnectById = new Map(
+    affectedMailboxes.map((mailbox) => [mailbox.id, mailbox]),
+  );
+  const accounts = (data?.emailAccounts ?? []).toSorted(
+    (a, b) => Number(reconnectById.has(b.id)) - Number(reconnectById.has(a.id)),
+  );
 
   return (
     <PageWrapper>
@@ -65,18 +79,35 @@ export function AccountsContent({
         />
       ) : null}
 
+      {statusError && (
+        <p role="status" className="mt-3 text-sm text-muted-foreground">
+          Could not refresh mailbox connections.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void refreshStatus()}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+
       <LoadingContent loading={isLoading} error={error}>
         {onboarding ? (
           <AccountOnboarding
             {...onboarding}
-            accounts={data?.emailAccounts ?? []}
+            accounts={accounts}
+            reconnectById={reconnectById}
+            statusKnown={warnings !== undefined}
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 py-6 lg:grid-cols-2 xl:grid-cols-3">
-            {data?.emailAccounts.map((emailAccount) => (
+            {accounts.map((emailAccount) => (
               <AccountItem
                 key={emailAccount.id}
                 emailAccount={emailAccount}
+                reconnect={reconnectById.get(emailAccount.id)}
+                statusKnown={warnings !== undefined}
                 onAccountDeleted={mutate}
               />
             ))}
@@ -90,69 +121,62 @@ export function AccountsContent({
 
 function AccountItem({
   emailAccount,
+  reconnect,
+  statusKnown,
   onAccountDeleted,
 }: {
-  emailAccount: {
-    id: string;
-    name: string | null;
-    email: string;
-    image: string | null;
-    isPrimary: boolean;
-  };
+  emailAccount: GetEmailAccountsResponse["emailAccounts"][number];
+  reconnect?: { actionUrl: string; actionLabel: string };
+  statusKnown: boolean;
   onAccountDeleted: () => void;
 }) {
   return (
-    <Link href={prefixPath(emailAccount.id, "/automation")} className="block">
-      <Card className="cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-900">
-        <AccountHeader
-          emailAccount={emailAccount}
-          onAccountDeleted={onAccountDeleted}
-        />
-      </Card>
-    </Link>
-  );
-}
-
-function AccountHeader({
-  emailAccount,
-  onAccountDeleted,
-}: {
-  emailAccount: {
-    id: string;
-    name: string | null;
-    email: string;
-    image: string | null;
-    isPrimary: boolean;
-  };
-  onAccountDeleted: () => void;
-}) {
-  return (
-    <CardHeader className="flex flex-row items-center gap-3 space-y-0">
-      <Avatar>
-        <AvatarImage src={emailAccount.image || undefined} />
-        <AvatarFallback>
-          {emailAccount.name?.[0] || emailAccount.email?.[0]}
-        </AvatarFallback>
-      </Avatar>
-      <div className="flex flex-col space-y-1.5 flex-1">
-        <CardTitle>{emailAccount.name}</CardTitle>
-        <CardDescription>{emailAccount.email}</CardDescription>
-      </div>
-      <div
-        onClick={(e: MouseEvent<HTMLDivElement>) => e.stopPropagation()}
-        onMouseDown={(e: MouseEvent<HTMLDivElement>) => e.stopPropagation()}
-        onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.stopPropagation();
-          }
-        }}
-      >
+    <Card className={reconnect ? "border-amber-500/60" : undefined}>
+      <CardHeader className="flex flex-row items-start gap-3 space-y-0">
+        <Link
+          href={prefixPath(emailAccount.id, "/automation")}
+          className="flex min-w-0 flex-1 items-start gap-3 rounded-sm hover:underline focus-visible:outline-2"
+        >
+          <Avatar>
+            <AvatarImage src={emailAccount.image || undefined} />
+            <AvatarFallback>
+              {emailAccount.name?.[0] || emailAccount.email[0]}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 space-y-1.5">
+            <CardTitle>{emailAccount.name}</CardTitle>
+            <CardDescription className="break-words">
+              {emailAccount.email}
+            </CardDescription>
+          </div>
+        </Link>
         <AccountOptionsDropdown
           emailAccount={emailAccount}
           onAccountDeleted={onAccountDeleted}
         />
+      </CardHeader>
+      <div className="flex items-center justify-between gap-2 px-6 pb-4 text-xs">
+        {reconnect ? (
+          <>
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              Needs reconnecting
+            </span>
+            <Button asChild variant="outline" size="xs">
+              <Link
+                href={reconnect.actionUrl}
+                aria-label={`${reconnect.actionLabel} ${emailAccount.email}`}
+              >
+                {reconnect.actionLabel}
+              </Link>
+            </Button>
+          </>
+        ) : (
+          <span className="text-muted-foreground">
+            {statusKnown ? "Connected" : "Checking connection"}
+          </span>
+        )}
       </div>
-    </CardHeader>
+    </Card>
   );
 }
 

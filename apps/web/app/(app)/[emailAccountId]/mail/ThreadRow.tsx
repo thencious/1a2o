@@ -5,7 +5,7 @@ import { PaperclipIcon } from "lucide-react";
 import { MailThreadRow } from "@inboxzero/mail-ui/MailThreadRow";
 import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
 import { isThreadStarred } from "@/app/(app)/[emailAccountId]/mail/star-state";
-import { MailLabelChip } from "@/app/(app)/[emailAccountId]/mail/MailLabelChip";
+import { LabelChip } from "@/components/workspace/LabelChip";
 import { isThreadUnread } from "@/app/(app)/[emailAccountId]/mail/read-state";
 import { getThreadParticipantNames } from "@/app/(app)/[emailAccountId]/mail/thread-participants";
 import type {
@@ -142,7 +142,7 @@ export const ThreadRow = memo(function ThreadRow({
       isStarred={isThreadStarred(thread.messages)}
       isUnread={isThreadUnread(thread.messages)}
       labels={chips.map((label) => (
-        <MailLabelChip color={label.color} key={label.id} name={label.name} />
+        <LabelChip color={label.color} key={label.id} name={label.name} />
       ))}
       layout={layout}
       messageCount={thread.messages.length}

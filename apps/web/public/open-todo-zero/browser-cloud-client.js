@@ -1,18 +1,7 @@
 (() => {
   if (window.Onea2oCloud) return;
   const connectionKey = "1a2o.cloud.connection.v1";
-  const definitions = {
-    tasks: {
-      key: "still.tasks.v1",
-      baseline: "zenro.tasks.saved-baseline",
-      dirty: "open-inbox-zero.todo.dirty",
-    },
-    notes: {
-      key: "zenro.notes.v1",
-      baseline: "zenro.notes.baseline",
-      dirty: "zenro.notes.dirty",
-    },
-  };
+  const definitions = window.WorkspaceRuntime.storage;
   let connection = stored(connectionKey, null),
     initializing = null;
   if (connection && !/^[a-f0-9]{64}$/.test(connection.deviceId || "")) {

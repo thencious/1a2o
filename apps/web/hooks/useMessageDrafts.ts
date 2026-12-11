@@ -1,41 +1,82 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import {
+  draftIdFromStorageKey,
+  readMessageDraft,
   readMessageDrafts,
+  saveMessageDraft,
   messageDraftEvent,
-  messageDraftPrefix,
   type MessageDraft,
 } from "@/utils/beeper/message-drafts";
+
 const empty: Record<string, MessageDraft> = {};
 let snapshot = empty;
-let serialized = "{}";
+let initialized = false;
+const listeners = new Set<() => void>();
+
 function getSnapshot() {
-  try {
-    const next = readMessageDrafts(localStorage);
-    const value = JSON.stringify(next);
-    if (value !== serialized) {
-      serialized = value;
-      snapshot = next;
+  if (!initialized) {
+    try {
+      snapshot = readMessageDrafts(localStorage);
+    } catch {
+      snapshot = empty;
     }
-  } catch {}
+    initialized = true;
+  }
   return snapshot;
 }
-function subscribe(changed: () => void) {
-  const storageChanged = (event: StorageEvent) => {
-    if (
-      !event.key ||
-      event.key.startsWith(messageDraftPrefix) ||
-      event.key.startsWith("inbox-zero-message-draft-updated:")
-    )
-      changed();
-  };
-  window.addEventListener(messageDraftEvent, changed);
-  window.addEventListener("storage", storageChanged);
+
+function invalidate(id?: string) {
+  if (id && initialized) {
+    try {
+      const draft = readMessageDraft(localStorage, id);
+      if (
+        draft?.text === snapshot[id]?.text &&
+        draft?.updatedAt === snapshot[id]?.updatedAt
+      )
+        return;
+      snapshot = { ...snapshot };
+      if (draft) snapshot[id] = draft;
+      else delete snapshot[id];
+    } catch {
+      initialized = false;
+    }
+  } else initialized = false;
+  for (const listener of listeners) listener();
+}
+
+function storageChanged(event: StorageEvent) {
+  if (!event.key) return invalidate();
+  const id = draftIdFromStorageKey(event.key);
+  if (id) invalidate(id);
+}
+function localChanged(event: Event) {
+  invalidate(
+    event instanceof CustomEvent && typeof event.detail === "string"
+      ? event.detail
+      : undefined,
+  );
+}
+function subscribe(listener: () => void) {
+  if (!listeners.size) {
+    initialized = false;
+    window.addEventListener(messageDraftEvent, localChanged);
+    window.addEventListener("storage", storageChanged);
+  }
+  listeners.add(listener);
   return () => {
-    window.removeEventListener(messageDraftEvent, changed);
+    listeners.delete(listener);
+    if (listeners.size) return;
+    window.removeEventListener(messageDraftEvent, localChanged);
     window.removeEventListener("storage", storageChanged);
+    initialized = false;
   };
 }
 export function useMessageDrafts() {
   return useSyncExternalStore(subscribe, getSnapshot, () => empty);
+}
+
+export function persistMessageDraft(id: string, text: string) {
+  if (saveMessageDraft(localStorage, id, text))
+    window.dispatchEvent(new CustomEvent(messageDraftEvent, { detail: id }));
 }

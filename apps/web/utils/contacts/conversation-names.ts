@@ -51,6 +51,7 @@ export function conversationNameResolver(
     type: string;
     title: string;
     accountID: string;
+    network?: string;
     participants?: {
       items: readonly {
         id: string;
@@ -61,12 +62,13 @@ export function conversationNameResolver(
       }[];
     };
   }) => {
-    if (chat.type !== "single") return chat.title;
+    const title = messagingDisplayName(chat.title, chat.network);
+    if (chat.type !== "single") return title;
     const identities = new Set<string>();
-    const titlePhone = phoneKey(chat.title);
+    const titlePhone = phoneKey(title);
     if (titlePhone) identities.add(titlePhone);
-    if (chat.title.includes("@"))
-      identities.add(`email:${chat.title.trim().toLowerCase()}`);
+    if (title.includes("@"))
+      identities.add(`email:${title.trim().toLowerCase()}`);
     for (const participant of chat.participants?.items ?? []) {
       if (participant.isSelf) continue;
       identities.add(`profile:${chat.accountID}:${participant.id}`);
@@ -82,16 +84,26 @@ export function conversationNameResolver(
         ...(verified.get(`account:${chat.accountID}:${key}`) ?? []),
       ]),
     );
-    if (accountCandidates.size === 1) return [...accountCandidates][0];
+    if (accountCandidates.size === 1)
+      return messagingDisplayName([...accountCandidates][0], chat.network);
     const verifiedCandidates = new Set(
       [...identities].flatMap((key) => [...(verified.get(key) ?? [])]),
     );
-    if (verifiedCandidates.size === 1) return [...verifiedCandidates][0];
+    if (verifiedCandidates.size === 1)
+      return messagingDisplayName([...verifiedCandidates][0], chat.network);
     const candidates = new Set(
       [...identities].flatMap((key) => [...(names.get(key) ?? [])]),
     );
-    return candidates.size === 1 ? [...candidates][0] : chat.title;
+    return candidates.size === 1
+      ? messagingDisplayName([...candidates][0], chat.network)
+      : title;
   };
+}
+
+export function messagingDisplayName(name: string, network?: string) {
+  return network?.trim().toLowerCase() === "whatsapp"
+    ? name.trimEnd().replace(/\s+\(WA\)$/, "")
+    : name;
 }
 export function messagingAccountContacts(
   accounts: readonly Pick<Account, "accountID" | "network" | "user">[],

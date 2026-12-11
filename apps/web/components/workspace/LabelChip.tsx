@@ -6,7 +6,7 @@ import { XIcon } from "lucide-react";
 import type { EmailLabel } from "@/providers/email-label-types";
 import { cn } from "@/utils";
 
-export type MailLabelChipProps = {
+export type LabelChipProps = {
   name: string;
   tone?: ChipColor;
   /** The color assigned by Gmail or Outlook. */
@@ -24,14 +24,14 @@ export type MailLabelChipProps = {
  * the chip is inert; each adds its own affordance — a link on the name, and a
  * `×` revealed on hover.
  */
-export function MailLabelChip({
+export function LabelChip({
   name,
   color,
   tone,
   href,
   onRemove,
   className,
-}: MailLabelChipProps) {
+}: LabelChipProps) {
   const isMarketing = name.trim().toLowerCase() === "marketing";
   const providerStyle = tone ? undefined : labelColorStyle(name, color);
 
@@ -140,7 +140,7 @@ export function chipColorForLabel(name: string): ChipColor {
   return CHIP_COLORS[hash % CHIP_COLORS.length];
 }
 
-type MailLabelChipStyle = CSSProperties & {
+type LabelChipStyle = CSSProperties & {
   "--mail-label-background-color": string;
   "--mail-label-text-color": string;
 };
@@ -152,7 +152,7 @@ export function labelColorStyle(name: string, color: EmailLabel["color"]) {
 
 function providerColorStyle(
   color: EmailLabel["color"],
-): MailLabelChipStyle | undefined {
+): LabelChipStyle | undefined {
   if (!color?.backgroundColor) return;
 
   const textColor =

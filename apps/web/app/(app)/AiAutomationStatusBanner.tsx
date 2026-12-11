@@ -11,6 +11,7 @@ export function AiAutomationStatusBanner() {
 
   return (
     <AppAlertBanner
+      id="ai-trial-limit"
       title="Action Required"
       description={status.message}
       action={<EndTrialButton variant="red" size="sm" />}
