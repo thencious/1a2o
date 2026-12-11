@@ -13,11 +13,21 @@ Gmail and Outlook in a combined inbox, account colors, category filters, compact
 
 ![Combined mail and split reader](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
 
+![An incoming workshop question and an editable auto-drafted email reply](illustrations/mail-autodraft.png)
+
 ## Messages
 
 One conversation list across messaging networks, with app filters and Business, Casual, Notification, and Other labels. Conversations open beside the list on desktop. Supported actions such as reply, react, edit, recall, and forwarding depend on the underlying network and Beeper capabilities.
 
 ![Unified messaging](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages.png)
+
+![/invite turns an agreed time and guest address into a calendar invitation for review](illustrations/invite.png)
+
+
+![/add captures the name, studio, email and phone number from an introduction](illustrations/add.png)
+
+
+![/draft uses the conversation and tone instructions to prepare a pickup reply](illustrations/draft.png)
 
 ## Calendars
 
@@ -32,6 +42,8 @@ Google and Outlook calendars together in a month view, with distinct calendar co
 Overdue, Urgent, Important, and Unimportant sections, due dates, work estimates, and Markdown details. Completed tasks have their own view. Task analysis, reminder delivery, and calendar creation require configured services; these captures show saved sample results.
 
 ![Tasks and detail editor](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks.png)
+
+![Tasks extracts a deadline and a 30-minute estimate from a natural-language reminder](illustrations/task-ai.png)
 
 ## Notes
 

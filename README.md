@@ -30,6 +30,8 @@ A Gmail and Outlook client built on [Inbox Zero](https://github.com/elie222/inbo
 
 ![Mail: combined inbox and reading pane](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
 
+![An incoming workshop question and an editable auto-drafted email reply](docs/illustrations/mail-autodraft.png)
+
 ## Messages
 
 One conversation list across linked messaging accounts, with the newest message from each conversation. Groups are included and Discord servers are excluded. During setup or in Messages settings, choose **Connect apps directly** to sign in to each network, or **Connect with Beeper** to use accounts managed by Beeper Desktop. You can use both in one inbox. Each conversation shows its connection in the header.
@@ -47,6 +49,14 @@ One conversation list across linked messaging accounts, with the newest message 
 ![Messages: conversation list and thread](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages.png)
 
 [Message commands and meeting setup](MESSAGE-COMMANDS.md)
+
+![/invite turns an agreed time and guest address into a calendar invitation for review](docs/illustrations/invite.png)
+
+
+![/add captures the name, studio, email and phone number from an introduction](docs/illustrations/add.png)
+
+
+![/draft uses the conversation and tone instructions to prepare a pickup reply](docs/illustrations/draft.png)
 
 ## Calendar
 
@@ -71,6 +81,8 @@ Calendar permissions still apply: read-only originals remain read-only, while an
 - Configured phone reminders, Windows notifications, and attention indicators.
 
 ![Tasks: priority sections and detail editor](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks.png)
+
+![Tasks extracts a deadline and a 30-minute estimate from a natural-language reminder](docs/illustrations/task-ai.png)
 
 ## Notes
 
