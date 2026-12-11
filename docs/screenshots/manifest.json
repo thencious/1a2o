@@ -7,53 +7,63 @@
   "captures": [
     {
       "file": "agents.png",
-      "sha256": "2f8aed8ff5ad04e58318bb066f0288d96c842a4f1e00502e7944c99c8011cc12",
-      "data": "fictional-fixture"
+      "sha256": "edbe9dd745b4bfe291a68a6394e9820ebccb2f5d1b82d6816d4462db7c2c3cc5",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "android-pairing.png",
-      "sha256": "fb9ac1e96dd12e78997357acab7530fd72e3726bd9a3539c506f9acf6fdc1d65",
-      "data": "fictional-fixture"
+      "sha256": "78b9c946ec5c247f31c66d1897ce9f7abb2e18f54c80ed421255d80b2b5450e0",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "bulk-unsubscribe.png",
-      "sha256": "82d8316d22cb9db1acdfb526c7512d3dbd1039c21ac2285b897c7b6ec43a56cc",
-      "data": "fictional-fixture"
+      "sha256": "c30d6b299aac73ad18ccc3ef08ba0f54ab20528e2c05f0c029d6f45aa05fcde1",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "calendar-day.png",
-      "sha256": "0576e697b95dcdb91966a303dfadca83823ae967b30eb4a308bcecf9b07265a1",
-      "data": "fictional-fixture"
+      "sha256": "62325caf856de50ce0c52b1bdeefd43ee18041d04855121db45c4f41c8df5e33",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "calendar.png",
-      "sha256": "8c4cba74dd71fd86ea65fae0d1bfa778aae6917956dff491456ec0b321222f18",
-      "data": "fictional-fixture"
+      "sha256": "32cd18392a8c122fa95a0b2f12bfe280e1fbc8543465ba79586ae1cf53c5f414",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "chat.png",
-      "sha256": "45ac2df5379e01d76e39f8bcce563c07645244104ec03543833ac5cb9a9b406f",
-      "data": "fictional-fixture"
+      "sha256": "8170de17f3d7e1ea98c1886ef58115e11700aa35a8b792e5d9a972377bce59bd",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "cloud-sync.png",
-      "sha256": "042868f8aca9f9e612ebb5b56578872656e77841738dab333991802547868168",
-      "data": "fictional-fixture"
+      "sha256": "21c2dbcde0080395aa0b037b2433bc572dc61ca0c2c959756b3972d87b7ec69b",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "contacts-combine.png",
-      "sha256": "270dbd3e497579ecb6fa335b692490e916c7f5944f92390e7c30398899a3f5dc",
-      "data": "fictional-fixture"
+      "sha256": "7b2cbf207dc9539f2648083853140a1401d842a5f7bd012060f79d3a35a81191",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "contacts.png",
-      "sha256": "867f2a0cf83cf5ed4fc8642d80059ba8fd2f1f8b12870145d02eabc9c4504343",
-      "data": "fictional-fixture"
+      "sha256": "7da6dc67c2c519c5327f7298e72ee6fed9fe626a455477cf2bbe07c2a58ff032",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "mail.png",
-      "sha256": "8f3cebc3e35b6c25de238b4479af88fecef6f05a08274c9e0d4bac804f71b32c",
-      "data": "fictional-fixture"
+      "sha256": "b7f241e4804eb67388c0e20c9f7d68bea85e267cfa372119044698b016b63cb7",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "messages-mobile.png",
@@ -63,8 +73,9 @@
     },
     {
       "file": "messages.png",
-      "sha256": "dc75fa2f2b3132c7cb0e6c53e431a735693750ac4d02600f75f6d323dcab675e",
-      "data": "fictional-fixture"
+      "sha256": "07a632c2f05c36782ca11cc3a7a1a31685600e4a74de539ee8eb2bf8f9bba156",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "notes-mobile.png",
@@ -74,13 +85,15 @@
     },
     {
       "file": "notes.png",
-      "sha256": "361a28ad91122c75270e8861a71fd8756932dbbac5dfd5f180794361eacfeeaa",
-      "data": "fictional-fixture"
+      "sha256": "181a574af157bbaa9f407bd1aea744336962f6b62402742c25cadd3a1c77f748",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "rules.png",
-      "sha256": "441c33162826b9e3975a3f2b2c1f6bf2ff06ceb75250699665e6dc1c147246f4",
-      "data": "fictional-fixture"
+      "sha256": "b6f2ecaa3d51a2057785250a826e65e2eb5d13bc0a00d96a212431bd5546baa5",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "tasks-mobile.png",
@@ -90,13 +103,15 @@
     },
     {
       "file": "tasks.png",
-      "sha256": "53f3b29d03ea019939c53a0b94f546f28ab97f0770eacf0546bd9537680ce668",
-      "data": "fictional-fixture"
+      "sha256": "d60a80b390d01fd5d846893d6670bc68efd52b460a3a1f3320527ca28dc3c272",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     },
     {
       "file": "usage.png",
-      "sha256": "3aadbd7b647090e133dd961be147112eda028d4ecc41db8430e461996d566dca",
-      "data": "fictional-fixture"
+      "sha256": "e64c1ca4286c00c16bf2f3ec555e82c0e0ba2b26e63154a6a077a3cd8a5bfd0b",
+      "data": "fictional-fixture",
+      "navigation": "Composited desktop sidebar"
     }
   ]
 }
