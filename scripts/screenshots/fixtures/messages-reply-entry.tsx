@@ -1,4 +1,5 @@
 
+import {SWRConfig} from 'swr';
 import {createRoot} from 'react-dom/client';
 import {MessagesWorkspace} from '../../../apps/web/app/(app)/[emailAccountId]/messages/MessagesWorkspace';
 const now=Date.now();
@@ -19,6 +20,14 @@ history.supported=[
 {...initial('supported'),id:'m4',sender:'You',outgoing:true,text:'Perfect, thank you! I will send a calendar invite.',time:new Date(now-3_600_000).toISOString(),status:'SUCCESS',seen:false,readReceipts:true,canRecall:true},
 {...initial('supported'),id:'m5',text:'Great. The team is excited to get this into people’s hands.',time:new Date(now-3_000_000).toISOString()},
 ];
+const example = (window as any).commandExample;
+if (example) {
+  Object.assign(conversations[0], {title:example.person, network:example.network, preview:example.lines.at(-1)[1]});
+  history.supported = example.lines.map(([sender,text]:string[],i:number)=>({
+    ...initial("supported"), id:`sample-${i}`, sender, text, outgoing:sender==="You",
+    time:new Date(now-(example.lines.length-i)*90_000).toISOString(),
+  }));
+}
 const sends:any[]=[];const receipts:any={};let reactions=0,recalls=0;
 const fixture={sends,history,scheduledMessages:[] as {chatId:string}[],
  send:(input:any)=>new Promise(resolve=>{sends.push({input,resolve});}),
@@ -31,7 +40,9 @@ const fixture={sends,history,scheduledMessages:[] as {chatId:string}[],
 Object.assign(window,{fixture});
 window.fetch=async(input:any)=>{
  const url=new URL(String(input),'https://fixture.test');let data:any={};
- if(url.pathname.endsWith('/groups'))data=[];else if(url.pathname.endsWith('/participants'))data={supported:false,participants:[]};else if(url.pathname.endsWith('/status'))data={configured:true,running:true,accounts:conversations.map(c=>({id:c.id,name:c.account,network:c.network,status:'connected'}))};
+ if(url.pathname.endsWith('/calendar/catalog')) data={calendars:[{id:'work',connectionId:'work',calendarId:'work',name:'Studio',accountEmail:'alex@example.org',provider:'google',writable:true}]};
+ else if(url.pathname.endsWith('/calendar/defaults')) data={defaultCalendarId:'work',meetingProvider:'google_meet',zoomMeetingUrl:''};
+ else if(url.pathname.endsWith('/groups'))data=[];else if(url.pathname.endsWith('/participants'))data={supported:false,participants:[]};else if(url.pathname.endsWith('/status'))data={configured:true,running:true,accounts:conversations.map(c=>({id:c.id,name:c.account,network:c.network,status:'connected'}))};
  else if(url.pathname.endsWith('/conversations'))data={items:conversations,hasMore:false,cursor:null};
  else if(url.pathname.endsWith('/thread')){const chatId=url.searchParams.get('chatId')!;data={items:history[chatId].map((m:any)=>({...m})),hasMore:false,cursor:null};}
  else if(url.pathname.endsWith('/scheduled'))data=fixture.scheduledMessages.filter(row=>row.chatId===url.searchParams.get('chatId'));
@@ -40,4 +51,4 @@ window.fetch=async(input:any)=>{
  else data={items:[],accounts:[],contacts:[],enabled:false};
  return new Response(JSON.stringify(data),{status:data?200:404,headers:{'Content-Type':'application/json'}});
 };
-createRoot(document.getElementById('root')!).render(<MessagesWorkspace/>);
+createRoot(document.getElementById('root')!).render(<SWRConfig value={{fallback:{"/api/user/calendar/catalog":{calendars:[{id:"work",name:"Studio",accountEmail:"alex@example.org",provider:"google",writable:true}]}}}}><MessagesWorkspace/></SWRConfig>);

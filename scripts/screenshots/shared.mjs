@@ -19,7 +19,7 @@ mkdirSync(output, { recursive: true });
 export async function bundle({ source, entry, mocks = {}, boundaries }) {
   const result = await esbuild.build({
     ...(entry ? { entryPoints: [resolve(root, entry)] } : { stdin: { contents: source, resolveDir: root, loader: 'tsx' } }),
-    bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
+    bundle: true, write: false, outfile: 'fixture.js', format: 'iife', platform: 'browser', jsx: 'automatic',
     tsconfig: resolve(app, 'tsconfig.json'), nodePaths: [resolve(app, 'node_modules')],
     alias: { '@': app, react: resolve(app, 'node_modules/react'), 'react-dom': resolve(app, 'node_modules/react-dom'), swr: resolve(app, 'node_modules/swr') },
     define: { 'process.env': '{"NODE_ENV":"production"}' },
@@ -29,7 +29,10 @@ export async function bundle({ source, entry, mocks = {}, boundaries }) {
       boundaries?.(build);
     } }],
   });
-  return result.outputFiles.find(file => file.path.endsWith('.js') || file.path === '<stdout>')?.text ?? result.outputFiles[0].text;
+  const stylesheet = result.outputFiles.find(file => file.path.endsWith('.css'))?.text;
+  const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
+  return stylesheet ? `document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(stylesheet)};
+${script}` : script;
 }
 
 export function html(script, extra = '', bootstrap = '') {
@@ -51,7 +54,7 @@ export async function capture(name, config) {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
-    page.on('pageerror', error => {errors.push(error.message); console.error('Showcase error:',error.message);});
+    page.on('pageerror', error => {errors.push(error.message); console.error('Showcase error:',error.stack);});
     await page.clock.setFixedTime(new Date('2026-10-30T19:00:00Z'));
     await config.init?.(page, context);
     await page.goto('http://localhost:3996/showcase');

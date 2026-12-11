@@ -1,79 +1,79 @@
-import { chromium } from "../../apps/web/node_modules/@playwright/test/index.mjs";
-import { readFileSync, mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import {execFileSync} from "node:child_process";
+import {createRequire} from "node:module";
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {mocks as messageMocks} from "./fixtures/message-mocks.mjs";
 
-// These are explanatory illustrations. All conversations and results are fictional.
-const root = resolve(import.meta.dirname, "../..");
-const cases = [
-  {
-    id: "invite", tab: "messages", title: "From a conversation to a calendar invite",
-    person: "Maya Chen", channel: "WhatsApp", lines: [
-      ["Maya", "Could we walk through the revised floor plan on Friday, May 14? I can do 10 or 11 Pacific."],
-      ["You", "Let's do 11 to 11:30 on Google Meet. Which email should I invite?"],
-      ["Maya", "maya@example.com works. I'll bring the drawings."],
-    ], input: "/invite", result: "Calendar event", heading: "Floor plan walkthrough",
-    fields: [["When","Fri, May 14, 2027 · 11:00–11:30 AM Pacific"],["Guest","maya@example.com"],["Meeting","Google Meet"]],
-    action: "Create and send invitation", note: "Review the time and guests before sending."
-  },
-  {
-    id: "add", tab: "messages", title: "Save the introduction while it’s in context",
-    person: "+1 (202) 555-0146", channel: "SMS", lines: [
-      ["Nia", "Hey Alex, Nia Brooks here from Fieldwork Studio. We met at the print fair."],
-      ["You", "Great to hear from you! Where should I send the proof?"],
-      ["Nia", "Use nia@example.com for proofs. This number is my studio mobile."],
-    ], input: "/add", result: "Contacts", heading: "Nia Brooks",
-    fields: [["Organization","Fieldwork Studio"],["Email","nia@example.com"],["Mobile","+1 (202) 555-0146"]],
-    note: "An exact name match updates the existing contact. A new name creates a contact."
-  },
-  {
-    id: "draft", tab: "messages", title: "Draft a reply in the voice you need",
-    person: "Theo Park", channel: "LinkedIn", lines: [
-      ["Theo", "The sample kit is ready. Want it shipped, or would you rather pick it up?"],
-      ["You", "I'll be near the studio Thursday."],
-      ["Theo", "Perfect. I can leave it at reception after lunch."],
-    ], input: "/draft Keep it casual. Say I’ll pick it up at 2 and ask who to look for.",
-    result: "Message composer", heading: "Reply draft", body: "Thanks, Theo! I’ll swing by reception around 2 on Thursday. Who should I ask for?",
-    action: "Send", note: "Edit the suggestion in the composer before sending."
-  },
-  {
-    id: "task-ai", tab: "tasks", title: "Turn a quick reminder into a timed task",
-    person: "Print proof for the show", channel: "Planning conversation", lines: [
-      ["Sam", "The printer needs the signed poster proof by 3 PM on Thursday, May 13."],
-      ["You", "Got it. I’ll budget half an hour to check the trim and sign off."],
-    ], input: "Review and sign the poster proof by May 13, 2027 at 3 PM. Allow 30 minutes.",
-    result: "Tasks", heading: "Review and sign the poster proof",
-    fields: [["Deadline","Thu, May 13, 2027 · 3:00 PM"],["Estimated time","30 minutes"]],
-    note: "Enter the reminder in Add task. Review or change the timing after AI analysis."
-  },
-  {
-    id: "mail-autodraft", tab: "mail", title: "A reply draft ready when you open the thread",
-    person: "Iris Bell", channel: "Re: Materials for the workshop", lines: [
-      ["You", "We’ll have blank sketchbooks and pencils at every seat. You’re welcome to bring your own markers."],
-      ["Iris", "Thanks, Alex. A couple of people asked whether they need to buy a sketchbook for Saturday. What should I tell them?"],
-    ], input: "Auto-draft replies enabled", result: "Mail composer", heading: "Draft to Iris Bell", body: "Hi Iris, everyone will get a sketchbook and pencils at the workshop, so there’s nothing they need to buy. They can bring their own markers if they like. See you Saturday!",
-    action: "Send", note: "Eligible incoming mail can generate an editable reply using the thread context."
-  },
-];
-const output = resolve(root, "docs/illustrations");
-mkdirSync(output, {recursive:true});
-const esc = value => value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-const browser = await chromium.launch({channel:"msedge",headless:true});
-try {
-  const page = await browser.newPage({viewport:{width:1320,height:720},deviceScaleFactor:1});
-  for (const c of cases) {
-    const rail = readFileSync(resolve(root,"docs/screenshots",c.tab+".png")).toString("base64");
-    await page.setContent(`<meta charset="utf-8"><style>
-      *{box-sizing:border-box}body{margin:0;font:18px "Segoe UI",sans-serif;background:#202020;color:#eaeaea;display:flex;height:720px}
-      aside{width:192px;flex:none;background:url(data:image/png;base64,${rail}) left top/auto 720px no-repeat;border-right:1px solid #383838}
-      main{flex:1;padding:36px 36px 32px}header{color:#b3b3b3;font-size:15px}h1{font-size:34px;letter-spacing:-1px;margin:8px 0 28px}
-      section{display:grid;grid-template-columns:1.12fr 1fr;gap:22px}article{border:1px solid #424242;border-radius:12px;overflow:hidden;background:#242424;display:flex;flex-direction:column;min-height:490px}
-      h2{font-size:20px;margin:0}small{color:#b8b8b8;font-size:14px}.head,footer{padding:16px 20px;background:#292929}.head{border-bottom:1px solid #404040}
-      .thread{padding:16px;display:flex;flex-direction:column;gap:10px;flex:1}.bubble{max-width:92%;align-self:flex-start;background:#323437;padding:9px 13px;border-radius:10px;line-height:1.35;font-size:17px}.out{align-self:flex-end;background:#293e3c}.bubble b{display:block;color:#afc9c5;font-size:13px;margin-bottom:3px}
-      footer{border-top:1px solid #444;font-size:17px}footer strong{display:block;margin-bottom:5px;color:#b0b0b0;font-size:13px}
-      .detail{padding:22px;flex:1}.detail h2{font-size:24px;margin-bottom:20px}.field{border-top:1px solid #424242;padding:12px 0;font-size:18px}.field small{display:block;margin-bottom:4px}
-      .body{line-height:1.55}.action{display:inline-block;margin-top:10px;border-radius:7px;padding:8px 15px;background:#d4e1dd;color:#19221f;font-weight:600;font-size:15px}.note{font-size:15px;color:#c1c1c1;line-height:1.45;padding:12px 20px;background:#292929}
-      </style><aside></aside><main><header>1a2o &nbsp;/&nbsp; ${c.tab[0].toUpperCase()+c.tab.slice(1)} &nbsp;·&nbsp; Illustrated example</header><h1>${c.title}</h1><section><article><div class="head"><h2>${c.person}</h2><small>${c.channel}</small></div><div class="thread">${c.lines.map(([who,body])=>`<div class="bubble ${who==="You"?"out":""}"><b>${who}</b>${esc(body)}</div>`).join("")}</div><footer><strong>${c.tab==="tasks"?"Add task":c.tab==="mail"?"Mail setting":"Command"}</strong>${esc(c.input)}</footer></article><article><div class="head"><small>${c.result}</small></div><div class="detail"><h2>${c.heading}</h2>${(c.fields??[]).map(([k,v])=>`<div class="field"><small>${k}</small>${v}</div>`).join("")}${c.body?`<p class="body">${esc(c.body)}</p>`:""}${c.action?`<span class="action">${c.action}</span>`:""}</div><div class="note">${c.note}</div></article></section></main>`);
-    if (await page.evaluate(()=>document.querySelector("section").getBoundingClientRect().bottom>innerHeight)) throw Error("Illustration overflows: "+c.id);
-    await page.screenshot({path:resolve(output,c.id+".png")});
-  }
-} finally {await browser.close();}
+const temp=mkdtempSync(join(tmpdir(),"1a2o-gallery-"));
+process.env.SCREENSHOT_OUTPUT_DIR=temp;
+const {capture,basics,root}=await import("./shared.mjs");
+const require=createRequire(resolve(root,"apps/web/package.json"));
+const sharp=createRequire(require.resolve("next/package.json"))("sharp");
+const examples={
+ invite:{person:"Maya Chen",network:"WhatsApp",lines:[["Maya","Could we review the revised floor plan on Friday, May 14?"],["You","Let's do 11 to 11:30 Pacific on Meet. Which email should I invite?"],["Maya","maya@example.com works. I'll bring the drawings."]]},
+ add:{person:"+1 (202) 555-0146",network:"SMS",lines:[["Nia","Hey Alex, Nia Brooks here from Fieldwork Studio. We met at the print fair."],["You","Good to hear from you! Where should I send the proof?"],["Nia","Use nia@example.com. This number is my studio mobile."]]},
+ draft:{person:"Theo Park",network:"LinkedIn",lines:[["Theo","Your sample kit is ready. Would you like it shipped?"],["You","I'll be near the studio Thursday. Is pickup an option?"],["Theo","Absolutely. I can leave it at reception after lunch."]]},
+};
+const reply="Thanks, Theo! I'll swing by reception around 2 on Thursday. Who should I ask for?";
+const proposal={title:"Floor plan walkthrough",description:"Review the revised layout with Maya.",start:"2027-05-14T18:00:00Z",end:"2027-05-14T18:30:00Z",guests:["maya@example.com"],location:"",mode:"online",conference:"google_meet",warnings:[],candidateEmails:["maya@example.com"]};
+const wanted=process.argv.slice(2);
+const selected=id=>!wanted.length||wanted.includes(id);
+async function publish(name,tab,input=name){
+ const body=readFileSync(join(temp,input+".png"));
+ const {width,height}=await sharp(body).metadata();
+ const rail=await sharp(resolve(root,"docs/screenshots",tab+".png")).extract({left:0,top:0,width:256,height:960}).resize({height}).png().toBuffer();
+ const {width:left}=await sharp(rail).metadata();
+ const file=await sharp({create:{width:left+width,height,channels:3,background:"#202020"}}).composite([{input:rail,left:0,top:0},{input:body,left,top:0}]).png().toBuffer();
+ writeFileSync(resolve(root,"docs/illustrations",name+"-workspace.png"),file);
+}
+try{
+ for(const [id,data] of Object.entries(examples)){
+ if(!selected(id))continue;
+ await capture(id,{entry:"scripts/screenshots/fixtures/messages-reply-entry.tsx",mocks:{...basics,...messageMocks,"@/hooks/useUser":"export const useUser=()=>({data:{id:'alex'}});"},style:"#root{height:100vh;display:flex;flex-direction:column}",init:page=>page.addInitScript(x=>window.commandExample=x,data),ready:async page=>{
+ await page.getByRole("list",{name:"Conversations"}).getByRole("button").filter({hasText:data.person}).click();
+ const composer=page.getByRole("textbox",{name:"Reply to conversation"});
+ await composer.fill(id==="draft"?"/draft Keep it casual. Say Thursday at 2 and ask who to look for.":"/"+id);
+ await composer.press("Escape"); await composer.press("Enter");
+ const handler={add:"finishAdd",invite:"finishInvite",draft:"finishDraft"}[id];
+ await page.waitForFunction(key=>typeof window.fixture[key]==="function",handler);
+ await page.evaluate(([key,result])=>window.fixture[key]({data:result}),[handler,id==="draft"?{text:reply}:id==="invite"?{kind:"invitation",proposal}:{created:1,updated:0,lines:3,warnings:[],profiles:1}]);
+ if(id==="add")await page.getByText(/1 new, 0 updated/).waitFor();
+ if(id==="invite"){await page.getByRole("button",{name:"Review invitation"}).click();await page.getByRole("heading",{name:"Review meeting invitation"}).waitFor();}
+ if(id==="draft")await page.waitForFunction(s=>[...document.querySelectorAll("textarea")].some(e=>e.value===s),reply);
+ }});
+ await publish(id,"messages");
+ }
+ if(selected("task-ai")){
+ execFileSync(process.execPath,["scripts/screenshots/capture-tasks-notes.mjs","--task-ai"],{cwd:root,stdio:"inherit"});
+ await publish("task-ai","tasks","tasks");
+ }
+ if(selected("mail-autodraft")){
+ const reply="<p>Hi Iris, everyone will get a sketchbook and pencils at the workshop, so there's nothing they need to buy. They can bring their own markers if they'd like.</p><p>See you Saturday!<br>Alex</p>";
+ await capture("mail-autodraft",{source:`import {ComposeEmailForm} from './apps/web/app/(app)/[emailAccountId]/compose/ComposeEmailForm';window.fixtureReplyComposer=ComposeEmailForm;import('./scripts/screenshots/fixtures/mail.tsx');`,
+ mocks:{...basics,...messageMocks,
+ "@/lib/shortcuts/useShortcuts":"export const useShortcuts=()=>{};",
+ "@/lib/shortcuts/ShortcutsProvider":"export const ShortcutsProvider=({children})=>children;",
+ "@sentry/nextjs":"export const captureException=()=>{},getClient=()=>null,logger={};",
+ "@/utils/logger-client":"export const createClientLogger=()=>({warn(){},error(){},info(){},debug(){},trace(){}});",
+ "@/utils/redirect":"export const redirectToSafeUrl=()=>{};",
+ "@/env":"export const env={NEXT_PUBLIC_BRAND_NAME:'1a2o'};",
+ "@/utils/mail-engine/MailEngineHost":"export const MailCoverageGate=({children})=>children,useMailEngineDemand=()=>{};",
+ "@/hooks/useEmailAccountFull":"export const useEmailAccountFull=()=>({data:{email:'alex@example.org'}});",
+ "@/providers/EmailAccountProvider":"export const useAccount=()=>({emailAccountId:'alex',provider:'google',userEmail:'alex@example.org'});",
+ "@/hooks/useLocalReplyDraft":"export const useLocalReplyDraft=()=>({});",
+ "./useComposeDraftAttachments":"export const useComposeDraftAttachments=()=>({attachments:[]});",
+ "./useComposeDraft":"export const useComposeDraft=()=>({attachments:[],captureDraft:()=>{},flushDraft:async()=>{}});",
+ "./useComposeSend":"export const useComposeSend=()=>({sendWarnings:[],onSubmit:()=>{}});",
+ "./useComposeAttachments":"export const useComposeAttachments=()=>({forwardedAttachments:[],handleFileInput:()=>()=>{},removeUnusedInlineAttachments:()=>{}});",
+ "./useComposeSnippets":"export const useComposeSnippets=()=>({});",
+ "@/components/voice/VoiceInput":"export const VoiceInput=()=>null;",
+ "@/components/Tooltip":"export const Tooltip=({children})=>children;",
+ },
+ init:page=>page.addInitScript(x=>window.mailExample=x,{question:"Hi Alex, a couple of people asked whether they need to buy a sketchbook for Saturday. You mentioned sketchbooks and pencils would be at every seat. Is that still the plan?\n\nThanks,\nIris",reply}),
+ ready:page=>page.getByText(/everyone will get a sketchbook/).first().waitFor()});
+ await publish("mail-autodraft","mail");
+ }
+}finally{rmSync(temp,{recursive:true,force:true});}
+
+

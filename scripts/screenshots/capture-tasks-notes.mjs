@@ -23,10 +23,16 @@ const states = {
     { id: 'travel', title: 'Weekend plans', notes: '# Weekend plans\n\nA few places to visit and things to do.', createdAt: now - 86400000 * 7 },
   ] },
 };
+const taskExample = process.argv.includes("--task-ai");
+if (taskExample) Object.assign(states.tasks.tasks[0], {
+  title:"Review and sign the poster proof", confirmedTitle:"Review and sign the poster proof",
+  notes:"Sam needs the signed poster proof by Thursday, May 13 at 3 PM. Allow 30 minutes to check the trim and sign off.",
+  estimatedSeconds:1800, deadline:{at:Date.parse("2027-05-13T15:00:00-07:00"),source:"ai",kind:"calendar"},
+});
 const preferences = { policy: { autoAnalyze: false, estimateWork: true, urgentEnabled: true, remindersEnabled: false, calendarTimed: true, calendarAllDay: true }, defaultCalendar: null };
 const browser = await chromium.launch({ channel: process.env.SCREENSHOT_BROWSER ?? 'msedge', headless: true });
 try {
-  for (const workspace of ['tasks', 'notes']) {
+  for (const workspace of (taskExample ? ['tasks'] : ['tasks', 'notes'])) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' });
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -56,11 +62,12 @@ try {
       await frame.locator('.note-row').filter({ hasText: 'Launch planning' }).click();
       await frame.locator('.cm-editor [contenteditable=true]').waitFor();
     } else {
-      await frame.getByRole('button', { name: 'Review launch checklist', exact: true }).click();
+      await frame.getByRole('button', { name: taskExample ? 'Review and sign the poster proof' : 'Review launch checklist', exact: true }).click();
       await frame.locator('.cm-editor [contenteditable=true]').waitFor();
     }
     await page.waitForTimeout(700);
     await page.screenshot({ path: resolve(output, `${workspace}.png`), animations: 'disabled' });
+    if (taskExample) { await context.close(); continue; }
     await page.setViewportSize({width:412,height:892});
     await page.waitForTimeout(150);
     await page.screenshot({path:resolve(output, `${workspace}-mobile.png`),animations:'disabled'});
@@ -70,4 +77,4 @@ try {
     await context.close();
   }
 } finally { await browser.close(); }
-writeGalleryManifest();
+if (!taskExample) writeGalleryManifest();

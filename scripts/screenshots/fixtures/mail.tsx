@@ -21,6 +21,9 @@ const rows = [
 ];
 const splits = ['All', 'To Reply', 'Awaiting Reply', 'Notification', 'Marketing', 'Cold Email'].map(name => ({ id: name, name, deletable: false }));
 
+const ComposeEmailForm = (window as any).fixtureReplyComposer;
+const example = (window as any).mailExample;
+if(example) rows[0]=["Iris Bell","Materials for the workshop",example.question,"To Reply","alex@example.org","#44648c","10:42 AM"];
 function Mail() {
   const [focused, setFocused] = useState(0);
   const current = rows[focused];
@@ -33,9 +36,9 @@ function Mail() {
       </div>
       <article className="min-w-0 flex-1" style={{ background: '#222831' }}>
         <div className="flex items-center gap-1 border-b px-4 py-2"><Button variant="ghost" size="icon" aria-label="Archive"><Archive className="size-4"/></Button><Button variant="ghost" size="icon" aria-label="Delete"><Trash2 className="size-4"/></Button><div className="flex-1"/><Button variant="ghost" size="icon" aria-label="Compose"><PenSquare className="size-4"/></Button></div>
-        <div className="p-6"><h2 className="mb-5 text-xl font-semibold">{current[1]}</h2><div className="mb-6 flex items-start justify-between"><div><div className="font-medium">{current[0]} <span className="ml-2 text-xs font-normal text-muted-foreground">→ {current[4]}</span></div><div className="mt-1 text-xs text-muted-foreground">morgan@example.com</div></div><span className="text-xs text-muted-foreground">October 30, 10:42 AM</span></div>
-          <MailMessageBody messageId="showcase-mail" isDarkMode text={'Hi Alex,\n\nThe revised designs are ready for review. I’ve included the updated navigation and the mobile layouts we discussed.\n\nCould we walk through the launch schedule tomorrow at 2 PM? The main items are:\n\n• Final accessibility review\n• Updated onboarding copy\n• Handoff of the release checklist\n\nThanks for all your feedback — it has made a real difference.\n\nBest,\nMorgan'}/>
-          <div className="mt-8 flex gap-2"><Button variant="outline"><Reply className="mr-2 size-4"/>Reply</Button><Button variant="outline"><Forward className="mr-2 size-4"/>Forward</Button></div>
+        <div className="p-6"><h2 className="mb-5 text-xl font-semibold">{current[1]}</h2><div className="mb-6 flex items-start justify-between"><div><div className="font-medium">{current[0]} <span className="ml-2 text-xs font-normal text-muted-foreground">→ {current[4]}</span></div><div className="mt-1 text-xs text-muted-foreground">{example ? "iris@example.com" : "morgan@example.com"}</div></div><span className="text-xs text-muted-foreground">October 30, 10:42 AM</span></div>
+          <MailMessageBody messageId="showcase-mail" isDarkMode text={example ? example.question : 'Hi Alex,\n\nThe revised designs are ready for review. I’ve included the updated navigation and the mobile layouts we discussed.\n\nCould we walk through the launch schedule tomorrow at 2 PM? The main items are:\n\n• Final accessibility review\n• Updated onboarding copy\n• Handoff of the release checklist\n\nThanks for all your feedback — it has made a real difference.\n\nBest,\nMorgan'}/>
+          {example ? <ComposeEmailForm replyingToEmail={{subject:"Re: Materials for the workshop",to:"iris@example.com",threadId:"workshop",draftHtml:example.reply}} draftKeyMessageId="fixture-draft" providerDraftMessageId="fixture-draft"/> : <div className="mt-8 flex gap-2"><Button variant="outline"><Reply className="mr-2 size-4"/>Reply</Button><Button variant="outline"><Forward className="mr-2 size-4"/>Forward</Button></div>}
         </div>
       </article>
     </section>
