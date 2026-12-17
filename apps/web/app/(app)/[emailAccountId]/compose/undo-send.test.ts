@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OperationState } from "@inboxzero/mail-core/operations";
-import type { QueryHandle } from "@inboxzero/mail-core/queries";
+import { createHandle } from "@/__tests__/operation-handle";
 import {
   beginUndoSend,
   finishUndoSendToast,
@@ -95,8 +94,8 @@ describe("undo send", () => {
       restoreComposer,
     });
 
-    handle.set("executing");
-    handle.set("verifying");
+    handle.set({ status: "executing" });
+    handle.set({ status: "verifying" });
 
     expect(notifications.dismiss).not.toHaveBeenCalled();
     await expect(undoPendingSend()).resolves.toBe(true);
@@ -115,7 +114,7 @@ describe("undo send", () => {
       restoreComposer,
     });
 
-    handle.set("succeeded");
+    handle.set({ status: "succeeded" });
 
     expectSentToastWithoutUndo();
     expect(handle.close).toHaveBeenCalled();
@@ -261,9 +260,7 @@ describe("undo send", () => {
     expect(notifications.dismiss).not.toHaveBeenCalled();
     expect(restoreComposer).not.toHaveBeenCalled();
 
-    vi.mocked(
-      (client as { cancelOperation: ReturnType<typeof vi.fn> }).cancelOperation,
-    ).mockResolvedValue({ status: "cancelled" });
+    client.cancelOperation.mockResolvedValue({ status: "cancelled" });
     await expect(undoPendingSend()).resolves.toBe(true);
     expect(restoreComposer).toHaveBeenCalledOnce();
   });
@@ -281,51 +278,12 @@ function expectSentToastWithoutUndo() {
 function createClient(options?: {
   cancelStatus?: "cancelled" | "too_late" | "unavailable";
 }) {
-  const handle = createHandle();
+  const handle = createHandle({ status: "queued" });
   const client = {
     cancelOperation: vi
       .fn()
       .mockResolvedValue({ status: options?.cancelStatus ?? "cancelled" }),
     observeOperation: vi.fn(() => handle),
   };
-  return { client: client as never, handle };
-}
-
-function createHandle() {
-  let listener: (() => void) | undefined;
-  let data: OperationState | null = operationState("queued");
-  const handle: QueryHandle<OperationState> & {
-    set: (status: OperationState["status"]) => void;
-    subscribe: ReturnType<typeof vi.fn>;
-    close: ReturnType<typeof vi.fn>;
-  } = {
-    getSnapshot: () => ({
-      status: data ? "ready" : "loading",
-      revision: null,
-      data,
-      refreshing: false,
-      error: null,
-    }),
-    subscribe: vi.fn((next: () => void) => {
-      listener = next;
-      return vi.fn();
-    }),
-    close: vi.fn(),
-    set(status) {
-      data = operationState(status);
-      listener?.();
-    },
-  };
-  return handle;
-}
-
-function operationState(status: OperationState["status"]): OperationState {
-  return {
-    key: { accountId: "account", operationId: "mutation" },
-    status,
-    authority: "backend",
-    attempts: 0,
-    nextAttemptAtMs: null,
-    error: null,
-  };
+  return { client, handle };
 }

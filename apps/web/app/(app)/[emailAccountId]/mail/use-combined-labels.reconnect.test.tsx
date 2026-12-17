@@ -39,8 +39,20 @@ vi.mock("@/app/(app)/[emailAccountId]/mail/use-engine-mail-threads", () => ({
 }));
 import { useCombinedMailThreads } from "./use-combined-mail-threads";
 const accounts = [
-  { id: "good", email: "good@example.com", provider: "google" },
-  { id: "bad", email: "bad@example.com", provider: "microsoft" },
+  {
+    id: "good",
+    email: "good@example.com",
+    name: null,
+    image: null,
+    provider: "google",
+  },
+  {
+    id: "bad",
+    email: "bad@example.com",
+    name: null,
+    image: null,
+    provider: "microsoft",
+  },
 ];
 const args = {
   accounts,
@@ -115,7 +127,7 @@ describe("combined label refresh after disconnection", () => {
   it("does not request labels from an account already known to be disconnected", async () => {
     mocks.catalog.emailAccounts[1].account.disconnectedAt =
       "2026-11-16T00:00:00Z";
-    const fetcher = vi.fn(async () => ({
+    const fetcher = vi.fn(async (_key: string[]) => ({
       labels: [{ id: "clients", name: "Clients", type: "user" }],
     }));
     const cache = new Map();

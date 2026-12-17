@@ -7,6 +7,7 @@ import { getModelForUseCase, LlmUseCase } from "@/utils/llms/use-cases";
 import { appendOllamaOnlySystemGuidance } from "@/utils/llms/ollama-guidance";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
+import { driveAccessSelect, type DriveAccess } from "@/utils/drive/connection";
 import { createDriveProviderWithRefresh } from "@/utils/drive/provider";
 import type { DriveFile, DriveProvider } from "@/utils/drive/types";
 import {
@@ -39,15 +40,7 @@ type AttachmentSourceWithDocuments = Prisma.AttachmentSourceGetPayload<{
   include: {
     documents: true;
     driveConnection: {
-      select: {
-        id: true;
-        provider: true;
-        accessToken: true;
-        refreshToken: true;
-        expiresAt: true;
-        isConnected: true;
-        emailAccountId: true;
-      };
+      select: typeof driveAccessSelect;
     };
   };
 }>;
@@ -98,15 +91,7 @@ export async function selectDraftAttachmentsForRule({
     include: {
       documents: true,
       driveConnection: {
-        select: {
-          id: true,
-          provider: true,
-          accessToken: true,
-          refreshToken: true,
-          expiresAt: true,
-          isConnected: true,
-          emailAccountId: true,
-        },
+        select: driveAccessSelect,
       },
     },
     orderBy: {
@@ -118,23 +103,15 @@ export async function selectDraftAttachmentsForRule({
     return { selectedAttachments: [], attachmentContext: null };
   }
 
-  const providers = new Map<string, DriveProvider>();
+  const getDriveProvider = attachmentDriveLoader(logger);
   const documents = (
     await Promise.all(
       attachmentSources.map(async (source) => {
-        const provider = await getDriveProvider({
-          driveConnection: source.driveConnection,
-          providers,
-          logger,
-        });
-
-        if (!provider) {
-          return getCachedSourceDocuments(source);
-        }
-
         if (!shouldRefreshSourceDocuments(source.documents)) {
           return getCachedSourceDocuments(source);
         }
+        const provider = await getDriveProvider(source.driveConnection);
+        if (!provider) return getCachedSourceDocuments(source);
 
         return syncAttachmentSource({
           source,
@@ -206,21 +183,13 @@ export async function resolveDraftAttachments({
       },
       isConnected: true,
     },
-    select: {
-      id: true,
-      provider: true,
-      accessToken: true,
-      refreshToken: true,
-      expiresAt: true,
-      isConnected: true,
-      emailAccountId: true,
-    },
+    select: driveAccessSelect,
   });
 
   const connectionMap = new Map(
     driveConnections.map((connection) => [connection.id, connection]),
   );
-  const providers = new Map<string, DriveProvider>();
+  const getDriveProvider = attachmentDriveLoader(logger);
   const resolvedAttachments: MailAttachment[] = [];
 
   for (const selectedAttachment of selectedAttachments) {
@@ -229,11 +198,7 @@ export async function resolveDraftAttachments({
     );
     if (!driveConnection) continue;
 
-    const provider = await getDriveProvider({
-      driveConnection,
-      providers,
-      logger,
-    });
+    const provider = await getDriveProvider(driveConnection);
     if (!provider) continue;
 
     try {
@@ -565,18 +530,17 @@ async function aiSelectRelevantAttachments({
   emailContent: string;
   logger: Logger;
 }): Promise<SelectedAttachment[]> {
-  const modelOptions = getModelForUseCase(
-    emailAccount.user,
-    LlmUseCase.DraftAttachmentSelection,
-  );
   logger.info("Selecting draft attachments", {
     candidateCount: candidates.length,
     emailAccountId: emailAccount.id,
   });
 
   try {
-    // createGenerateObject already wraps model retries/fallbacks; keep
-    // attachment selection non-fatal if the LLM still fails after that.
+    // An unavailable attachment model must not prevent the reply itself.
+    const modelOptions = getModelForUseCase(
+      emailAccount.user,
+      LlmUseCase.DraftAttachmentSelection,
+    );
     const generateObject = createGenerateObject({
       emailAccount,
       label: "Draft attachment selection",
@@ -696,32 +660,26 @@ document_preview: ${
     .join("\n\n");
 }
 
-async function getDriveProvider({
-  driveConnection,
-  providers,
-  logger,
-}: {
-  driveConnection: AttachmentSourceWithDocuments["driveConnection"];
-  providers: Map<string, DriveProvider>;
-  logger: Logger;
-}) {
-  const existingProvider = providers.get(driveConnection.id);
-  if (existingProvider) return existingProvider;
-
-  try {
-    const provider = await createDriveProviderWithRefresh(
-      driveConnection,
-      logger,
-    );
-    providers.set(driveConnection.id, provider);
+function attachmentDriveLoader(logger: Logger) {
+  // Parallel folders can share one grant. Keep the promise scoped to this
+  // draft so an expired credential is exchanged only once for the batch.
+  const providers = new Map<string, Promise<DriveProvider | null>>();
+  return (connection: DriveAccess) => {
+    let provider = providers.get(connection.id);
+    if (!provider) {
+      provider = createDriveProviderWithRefresh(connection, logger).catch(
+        (error) => {
+          logger.warn("Failed to access drive connection for attachments", {
+            driveConnectionId: connection.id,
+            error,
+          });
+          return null;
+        },
+      );
+      providers.set(connection.id, provider);
+    }
     return provider;
-  } catch (error) {
-    logger.warn("Failed to access drive connection for attachments", {
-      driveConnectionId: driveConnection.id,
-      error,
-    });
-    return null;
-  }
+  };
 }
 
 async function hasDraftAttachmentAccess(userId: string) {

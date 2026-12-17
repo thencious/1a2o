@@ -1,23 +1,13 @@
 import { atom } from "jotai";
 
-/**
- * Open state for the command palette. It lives outside CommandK so surfaces
- * elsewhere — the combined inbox's toolbar search button, for one — can open
- * it without faking a ⌘K keystroke.
- */
-export const commandPaletteOpenAtom = atom(false);
-
-/**
- * Open state for the keyboard shortcuts dialog. Command K and the `?` shortcut
- * both write here so the dialog can live outside the mail screen.
- */
-export const shortcutsDialogOpenAtom = atom(false);
-
-/**
- * Open state for the feedback dialog, so both the sidebar and Command K can
- * open it. The mail screen has no global sidebar, so Command K is its only way in.
- */
-export const feedbackDialogOpenAtom = atom(false);
+// Keyboard shortcuts and menu actions share one dialog. Switching to
+// feedback or help closes the palette and its focus trap in the same update.
+export const commandDialogAtom = atom<
+  "root" | "snooze" | "shortcuts" | "feedback" | null
+>(null);
+export const commandDialogOpenAtom = atom(
+  (get) => get(commandDialogAtom) !== null,
+);
 
 export type MailCommandContext = {
   actions: {
@@ -60,6 +50,9 @@ export type SenderCommandContext = {
  * the app-wide palette consume them without duplicating that state.
  */
 export const mailCommandContextAtom = atom<MailCommandContext | null>(null);
+export const canSnoozeAtom = atom((get) =>
+  Boolean(get(mailCommandContextAtom)?.actions.snooze),
+);
 
 /** Sender actions are resolved inside the active target's account provider. */
 export const senderCommandContextAtom = atom<SenderCommandContext | null>(null);

@@ -39,12 +39,12 @@ describe("messaging attachment handling", () => {
   let onMention: Parameters<Chat["onNewMention"]>[0];
   let onSubscribedMessage: Parameters<Chat["onSubscribedMessage"]>[0];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     global.inboxZeroMessagingChatSdk = undefined;
     const mentionSpy = vi.spyOn(Chat.prototype, "onNewMention");
     const subscribedSpy = vi.spyOn(Chat.prototype, "onSubscribedMessage");
-    getMessagingChatSdkBot();
+    await getMessagingChatSdkBot();
     onMention = mentionSpy.mock.calls[0][0];
     onSubscribedMessage = subscribedSpy.mock.calls[0][0];
 

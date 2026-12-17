@@ -34,6 +34,8 @@ function createMockThread(id: string): ThreadsResponse["threads"][number] {
         date: "2024-01-01",
       },
     ],
+    participantMessages: undefined,
+    plans: [],
     plan: undefined,
   };
 }

@@ -188,7 +188,7 @@ describe("InlineEmailCard", () => {
     render(
       createElement(
         InlineEmailCard,
-        { id: "user-content-19cdca06580b38e9", action: "archive" },
+        { id: "user-content-19cdca06580b38e9" },
         "Follow up",
       ),
     );
@@ -229,7 +229,7 @@ describe("InlineEmailCard", () => {
     });
 
     render(
-      <InlineEmailCard threadid="outlook-thread-1" action="none">
+      <InlineEmailCard threadid="outlook-thread-1">
         Outlook message
       </InlineEmailCard>,
     );
@@ -253,9 +253,7 @@ describe("InlineEmailCard", () => {
     });
 
     render(
-      <InlineEmailCard threadid="thread-1" action="none">
-        Outlook message
-      </InlineEmailCard>,
+      <InlineEmailCard threadid="thread-1">Outlook message</InlineEmailCard>,
     );
 
     openMoreActions();
@@ -294,11 +292,7 @@ describe("InlineEmailCard", () => {
       error: null,
     });
 
-    render(
-      <InlineEmailCard threadid="thread-1" action="none">
-        Second
-      </InlineEmailCard>,
-    );
+    render(<InlineEmailCard threadid="thread-1">Second</InlineEmailCard>);
 
     openMoreActions();
     fireEvent.click(await screen.findByText("Show details"));
@@ -310,12 +304,8 @@ describe("InlineEmailCard", () => {
     expect(screen.getByText("Rendered plain body")).toBeTruthy();
   });
 
-  it("shows the archive action even when action is none", async () => {
-    render(
-      <InlineEmailCard threadid="thread-1" action="none">
-        Second
-      </InlineEmailCard>,
-    );
+  it("offers Archive in more actions without an explicit action", async () => {
+    render(<InlineEmailCard threadid="thread-1">Second</InlineEmailCard>);
 
     openMoreActions();
 
@@ -345,11 +335,7 @@ describe("InlineEmailCard", () => {
       error: null,
     });
 
-    render(
-      <InlineEmailCard threadid="thread-1" action="none">
-        Second
-      </InlineEmailCard>,
-    );
+    render(<InlineEmailCard threadid="thread-1">Second</InlineEmailCard>);
 
     fireEvent.click(screen.getByRole("button", { name: /Second/ }));
 
@@ -383,16 +369,8 @@ describe("InlineEmailList", () => {
       createElement(
         InlineEmailList,
         null,
-        createElement(
-          InlineEmailCard,
-          { threadid: "thread-1", action: "none" },
-          "First",
-        ),
-        createElement(
-          InlineEmailCard,
-          { threadid: "thread-2", action: "none" },
-          "Second",
-        ),
+        createElement(InlineEmailCard, { threadid: "thread-1" }, "First"),
+        createElement(InlineEmailCard, { threadid: "thread-2" }, "Second"),
       ),
     );
 

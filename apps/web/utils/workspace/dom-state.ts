@@ -54,24 +54,13 @@ export function captureWorkspaceFocus(
     state.root.contains(target)
       ? state.root
       : target.ownerDocument;
-  let selector = target.id ? `#${CSS.escape(target.id)}` : undefined;
-  if (!selector) {
-    for (const attribute of [
-      "data-new-priority",
-      "name",
-      "aria-label",
-      "data-task-id",
-      "contenteditable",
-    ]) {
-      const value = target.getAttribute(attribute);
-      if (value === null) continue;
-      const candidate = `${target.tagName.toLowerCase()}[${attribute}="${CSS.escape(value)}"]`;
-      if (scope.querySelectorAll(candidate).length === 1) {
-        selector = candidate;
-        break;
-      }
-    }
-  }
+  const previous = state.focus;
+  const selector =
+    previous?.element === target &&
+    previous.scope === scope &&
+    (!previous.selector || target.matches(previous.selector))
+      ? previous.selector
+      : recoverySelector(scope, target);
   const focus: FocusState = { element: target, scope, selector };
   if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
     const input = target as HTMLInputElement;
@@ -90,10 +79,11 @@ export function captureWorkspaceFocus(
       prefix.selectNodeContents(target);
       prefix.setEnd(focus.range.startContainer, focus.range.startOffset);
       const start = prefix.toString().length;
-      prefix.setEnd(focus.range.endContainer, focus.range.endOffset);
       focus.textSelection = {
         start,
-        end: prefix.toString().length,
+        end: focus.range.collapsed
+          ? start
+          : start + focus.range.toString().length,
         backward:
           selection?.anchorNode === focus.range.endContainer &&
           selection.anchorOffset === focus.range.endOffset,
@@ -187,4 +177,23 @@ export function restoreWorkspaceDom(
     frame = requestAnimationFrame(restore);
   });
   return () => cancelAnimationFrame(frame);
+}
+
+// Only needed when a retained field was replaced in the DOM.
+function recoverySelector(scope: ParentNode, target: HTMLElement) {
+  if (target.id) return `#${CSS.escape(target.id)}`;
+  for (const attribute of [
+    "data-new-priority",
+    "name",
+    "aria-label",
+    "data-task-id",
+    "contenteditable",
+  ]) {
+    const value = target.getAttribute(attribute);
+    if (value === null) continue;
+    const candidate = `${target.tagName.toLowerCase()}[${attribute}="${CSS.escape(value)}"]`;
+    if (scope.querySelectorAll(candidate).length === 1) {
+      return candidate;
+    }
+  }
 }

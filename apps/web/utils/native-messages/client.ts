@@ -1,11 +1,11 @@
 import "server-only";
+import { escapeHtml } from "@/utils/string";
 import { randomUUID } from "node:crypto";
 import type { Account } from "@beeper/desktop-api/resources/accounts/accounts";
 import type { User } from "@beeper/desktop-api/resources/shared";
 import { SafeError } from "@/utils/error";
 import {
   chat,
-  escapeHtml,
   message,
   self,
   visible,
@@ -24,7 +24,7 @@ import { nativeAccountStatus, type NativeLogin } from "./account-state";
 import { chatPage, localRoom, syncRooms } from "./sync";
 
 const enc = encodeURIComponent;
-const path = (room: string) => "/rooms/" + enc(room);
+const path = (room: string) => `/rooms/${enc(room)}`;
 export async function localAccounts(): Promise<Account[]> {
   return (await localAccountHealth()).accounts;
 }
@@ -42,7 +42,7 @@ export async function localAccountHealth(trackAvailability = false) {
           : false;
         try {
           const saved = await readOptional<{ phase: string }>(
-            key + "/install.json",
+            `${key}/install.json`,
           );
           if (saved?.phase !== "ready") {
             return { unavailable: linked ? network : null };
@@ -52,7 +52,7 @@ export async function localAccountHealth(trackAvailability = false) {
             "whoami",
             undefined,
             undefined,
-            5_000,
+            5000,
           );
           if (!logins?.length) {
             return { missingLogin: linked ? network : null };
@@ -61,7 +61,7 @@ export async function localAccountHealth(trackAvailability = false) {
             await writePrivate(marker, true).catch(() => undefined);
           const accounts = (logins ?? []).map(
             (l): Account => ({
-              accountID: key + "/" + l.id,
+              accountID: `${key}/${l.id}`,
               loginID: l.id,
               network: net.name,
               bridge: { id: key, type: key, provider: "local" },
@@ -114,7 +114,7 @@ async function contacts(account: string) {
   return { items, hasMore: false, oldestCursor: null };
 }
 async function event(room: Room, id: string): Promise<MatrixEvent> {
-  const e: MatrixEvent = await matrixJSON(path(room.id) + "/event/" + enc(id));
+  const e: MatrixEvent = await matrixJSON(`${path(room.id)}/event/${enc(id)}`);
   if (e.event_id !== id)
     throw new SafeError("Message not found in this conversation.");
   return e;
@@ -127,14 +127,14 @@ async function sendEvent(
 ): Promise<{ event_id: string }> {
   await localRoom(room);
   return matrixJSON(
-    path(room) + "/send/" + enc(type) + "/" + enc(transaction || randomUUID()),
+    `${path(room)}/send/${enc(type)}/${enc(transaction || randomUUID())}`,
     "PUT",
     body,
   );
 }
 async function redact(room: string, id: string) {
   return matrixJSON(
-    path(room) + "/redact/" + enc(id) + "/" + randomUUID(),
+    `${path(room)}/redact/${enc(id)}/${randomUUID()}`,
     "PUT",
     {},
   );
@@ -152,11 +152,11 @@ function content(text = "", mentionIds: string[] = []) {
   let formatted = escapeHtml(text).replaceAll("\n", "<br>");
   for (const id of mentionIds) {
     const encoded = encodeURIComponent(id).replace(/^%40/, "@");
-    const target = "https://matrix.to/#/" + encoded;
+    const target = `https://matrix.to/#/${encoded}`;
     formatted = formatted.replace(
       /\[([^\]]+)\]\(([^)]+)\)/g,
       (match, label, href) =>
-        href === target ? '<a href="' + target + '">' + label + "</a>" : match,
+        href === target ? `<a href="${target}">${label}</a>` : match,
     );
   }
   return {
@@ -180,7 +180,7 @@ export const nativeClient = {
     markRead: async (id: string) => {
       const r = await localRoom(id);
       if (r.latest)
-        await matrixJSON(path(id) + "/read_markers", "POST", {
+        await matrixJSON(`${path(id)}/read_markers`, "POST", {
           "m.read": r.latest.event_id,
           "m.fully_read": r.latest.event_id,
         });
@@ -234,7 +234,7 @@ export const nativeClient = {
         ...(p.cursor ? { from: p.cursor } : {}),
       });
       const page: { chunk: MatrixEvent[]; end?: string } = await matrixJSON(
-        path(id) + "/messages?" + query,
+        `${path(id)}/messages?${query}`,
       );
       const recent = new Map(r.recent);
       for (const e of page.chunk)
@@ -266,7 +266,7 @@ export const nativeClient = {
       const c = content(p.text);
       const edit = await sendEvent(p.chatID, "m.room.message", {
         ...c,
-        body: "* " + p.text,
+        body: `* ${p.text}`,
         "m.new_content": c,
         "m.relates_to": { rel_type: "m.replace", event_id: id },
       });
@@ -322,7 +322,7 @@ export const nativeClient = {
       mimeType: string;
     }) => {
       const res = await matrixFetch(
-        "/_matrix/media/v3/upload?filename=" + enc(p.fileName),
+        `/_matrix/media/v3/upload?filename=${enc(p.fileName)}`,
         {
           method: "POST",
           body: new Uint8Array(Buffer.from(p.content, "base64")),

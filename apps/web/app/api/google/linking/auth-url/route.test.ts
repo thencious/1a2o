@@ -86,7 +86,9 @@ describe("google linking auth-url route", () => {
 
     expect(response.status).toBe(403);
     expect(mockGenerateAuthUrl).not.toHaveBeenCalled();
-    expect(response.cookies.get("google_linking_state")).toBeUndefined();
+    expect(response.headers.get("set-cookie") ?? "").not.toContain(
+      "google_linking_state=",
+    );
   });
 
   it("allows a browser session to reconnect the specific mailbox without forcing consent", async () => {

@@ -1,4 +1,3 @@
-import type Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 
@@ -251,7 +250,7 @@ describe("getStripeSubscriptionConversionProperties", () => {
           },
         ],
       },
-    } as Stripe.Subscription;
+    };
 
     expect(getStripeSubscriptionConversionProperties(subscription)).toEqual({
       attributionId: "attr_test",

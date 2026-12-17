@@ -1,3 +1,4 @@
+import { getAction } from "@/__tests__/helpers";
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import {
@@ -574,22 +575,10 @@ describe("filterIncompleteDraftActions", () => {
 });
 
 function createMockAction(overrides: Partial<Action> = {}): Action {
-  return {
+  return getAction({
     id: "test-action-id",
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    type: ActionType.DRAFT_EMAIL,
     ruleId: "test-rule-id",
-    to: null,
-    subject: null,
-    label: null,
-    content: null,
-    cc: null,
-    bcc: null,
-    url: null,
-    folderName: null,
-    folderId: null,
-    delayInMinutes: null,
+    type: ActionType.DRAFT_EMAIL,
     ...overrides,
-  };
+  });
 }

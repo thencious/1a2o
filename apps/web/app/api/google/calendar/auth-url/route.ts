@@ -11,7 +11,7 @@ import {
 
 export type GetCalendarAuthUrlResponse = { url: string };
 
-const getAuthUrl = ({
+const getAuthUrl = async ({
   emailAccountId,
   editing,
   loginHint,
@@ -20,7 +20,7 @@ const getAuthUrl = ({
   editing: boolean;
   loginHint?: string;
 }) => {
-  const oauth2Client = getCalendarOAuth2Client();
+  const oauth2Client = await getCalendarOAuth2Client();
 
   const state = generateSignedOAuthState({
     emailAccountId,
@@ -47,7 +47,7 @@ export const GET = withEmailAccount(
     const hint = z
       .email()
       .safeParse(request.nextUrl.searchParams.get("loginHint"));
-    const { url, state } = getAuthUrl({
+    const { url, state } = await getAuthUrl({
       emailAccountId,
       editing: request.nextUrl.searchParams.get("editing") === "true",
       loginHint: hint.success ? hint.data : undefined,

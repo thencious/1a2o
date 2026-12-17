@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React from "react";
 import {
   cleanup,
@@ -40,14 +41,7 @@ vi.mock("@/env", () => ({
 }));
 
 vi.stubGlobal("React", React);
-vi.stubGlobal(
-  "ResizeObserver",
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-);
+stubResizeObserver();
 
 afterEach(() => {
   cleanup();

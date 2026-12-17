@@ -1,3 +1,4 @@
+import { getCalendarClientWithRefresh } from "@/utils/outlook/calendar-client";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMicrosoftAvailabilityProvider } from "./microsoft-availability";
 import type { Client } from "@microsoft/microsoft-graph-client";
@@ -18,7 +19,7 @@ describe("createMicrosoftAvailabilityProvider", () => {
     get: ReturnType<typeof vi.fn>;
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
 
     mockApiResponse = {
@@ -32,9 +33,6 @@ describe("createMicrosoftAvailabilityProvider", () => {
       api: vi.fn().mockReturnValue(mockApiResponse),
     };
 
-    const { getCalendarClientWithRefresh } = await import(
-      "@/utils/outlook/calendar-client"
-    );
     vi.mocked(getCalendarClientWithRefresh).mockResolvedValue(
       mockClient as Client,
     );
@@ -53,11 +51,15 @@ describe("createMicrosoftAvailabilityProvider", () => {
         refreshToken: "refresh",
         expiresAt: Date.now() + 3_600_000,
         emailAccountId: "email-account-id",
+        connectionId: "outlook-connection",
         calendarIds: ["cal-1"],
         timeMin: "2025-11-17T00:00:00Z",
         timeMax: "2025-11-17T23:59:59Z",
       });
 
+      expect(getCalendarClientWithRefresh).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: "outlook-connection" }),
+      );
       // Verify that the Prefer header is set to request UTC times
       expect(mockApiResponse.header).toHaveBeenCalledWith(
         "Prefer",

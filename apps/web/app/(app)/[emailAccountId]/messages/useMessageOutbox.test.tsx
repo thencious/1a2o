@@ -27,6 +27,16 @@ function wrapper() {
 }
 
 describe("message outbox", () => {
+  it("keeps a stable snapshot as the composer rerenders without new deliveries", () => {
+    const view = renderHook(() => useMessageOutbox("typing", () => {}), {
+      wrapper: wrapper(),
+    });
+    const snapshot = view.result.current.outbox;
+    view.rerender();
+    expect(view.result.current.outbox).toBe(snapshot);
+    view.unmount();
+  });
+
   it("keeps readable mention text in the immediate bubble and passes the selected participant to the send action", async () => {
     send.mockResolvedValue({
       data: { pendingMessageID: "pending", chatID: "mention-chat" },

@@ -1,39 +1,31 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBackendMailboxSource } from "@inboxzero/mail-core/protocol/backend-adapter";
-import { createScopedLogger } from "@/utils/logger";
 import { POST } from "./route";
 
 vi.mock("server-only", () => ({}));
 
-const getMailboxSyncPage = vi.fn();
+const getMailboxSyncPage = vi.hoisted(() => vi.fn());
 
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _name: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-        context: { params: Promise<{ accountId: string }> },
-      ) => Promise<Response>,
-    ) =>
-    (
-      request: NextRequest,
-      context: { params: Promise<{ accountId: string }> },
-    ) =>
-      handler(
-        Object.assign(request, {
-          auth: { emailAccountId: "acc-1", userId: "user-1" },
-          emailProvider: {
-            name: "microsoft",
-            localMailSyncStrategy: "folder-delta",
-            getMailboxSyncPage,
-          },
-          logger: createScopedLogger("test"),
-        }),
-        context,
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    {
+      name: "microsoft",
+      localMailSyncStrategy: "folder-delta",
+      getMailboxSyncPage,
+    },
+    {
+      auth: {
+        emailAccountId: "acc-1",
+        userId: "user-1",
+        email: "user@example.com",
+      },
+    },
+  );
+});
 
 describe("POST /changes/batch", () => {
   beforeEach(() => {

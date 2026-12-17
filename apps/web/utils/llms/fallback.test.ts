@@ -1,3 +1,5 @@
+import { MockLanguageModelV4 } from "ai/test";
+import { z } from "zod";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, RetryError } from "ai";
 import { createGenerateText } from "./index";
@@ -294,13 +296,43 @@ describe("createGenerateText fallback chain", () => {
     });
   });
 
+  it.each([
+    "usage",
+    "attribution",
+  ])("keeps the provider's completed response when %s fails after generation", async (failure) => {
+    const model = createModel("primary");
+    const onModelUsed = vi.fn();
+    const accounting = failure === "usage" ? mockSaveAiUsage : onModelUsed;
+    accounting.mockRejectedValueOnce(new Error("connection reset"));
+    mockIsTransientNetworkError.mockReturnValue(true);
+    mockGenerateText.mockResolvedValueOnce(
+      createTextResult({ text: "primary response" }),
+    );
+    mockGenerateText.mockResolvedValue(
+      createTextResult({ text: "duplicate request" }),
+    );
+    const generate = createGenerateTextForTest({
+      label: "Draft reply",
+      modelOptions: createModelOptions({
+        model,
+        fallbackModels: [createResolvedModel()],
+      }),
+      onModelUsed,
+    });
+    const result = await generate({ prompt: "hello", model });
+    expect(result.text).toBe("primary response");
+    expect(mockGenerateText).toHaveBeenCalledOnce();
+    expect(mockSaveAiUsage).toHaveBeenCalledOnce();
+    expect(onModelUsed).toHaveBeenCalledOnce();
+  });
+
   it("bridges Claude Code tools without passing duplicate AI SDK tools", async () => {
     const originalModel = createModel("claude-code-model");
     const bridgedModel = createModel("claude-code-bridged-model");
     const tools = {
       finalizeResults: {
         description: "Finalize results",
-        inputSchema: {},
+        inputSchema: z.object({}),
         execute: vi.fn(),
       },
     };
@@ -800,7 +832,7 @@ function createResolvedModel({
 }
 
 function createModel(id: string): Model {
-  return { id } as Model;
+  return new MockLanguageModelV4({ modelId: id });
 }
 
 function createTextResult(overrides: Record<string, unknown> = {}) {

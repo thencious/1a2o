@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { mutate } from "swr";
+import { useSWRConfig } from "swr";
 import { reportMessageViewAction } from "@/utils/actions/attention";
 import { readBeeperChatAction } from "@/utils/actions/beeper";
 
@@ -9,6 +9,7 @@ export function useFocusedConversation(
   latestIncoming: string | undefined,
   element: RefObject<HTMLElement | null>,
 ) {
+  const { mutate } = useSWRConfig();
   const [viewId] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
   useEffect(() => {
@@ -55,7 +56,7 @@ export function useFocusedConversation(
       window.removeEventListener("focus", read);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [chatId, latestIncoming, element]);
+  }, [chatId, latestIncoming, element, mutate]);
 }
 function focused(element: HTMLElement | null) {
   return Boolean(

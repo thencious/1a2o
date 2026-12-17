@@ -81,7 +81,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           snippet: originalMsg.snippet || "",
           attachments: [],
           internalDate: originalMsg.internalDate,
-          rawRecipients: [],
+          rawRecipients: {},
         },
         {
           content: "Thanks for the update! I'll review this today.",
@@ -118,7 +118,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           snippet: originalMsg.snippet || "",
           attachments: [],
           internalDate: originalMsg.internalDate,
-          rawRecipients: [],
+          rawRecipients: {},
         },
         {
           content: "Draft that will be sent.",
@@ -157,7 +157,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           snippet: originalMsg.snippet || "",
           attachments: [],
           internalDate: originalMsg.internalDate,
-          rawRecipients: [],
+          rawRecipients: {},
         },
         {
           content: "Changed subject reply.",

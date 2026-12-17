@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 import { backfillRecentOutlookMessages } from "@/utils/outlook/backfill-recent-messages";
@@ -199,6 +200,7 @@ describe("backfillRecentOutlookMessages", () => {
       maxActive = Math.max(maxActive, active);
       await new Promise((resolve) => setTimeout(resolve, 0));
       active--;
+      return NextResponse.json({ ok: true });
     });
 
     const result = await backfillRecentOutlookMessages({
@@ -236,6 +238,7 @@ describe("backfillRecentOutlookMessages", () => {
           retryAt: new Date("2026-04-16T12:00:00.000Z"),
         });
       }
+      return NextResponse.json({ ok: true });
     });
     const errorSpy = vi.spyOn(logger, "error");
     const warnSpy = vi.spyOn(logger, "warn");

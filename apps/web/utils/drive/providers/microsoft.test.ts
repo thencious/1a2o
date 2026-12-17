@@ -60,7 +60,7 @@ describe("OneDriveProvider", () => {
 
   it("sanitizes invalid file names before uploading them", async () => {
     const content = Buffer.from("pdf-binary");
-    const put = vi.fn(async () => ({
+    const put = vi.fn(async (_content: Buffer) => ({
       id: "file-1",
       name: "Agenda - Plans 2025-2026.pdf",
       file: { mimeType: "application/pdf" },
@@ -91,7 +91,7 @@ describe("OneDriveProvider", () => {
 
   it("uses a fallback name when uploading a blank filename", async () => {
     const content = Buffer.from("pdf-binary");
-    const put = vi.fn(async () => ({
+    const put = vi.fn(async (_content: Buffer) => ({
       id: "file-1",
       name: "untitled",
       file: { mimeType: "application/pdf" },
@@ -122,7 +122,7 @@ describe("OneDriveProvider", () => {
 
   it("uses simple upload for files up to 4MB without creating a session", async () => {
     const content = Buffer.alloc(4 * 1024 * 1024);
-    const put = vi.fn(async () => ({
+    const put = vi.fn(async (_content: Buffer) => ({
       id: "file-1",
       name: "exact-4mb.pdf",
       file: { mimeType: "application/pdf" },
@@ -339,7 +339,9 @@ describe("OneDriveProvider", () => {
     const createUploadSessionPost = vi.fn(async () => ({
       uploadUrl: "https://upload.example.test/session",
     }));
-    const fetchMock = vi.fn(async () => new Response("boom", { status: 500 }));
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response("boom", { status: 500 }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const { api, deleteItem } = createLargeUploadApi({

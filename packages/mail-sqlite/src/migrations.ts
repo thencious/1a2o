@@ -253,6 +253,8 @@ CREATE INDEX IF NOT EXISTS effective_conversation
   ON effective_messages(account_id, conversation_id, received_at_ms DESC);
 CREATE INDEX IF NOT EXISTS operations_status
   ON operations(status, next_attempt_at_ms);
+CREATE INDEX IF NOT EXISTS operation_targets_by_message
+  ON operation_targets(account_id,message_id,command_id);
 CREATE INDEX IF NOT EXISTS messages_conversation
   ON messages(account_id, conversation_id);
 CREATE INDEX IF NOT EXISTS sync_jobs_claim

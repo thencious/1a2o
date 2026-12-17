@@ -1,6 +1,6 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { useEffect } from "react";
 import { ErrorDisplay } from "@/components/ErrorDisplay";
 
@@ -10,7 +10,7 @@ export default function ErrorBoundary({
   error: Error & { digest?: string };
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    monitoring?.captureException(error);
   }, [error]);
 
   return (

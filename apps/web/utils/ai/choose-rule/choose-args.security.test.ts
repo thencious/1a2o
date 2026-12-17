@@ -1,3 +1,4 @@
+import type { ActionArgResponse } from "./ai-choose-args";
 import { describe, it, expect } from "vitest";
 import { ActionType } from "@/generated/prisma/enums";
 import { getAction } from "@/__tests__/helpers";
@@ -317,7 +318,7 @@ describe("Action Escalation Prevention", () => {
       type: ActionType.ARCHIVE,
     });
 
-    const aiArgs = {
+    const aiArgs: ActionArgResponse = {
       [`${ActionType.LABEL}-label-1`]: {
         label: { var1: "Processed" },
       },

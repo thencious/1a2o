@@ -8,7 +8,7 @@ import type { ChatMessage } from "@/components/assistant-chat/types";
 import { ASSISTANT_CHAT_MAX_TEXT_LENGTH } from "@/utils/actions/assistant-chat.validation";
 import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
 import { EMAIL_ACCOUNT_HEADER } from "@/utils/config";
-import { ChatProvider, useChat } from "./ChatProvider";
+import { ChatProvider, useChat, useChatCommands } from "./ChatProvider";
 
 const {
   mockClientLoggerError,
@@ -66,7 +66,7 @@ vi.mock("@ai-sdk/react", () => ({
       status: chatState.status,
       setMessages: mockSetMessages,
       sendMessage: (message: unknown, requestOptions?: { body?: unknown }) =>
-        mockSendMessage(message, requestOptions).catch((error) => {
+        mockSendMessage(message, requestOptions).catch((error: Error) => {
           options.onError?.(error);
           throw error;
         }),
@@ -182,6 +182,23 @@ describe("ChatProvider", () => {
     ]);
     mockClientLoggerFlush.mockResolvedValue(undefined);
     mockSendMessage.mockResolvedValue(undefined);
+  });
+
+  it("keeps mail and rule launchers and the transport stable while editing chat", () => {
+    const renders = vi.fn();
+    let update: (value: string) => void;
+    function Launcher() {
+      const { setInput } = useChatCommands();
+      update = setInput;
+      renders();
+      return null;
+    }
+    renderWithProvider(<Launcher />);
+    const initialCalls = renders.mock.calls.length;
+    const transports = mockChatTransport.mock.calls.length;
+    for (const text of ["r", "re", "rea", "read"]) act(() => update(text));
+    expect(renders).toHaveBeenCalledTimes(initialCalls);
+    expect(mockChatTransport).toHaveBeenCalledTimes(transports);
   });
 
   it("uses attached fix context only for the next message", async () => {

@@ -66,7 +66,7 @@ describe("bulk processing", () => {
     const request = vi.mocked(fetchWithAccount).mock.calls.at(0)?.at(0);
     expect(request).toBeDefined();
     if (!request) throw new Error("Expected a thread request");
-    const query = new URL(request.url, "https://example.com").searchParams;
+    const query = requestQuery(request.url);
     const after = query.get("after");
     const before = query.get("before");
     expect(after).toBeTruthy();
@@ -99,9 +99,7 @@ describe("bulk processing", () => {
 
     const queries = vi
       .mocked(fetchWithAccount)
-      .mock.calls.map(
-        ([request]) => new URL(request.url, "https://example.com").searchParams,
-      );
+      .mock.calls.map(([request]) => requestQuery(request.url));
     expect(queries).toHaveLength(2);
     for (const query of queries) {
       expect(query.get("isUnread")).toBe(includeRead ? null : "true");
@@ -114,3 +112,8 @@ describe("bulk processing", () => {
     });
   });
 });
+
+function requestQuery(url: RequestInfo | URL) {
+  return new URL(url instanceof Request ? url.url : url, "https://example.com")
+    .searchParams;
+}

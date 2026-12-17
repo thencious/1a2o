@@ -1,9 +1,11 @@
-import { localWorkspaceRoot } from "@/utils/local-workspace";
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { encryptToken, decryptToken } from "@/utils/encryption";
+import {
+  readEncryptedJson,
+  writeEncryptedJson,
+  userDataFile,
+} from "@/utils/storage/encrypted-json";
+import { runInSequence } from "@/utils/storage/files.mjs";
+import { randomUUID } from "node:crypto";
 import { assertTodoOwner } from "./storage";
 import { SafeError } from "@/utils/error";
 import {
@@ -56,15 +58,9 @@ export type TodoIntegration = {
     errors: string[];
   };
 };
-const locks = new Map<string, Promise<unknown>>();
 function file(userId: string) {
   assertTodoOwner(userId);
-  const root = localWorkspaceRoot();
-  return resolve(
-    root,
-    ".context/todo",
-    `${createHash("sha256").update(userId).digest("hex")}-integration.json`,
-  );
+  return userDataFile("todo", userId, "-integration");
 }
 export async function getTodoIntegration(
   userId: string,
@@ -125,14 +121,11 @@ async function readIntegration(userId: string): Promise<TodoIntegration> {
     reminders: {},
     ntfyStatus: { checkedAt: 0, queued: 0, waiting: 0, errors: [] },
   };
-  try {
-    const plain = decryptToken(await readFile(file(userId), "utf8"));
-    if (!plain) throw new Error("Task integrations cannot be decrypted.");
-    return { ...initial, ...JSON.parse(plain) };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return initial;
-  }
+  const saved = await readEncryptedJson<Partial<TodoIntegration>>(
+    file(userId),
+    { allowLegacy: true },
+  );
+  return { ...initial, ...saved };
 }
 export async function updateTodoIntegration<T>(
   userId: string,
@@ -141,29 +134,12 @@ export async function updateTodoIntegration<T>(
     checkpoint: () => Promise<void>,
   ) => Promise<T>,
 ) {
-  const path = file(userId),
-    previous = locks.get(path) ?? Promise.resolve();
-  const operation = previous
-    .catch(() => undefined)
-    .then(async () => {
-      const state = await getTodoIntegration(userId);
-      const checkpoint = async () => {
-        const encrypted = encryptToken(JSON.stringify(state));
-        if (!encrypted)
-          throw new Error("Task integration encryption is unavailable.");
-        await mkdir(resolve(path, ".."), { recursive: true });
-        const temp = `${path}.${randomUUID()}.tmp`;
-        await writeFile(temp, encrypted, { mode: 0o600 });
-        await rename(temp, path);
-      };
-      const result = await change(state, checkpoint);
-      await checkpoint();
-      return result;
-    });
-  locks.set(path, operation);
-  try {
-    return await operation;
-  } finally {
-    if (locks.get(path) === operation) locks.delete(path);
-  }
+  const path = file(userId);
+  return runInSequence(path, async () => {
+    const state = await getTodoIntegration(userId);
+    const checkpoint = () => writeEncryptedJson(path, state);
+    const result = await change(state, checkpoint);
+    await checkpoint();
+    return result;
+  });
 }

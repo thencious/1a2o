@@ -7,22 +7,16 @@ export const THREAD_SCROLL_PADDING_PX = 8;
 export const THREAD_LOAD_MORE_ROOT_MARGIN = "400px 0px";
 
 export function getActiveThreadIndex({
-  threadIds,
+  rows,
   focusedIndex,
   openThreadId,
 }: {
-  threadIds: string[];
+  rows: ReadonlyMap<string, { index: number }>;
   focusedIndex: number;
   openThreadId: string | null;
 }): number {
-  const clampedFocusedIndex = Math.min(
-    Math.max(0, focusedIndex),
-    Math.max(0, threadIds.length - 1),
-  );
-  if (!openThreadId) return clampedFocusedIndex;
-
-  const openThreadIndex = threadIds.indexOf(openThreadId);
-  return openThreadIndex;
+  if (openThreadId) return rows.get(openThreadId)?.index ?? -1;
+  return Math.min(Math.max(0, focusedIndex), Math.max(0, rows.size - 1));
 }
 
 export function getSearchFocus({
@@ -63,23 +57,19 @@ export function resolveThreadActionTargets<T extends { key: string }>({
   selectedKeys,
 }: {
   focusedKey: string | undefined;
-  listTargets: T[];
+  listTargets: ReadonlyMap<string, T>;
   openTarget: T | undefined;
   selectedKeys: string[];
 }): T[] {
-  const targetsByKey = new Map(
-    listTargets.map((target) => [target.key, target]),
-  );
-
-  if (openTarget && !targetsByKey.has(openTarget.key)) return [openTarget];
+  if (openTarget && !listTargets.has(openTarget.key)) return [openTarget];
   if (selectedKeys.length) {
     return selectedKeys.flatMap((key) => {
-      const target = targetsByKey.get(key);
+      const target = listTargets.get(key);
       return target ? [target] : [];
     });
   }
-  if (openTarget) return [targetsByKey.get(openTarget.key) ?? openTarget];
-  const focusedTarget = focusedKey ? targetsByKey.get(focusedKey) : undefined;
+  if (openTarget) return [listTargets.get(openTarget.key) ?? openTarget];
+  const focusedTarget = focusedKey ? listTargets.get(focusedKey) : undefined;
   return focusedTarget ? [focusedTarget] : [];
 }
 

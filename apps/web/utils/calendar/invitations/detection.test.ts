@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { getEmail } from "@/__tests__/helpers";
+import {
+  getMockAttachment,
+  getMockParsedMessage,
+} from "@/__tests__/mocks/email-provider.mock";
 import { isCalendarInvitationMessage } from "@/utils/calendar/invitations/detection";
 
 describe("invitation eligibility", () => {
   it("skips sent invitations before making provider requests", () => {
     expect(
       isCalendarInvitationMessage({
-        ...getEmail(),
+        ...getMockParsedMessage(),
         labelIds: ["SENT"],
         isMeetingInvitation: true,
       }),
@@ -14,21 +17,15 @@ describe("invitation eligibility", () => {
   });
 
   it("rejects excessive calendar attachments even on native meeting messages", () => {
-    const attachment = {
+    const attachment = getMockAttachment({
       attachmentId: "attachment",
       filename: "invite.ics",
       mimeType: "text/calendar",
       size: 100,
-      headers: {
-        "content-description": "",
-        "content-id": "",
-        "content-transfer-encoding": "base64",
-        "content-type": "text/calendar",
-      },
-    };
+    });
     expect(
       isCalendarInvitationMessage({
-        ...getEmail(),
+        ...getMockParsedMessage(),
         isMeetingInvitation: true,
         attachments: [attachment, attachment, attachment],
       }),
@@ -37,7 +34,10 @@ describe("invitation eligibility", () => {
 
   it("shows a request with inline calendar metadata and no downloadable attachment", () => {
     expect(
-      isCalendarInvitationMessage({ ...getEmail(), isMeetingInvitation: true }),
+      isCalendarInvitationMessage({
+        ...getMockParsedMessage(),
+        isMeetingInvitation: true,
+      }),
     ).toBe(true);
   });
 });

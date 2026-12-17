@@ -1,4 +1,3 @@
-import "../../styles/globals.css";
 import type { Metadata } from "next";
 import type React from "react";
 import { cookies } from "next/headers";
@@ -26,9 +25,9 @@ import {
   CHAT_SIDEBAR_WIDTH_COOKIE,
 } from "@/components/chat-sidebar-width";
 import { auth } from "@/utils/auth";
+import { MessageRulesRuntime } from "@/components/MessageRulesRuntime";
 import { PostHogIdentify } from "@/providers/PostHogProvider";
 import { CommandK } from "@/components/CommandK";
-import { FeedbackDialog } from "@/components/FeedbackDialog";
 import { AppProviders } from "@/providers/AppProviders";
 import { AssessUser } from "@/app/(app)/[emailAccountId]/assess";
 import { SentryIdentify } from "@/app/(app)/sentry-identify";
@@ -39,7 +38,6 @@ import { DesktopMailIndicators } from "@/app/(app)/DesktopMailIndicators";
 import { DesktopBrowserLinks } from "./DesktopBrowserLinks";
 import { DesktopUpdateToast } from "@/app/(app)/DesktopUpdateToast";
 import { ProviderRateLimitBanner } from "@/app/(app)/ProviderRateLimitBanner";
-import { MailEngineRuntime } from "@/utils/mail-engine/MailEngineHost";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EmailViewer } from "@/components/EmailViewer";
 import { SettingsNavigation } from "@/app/(app)/settings/SettingsNavigation";
@@ -106,6 +104,9 @@ export default async function AppLayout({
     ) ?? CHAT_SIDEBAR_DEFAULT_WIDTH;
   const bypassPremiumChecks =
     booleanString.parse(process.env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS) ?? false;
+  const messagingEnabled =
+    process.env.LOCAL_BEEPER_ENABLED === "true" &&
+    process.env.LOCAL_BEEPER_OWNER_ID === session.user.id;
   const feedbackEnabled =
     !bypassPremiumChecks || Boolean(process.env.FEEDBACK_WEBHOOK_URL);
 
@@ -114,7 +115,13 @@ export default async function AppLayout({
     try {
       // updateMany: a cached session can briefly outlive a merged or deleted user.
       await prisma.user.updateMany({
-        where: { id: userId },
+        where: {
+          id: userId,
+          OR: [
+            { lastLogin: null },
+            { lastLogin: { lt: new Date(Date.now() - 60_000) } },
+          ],
+        },
         data: { lastLogin: new Date() },
       });
     } catch (error) {
@@ -126,48 +133,44 @@ export default async function AppLayout({
   return (
     <div className={inter.variable}>
       <div className="font-inter">
-        <AppProviders>
-          <MailEngineRuntime>
-            <WorkspaceRetentionProvider key={session.user.id}>
-              <SettingsNavigation />
-              <AppBannerProvider>
-                <SidebarGroupsProvider initialGroups={sidebarGroups}>
-                  <SideNavWithTopNav
-                    defaultOpen={!isClosed}
-                    feedbackEnabled={feedbackEnabled}
-                    chatSidebarWidth={chatSidebarWidth}
-                    sidebarWidth={sidebarWidth}
-                  >
-                    <DesktopMailIndicators />
-                    <DesktopUpdateToast />
-                    <DesktopBrowserLinks />
-                    <AiAutomationStatusBanner />
-                    <ErrorMessages
-                      checkBeeper={
-                        process.env.LOCAL_BEEPER_ENABLED === "true" &&
-                        process.env.LOCAL_BEEPER_OWNER_ID === session.user.id
-                      }
-                      checkLinkedIn={bypassPremiumChecks}
-                    />
-                    <ProviderRateLimitBanner />
-                    <WorkspaceRetentionOutlet>
-                      {children}
-                    </WorkspaceRetentionOutlet>
-                  </SideNavWithTopNav>
-                </SidebarGroupsProvider>
-              </AppBannerProvider>
-            </WorkspaceRetentionProvider>
-            <EmailViewer />
-            <AnnouncementDialog />
-            {feedbackEnabled && <FeedbackDialog />}
-            <ErrorBoundary extra={{ component: "AppLayout" }}>
-              <PostHogIdentify />
+        <AppProviders key={session.user.id}>
+          <WorkspaceRetentionProvider>
+            <SettingsNavigation />
+            <AppBannerProvider>
+              <SidebarGroupsProvider initialGroups={sidebarGroups}>
+                <SideNavWithTopNav
+                  defaultOpen={!isClosed}
+                  chatSidebarWidth={chatSidebarWidth}
+                  sidebarWidth={sidebarWidth}
+                >
+                  <DesktopMailIndicators />
+                  <DesktopUpdateToast />
+                  <DesktopBrowserLinks />
+                  <AiAutomationStatusBanner />
+                  {messagingEnabled && <MessageRulesRuntime />}
+                  <ErrorMessages
+                    checkBeeper={messagingEnabled}
+                    checkLinkedIn={bypassPremiumChecks}
+                  />
+                  <ProviderRateLimitBanner />
+                  <WorkspaceRetentionOutlet>
+                    {children}
+                  </WorkspaceRetentionOutlet>
+                </SideNavWithTopNav>
+              </SidebarGroupsProvider>
+            </AppBannerProvider>
+          </WorkspaceRetentionProvider>
+          <EmailViewer />
+          <AnnouncementDialog />
+          <ErrorBoundary extra={{ component: "AppLayout" }}>
+            {process.env.NEXT_PUBLIC_POSTHOG_KEY && <PostHogIdentify />}
 
-              <CommandK feedbackEnabled={feedbackEnabled} />
-              <AssessUser />
+            <CommandK feedbackEnabled={feedbackEnabled} />
+            <AssessUser />
+            {process.env.NEXT_PUBLIC_SENTRY_DSN && (
               <SentryIdentify email={session.user.email} />
-            </ErrorBoundary>
-          </MailEngineRuntime>
+            )}
+          </ErrorBoundary>
         </AppProviders>
       </div>
     </div>

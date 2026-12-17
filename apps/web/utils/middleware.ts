@@ -1,7 +1,7 @@
 import { ZodError } from "zod";
 import { type NextRequest, NextResponse, after } from "next/server";
 import { randomUUID } from "node:crypto";
-import * as Sentry from "@sentry/nextjs";
+import { identifyMonitoredAccount } from "@/utils/monitoring";
 import { captureException, checkCommonErrors, SafeError } from "@/utils/error";
 import {
   isPublicApiPath,
@@ -13,6 +13,8 @@ import { logErrorToPosthog } from "@/utils/error.server";
 import { createScopedLogger, type Logger } from "@/utils/logger";
 import { flushLoggerSafely } from "@/utils/logger-flush";
 import { auth } from "@/utils/auth";
+import { createEmailProvider } from "@/utils/email/provider";
+import { getProviderMailbox } from "@/utils/email-account-client";
 import { getEmailAccount } from "@/utils/redis/account-validation";
 import { getCallerEmailAccount } from "@/utils/organizations/access";
 import { recordRateLimitFromApiError } from "@/utils/email/rate-limit";
@@ -25,7 +27,6 @@ import {
 } from "@/utils/config";
 import { isAdmin } from "@/utils/admin";
 import prisma from "@/utils/prisma";
-import { createEmailProvider } from "@/utils/email/provider";
 import type { EmailProvider } from "@/utils/email/types";
 import { startRequestTimer } from "@/utils/request-timing";
 import {
@@ -76,10 +77,7 @@ export interface MiddlewareOptions {
 // Higher-order middleware factory that handles common error logic
 function withMiddleware<T extends NextRequest>(
   handler: NextHandler<T>,
-  middleware?: (
-    req: NextRequest,
-    options?: MiddlewareOptions,
-  ) => Promise<T | Response>,
+  middleware?: RequestMiddleware<T>,
   options?: MiddlewareOptions,
   scope?: string,
 ): NextHandler {
@@ -318,7 +316,7 @@ async function authMiddleware(
     throw error;
   }
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     baseLogger.warn("Auth middleware returning 401", {
       ...authLogContext,
       reason:
@@ -353,10 +351,16 @@ function parseCookieNames(cookieHeader: string | null): string[] {
     .filter((name): name is string => Boolean(name));
 }
 
-async function emailAccountMiddleware(
+type MailboxIdentity = {
+  authReq: RequestWithAuth;
+  userId: string;
+  emailAccountId: string;
+  middlewareLogger: Logger;
+};
+
+async function mailboxIdentity(
   req: NextRequest,
-  options?: MiddlewareOptions,
-): Promise<RequestWithEmailAccount | Response> {
+): Promise<MailboxIdentity | Response> {
   const authReq = await authMiddleware(req);
   if (authReq instanceof Response) return authReq;
 
@@ -371,7 +375,39 @@ async function emailAccountMiddleware(
     );
   }
 
-  const middlewareLogger = authReq.logger.with({ emailAccountId });
+  return {
+    authReq,
+    userId,
+    emailAccountId,
+    middlewareLogger: authReq.logger.with({ emailAccountId }),
+  };
+}
+
+function authorizeOwner(identity: MailboxIdentity, email: string) {
+  const { authReq, userId, emailAccountId, middlewareLogger } = identity;
+  identifyMonitoredAccount({ id: emailAccountId, userId, email });
+  setAuditContext({ actorType: "email_account", emailAccountId, userId });
+  const request = authReq as RequestWithEmailAccount;
+  request.auth = { userId, emailAccountId, email };
+  request.logger = middlewareLogger.with({ email });
+  return request;
+}
+
+function invalidAccount(logger: Logger) {
+  logger.error("Invalid email account ID");
+  return NextResponse.json(
+    { error: "Invalid account ID", isKnownError: true },
+    { status: 403 },
+  );
+}
+
+async function emailAccountMiddleware(
+  req: NextRequest,
+  options?: MiddlewareOptions,
+): Promise<RequestWithEmailAccount | Response> {
+  const identity = await mailboxIdentity(req);
+  if (identity instanceof Response) return identity;
+  const { userId, emailAccountId, authReq, middlewareLogger } = identity;
   const middlewareStartTime = Date.now();
 
   try {
@@ -382,18 +418,17 @@ async function emailAccountMiddleware(
       operation: () => getEmailAccount({ userId, emailAccountId }),
     });
 
-    const emailAccountLogger = middlewareLogger.with({ email });
-
-    if (!email && options?.allowOrgAdmins) {
+    if (email) return authorizeOwner(identity, email);
+    if (options?.allowOrgAdmins) {
       // Check if user is admin or owner and is in the same org as the target email account
       const callerEmailAccount = await runTimedMiddlewareStep({
-        logger: emailAccountLogger,
+        logger: middlewareLogger,
         step: "resolve-org-admin-caller-account",
         operation: () => getCallerEmailAccount(userId, emailAccountId),
       });
 
       if (!callerEmailAccount) {
-        emailAccountLogger.error("Org admin access denied");
+        middlewareLogger.error("Org admin access denied");
         return NextResponse.json(
           { error: "Insufficient permissions", isKnownError: true },
           { status: 403 },
@@ -402,7 +437,7 @@ async function emailAccountMiddleware(
 
       // Check if target member has consented to org admin analytics access
       const targetMember = await runTimedMiddlewareStep({
-        logger: emailAccountLogger,
+        logger: middlewareLogger,
         step: "check-org-admin-consent",
         operation: () =>
           prisma.member.findFirst({
@@ -421,7 +456,7 @@ async function emailAccountMiddleware(
       });
 
       if (!targetMember?.allowOrgAdminAnalytics) {
-        emailAccountLogger.error(
+        middlewareLogger.error(
           "Member has not enabled org admin analytics access",
         );
         return NextResponse.json(
@@ -434,7 +469,7 @@ async function emailAccountMiddleware(
       }
 
       const targetEmailAccount = await runTimedMiddlewareStep({
-        logger: emailAccountLogger,
+        logger: middlewareLogger,
         step: "resolve-org-admin-target-account",
         operation: () =>
           prisma.emailAccount.findUnique({
@@ -456,7 +491,7 @@ async function emailAccountMiddleware(
           emailAccountId,
           email: targetEmailAccount.email,
         };
-        emailAccountReq.logger = emailAccountLogger.with({
+        emailAccountReq.logger = middlewareLogger.with({
           isOrgAdmin: true,
           email: targetEmailAccount.email,
         });
@@ -464,27 +499,7 @@ async function emailAccountMiddleware(
       }
     }
 
-    if (!email) {
-      emailAccountLogger.error("Invalid email account ID");
-      return NextResponse.json(
-        { error: "Invalid account ID", isKnownError: true },
-        { status: 403 },
-      );
-    }
-
-    Sentry.setTag("emailAccountId", emailAccountId);
-    Sentry.setUser({ id: userId, email });
-    setAuditContext({
-      actorType: "email_account",
-      emailAccountId,
-      userId,
-    });
-
-    const emailAccountReq = authReq as RequestWithEmailAccount;
-    emailAccountReq.auth = { userId, emailAccountId, email };
-    emailAccountReq.logger = emailAccountLogger;
-
-    return emailAccountReq;
+    return invalidAccount(middlewareLogger);
   } finally {
     logSlowMiddlewareTotal({
       logger: middlewareLogger,
@@ -497,57 +512,31 @@ async function emailAccountMiddleware(
 async function emailProviderMiddleware(
   req: NextRequest,
 ): Promise<RequestWithEmailProvider | Response> {
-  // First run email account middleware
-  const emailAccountReq = await emailAccountMiddleware(req);
-  if (emailAccountReq instanceof Response) return emailAccountReq;
-
-  const { userId, emailAccountId } = emailAccountReq.auth;
+  const identity = await mailboxIdentity(req);
+  if (identity instanceof Response) return identity;
+  const { userId, emailAccountId, middlewareLogger } = identity;
   const middlewareStartTime = Date.now();
-
+  let logger = middlewareLogger;
   try {
-    const emailAccount = await runTimedMiddlewareStep({
-      logger: emailAccountReq.logger,
+    const mailbox = await runTimedMiddlewareStep({
+      logger,
       step: "load-email-account-provider",
-      operation: () =>
-        prisma.emailAccount.findUnique({
-          where: {
-            id: emailAccountId,
-            userId, // ensure it belongs to the user
-          },
-          include: {
-            account: {
-              select: {
-                provider: true,
-              },
-            },
-          },
-        }),
+      operation: () => getProviderMailbox(userId, emailAccountId),
     });
+    if (!mailbox) return invalidAccount(logger);
 
-    if (!emailAccount) {
-      return NextResponse.json(
-        { error: "Email account not found", isKnownError: true },
-        { status: 404 },
-      );
-    }
-
-    const provider = await runTimedMiddlewareStep({
-      logger: emailAccountReq.logger,
+    const request = authorizeOwner(
+      identity,
+      mailbox.email,
+    ) as RequestWithEmailProvider;
+    logger = request.logger;
+    request.emailProvider = await runTimedMiddlewareStep({
+      logger,
       step: "create-email-provider",
       operation: () =>
-        createEmailProvider({
-          emailAccountId: emailAccount.id,
-          provider: emailAccount.account.provider,
-          logger: emailAccountReq.logger,
-        }),
+        createEmailProvider({ connection: mailbox.connection, logger }),
     });
-
-    const providerReq = emailAccountReq as RequestWithEmailProvider;
-    providerReq.auth = emailAccountReq.auth;
-    providerReq.emailProvider = provider;
-    providerReq.logger = emailAccountReq.logger;
-
-    return providerReq;
+    return request;
   } catch (error) {
     // Known errors (revoked access, rate-limit mode) are logged where they're
     // raised, and withMiddleware applies shared error handling.
@@ -555,7 +544,7 @@ async function emailProviderMiddleware(
       throw error;
     }
 
-    emailAccountReq.logger.error("Failed to create email provider", {
+    logger.error("Failed to create email provider", {
       error,
       emailAccountId,
       userId,
@@ -567,7 +556,7 @@ async function emailProviderMiddleware(
     );
   } finally {
     logSlowMiddlewareTotal({
-      logger: emailAccountReq.logger,
+      logger,
       middleware: "email-provider",
       startedAt: middlewareStartTime,
     });
@@ -597,119 +586,68 @@ async function adminMiddleware(
   return authReq;
 }
 
-// Public middlewares that build on the common infrastructure
+// Forward route parameters exactly when the wrapped handler requires them.
+// A route without path parameters can also be called with a request alone.
+type WrappedRoute<Handler extends (...args: never[]) => Promise<Response>> =
+  Parameters<Handler> extends [unknown, unknown, ...unknown[]]
+    ? NextHandler
+    : (
+        request: NextRequest,
+        context?: Parameters<NextHandler>[1],
+      ) => Promise<Response>;
 
-// withError overloads
-export function withError(
-  scope: string,
-  handler: NextHandler<RequestWithLogger>,
+type RequestMiddleware<Request extends NextRequest> = (
+  req: NextRequest,
   options?: MiddlewareOptions,
-): NextHandler;
-export function withError(
-  handler: NextHandler<RequestWithLogger>,
-  options?: MiddlewareOptions,
-): NextHandler;
-export function withError(
-  scopeOrHandler: string | NextHandler | NextHandler<RequestWithLogger>,
-  handlerOrOptions?: NextHandler<RequestWithLogger> | MiddlewareOptions,
-  options?: MiddlewareOptions,
-): NextHandler {
-  if (typeof scopeOrHandler === "string") {
-    return withMiddleware(
-      handlerOrOptions as NextHandler<RequestWithLogger>,
-      undefined,
-      options,
-      scopeOrHandler,
-    );
+) => Promise<Request | Response>;
+
+function routeWrapper<
+  Request extends NextRequest,
+  Options extends MiddlewareOptions = MiddlewareOptions,
+>(middleware?: RequestMiddleware<Request>) {
+  function wrap<H extends NextHandler<Request>>(
+    scope: string,
+    handler: H,
+    options?: Options,
+  ): WrappedRoute<H>;
+  function wrap<H extends NextHandler<Request>>(
+    handler: H,
+    options?: Options,
+  ): WrappedRoute<H>;
+  function wrap(
+    scopeOrHandler: string | NextHandler<Request>,
+    handlerOrOptions?: NextHandler<Request> | Options,
+    options?: Options,
+  ): NextHandler {
+    if (typeof scopeOrHandler === "string") {
+      if (typeof handlerOrOptions !== "function")
+        throw new TypeError("Expected a route handler");
+      return withMiddleware(
+        handlerOrOptions,
+        middleware,
+        options,
+        scopeOrHandler,
+      );
+    }
+    if (typeof handlerOrOptions === "function")
+      throw new TypeError("Expected middleware options");
+    return withMiddleware(scopeOrHandler, middleware, handlerOrOptions);
   }
-  return withMiddleware(
-    scopeOrHandler as NextHandler,
-    undefined,
-    handlerOrOptions as MiddlewareOptions,
-  );
+  return wrap;
 }
 
-// withAuth overloads
-export function withAuth(
-  scope: string,
-  handler: NextHandler<RequestWithAuth>,
-): NextHandler;
-export function withAuth(handler: NextHandler<RequestWithAuth>): NextHandler;
-export function withAuth(
-  scopeOrHandler: string | NextHandler<RequestWithAuth>,
-  handler?: NextHandler<RequestWithAuth>,
-): NextHandler {
-  if (typeof scopeOrHandler === "string") {
-    return withMiddleware(handler!, authMiddleware, undefined, scopeOrHandler);
-  }
-  return withMiddleware(scopeOrHandler, authMiddleware);
-}
+export const withError = routeWrapper<RequestWithLogger>();
+export const withAuth = routeWrapper<RequestWithAuth, never>(authMiddleware);
+export const withEmailAccount = routeWrapper(emailAccountMiddleware);
+export const withEmailProvider = routeWrapper(emailProviderMiddleware);
 
-export function withAdmin(
+// Admin routes always supply an explicit audit scope.
+const adminRoute = routeWrapper<RequestWithAuth, never>(adminMiddleware);
+export function withAdmin<H extends NextHandler<RequestWithAuth>>(
   scope: string,
-  handler: NextHandler<RequestWithAuth>,
-): NextHandler {
-  return withMiddleware(handler, adminMiddleware, undefined, scope);
-}
-
-// withEmailAccount overloads
-export function withEmailAccount(
-  scope: string,
-  handler: NextHandler<RequestWithEmailAccount>,
-  options?: MiddlewareOptions,
-): NextHandler;
-export function withEmailAccount(
-  handler: NextHandler<RequestWithEmailAccount>,
-  options?: MiddlewareOptions,
-): NextHandler;
-export function withEmailAccount(
-  scopeOrHandler: string | NextHandler<RequestWithEmailAccount>,
-  handlerOrOptions?: NextHandler<RequestWithEmailAccount> | MiddlewareOptions,
-  options?: MiddlewareOptions,
-): NextHandler {
-  if (typeof scopeOrHandler === "string") {
-    return withMiddleware(
-      handlerOrOptions as NextHandler<RequestWithEmailAccount>,
-      emailAccountMiddleware,
-      options,
-      scopeOrHandler,
-    );
-  }
-  return withMiddleware(
-    scopeOrHandler,
-    emailAccountMiddleware,
-    handlerOrOptions as MiddlewareOptions,
-  );
-}
-
-// withEmailProvider overloads
-export function withEmailProvider(
-  scope: string,
-  handler: NextHandler<RequestWithEmailProvider>,
-  options?: MiddlewareOptions,
-): NextHandler;
-export function withEmailProvider(
-  handler: NextHandler<RequestWithEmailProvider>,
-  options?: MiddlewareOptions,
-): NextHandler;
-export function withEmailProvider(
-  scopeOrHandler: string | NextHandler<RequestWithEmailProvider>,
-  handlerOrOptions?: NextHandler<RequestWithEmailProvider> | MiddlewareOptions,
-  options?: MiddlewareOptions,
-): NextHandler {
-  if (typeof scopeOrHandler === "string") {
-    return withMiddleware(
-      handlerOrOptions as NextHandler<RequestWithEmailProvider>,
-      emailProviderMiddleware,
-      options,
-      scopeOrHandler,
-    );
-  }
-  return withMiddleware(
-    scopeOrHandler,
-    emailProviderMiddleware,
-    handlerOrOptions as MiddlewareOptions,
-  );
+  handler: H,
+) {
+  return adminRoute(scope, handler);
 }
 
 function isErrorWithConfigAndHeaders(

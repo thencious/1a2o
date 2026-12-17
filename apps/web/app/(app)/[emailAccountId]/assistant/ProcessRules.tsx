@@ -31,7 +31,7 @@ import { TestCustomEmailForm } from "@/app/(app)/[emailAccountId]/assistant/Test
 import { ResultsDisplay } from "@/app/(app)/[emailAccountId]/assistant/ResultDisplay";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { FixWithChat } from "@/app/(app)/[emailAccountId]/assistant/FixWithChat";
-import { useChat } from "@/providers/ChatProvider";
+import { useChatCommands } from "@/providers/ChatProvider";
 import { MutedText } from "@/components/Typography";
 import { createClientLogger } from "@/utils/logger-client";
 import { isDefined } from "@/utils/types";
@@ -254,7 +254,7 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
     setIsRunningAll(false);
   };
 
-  const { setInput } = useChat();
+  const { setInput } = useChatCommands();
 
   let loadMoreLabel = "No More Messages";
   if (isValidating) {

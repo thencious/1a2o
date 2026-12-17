@@ -16,13 +16,22 @@ export function enqueueAttention(state: AttentionState, event: AttentionEvent) {
   if (!state.events[event.id]) state.events[event.id] = event;
 }
 export function attentionCounts(state: AttentionState) {
+  return attentionSnapshot(state).counts;
+}
+
+export function attentionSnapshot(state: AttentionState) {
+  // A wall-clock timestamp makes every idle poll look like a change to SWR.
+  // Acknowledge only as far as the events actually present in this snapshot.
+  let through = 0;
   const counts = Object.fromEntries(
     attentionTabs.map((tab) => [tab, 0]),
   ) as Record<AttentionTab, number>;
   for (const event of Object.values(state.events)) {
-    if (!event.readAt && Object.hasOwn(counts, event.tab)) counts[event.tab]++;
+    if (event.readAt || !Object.hasOwn(counts, event.tab)) continue;
+    counts[event.tab]++;
+    through = Math.max(through, event.at);
   }
-  return counts;
+  return { counts, through };
 }
 export function clearAttentionTab(
   state: AttentionState,

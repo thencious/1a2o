@@ -4,6 +4,36 @@ import launch_app
 
 
 class StartupTests(unittest.TestCase):
+    @patch.object(launch_app, "HTTPConnection")
+    def test_local_health_check_does_not_follow_redirects_or_accept_other_apps(self, connection):
+        server = connection.return_value
+        response = server.getresponse.return_value
+        response.getheader.return_value = "1a2o"
+        for status, body in [(302, b'{"status":"ok"}'), (200, b"HTML"), (200, b'{"ok":true}'), (200, b'{"status":true}')]:
+            response.status = status
+            response.read.return_value = body
+            self.assertFalse(launch_app.application_ready())
+        response.read.return_value = b'{"status":"ok"}'
+        self.assertTrue(launch_app.application_ready())
+        response.getheader.return_value = "other"
+        self.assertFalse(launch_app.application_ready())
+        connection.assert_called_with("127.0.0.1", 3000, timeout=0.25)
+        self.assertTrue(all(c.args == ("GET", "/api/health") for c in server.request.call_args_list))
+        self.assertEqual(server.close.call_count, 6)
+
+    @patch.object(launch_app, "HTTPConnection")
+    def test_legacy_rollback_also_needs_the_original_identity_check(self, connection):
+        server = connection.return_value
+        health = Mock(status=200)
+        health.read.return_value = b'{"status":"ok"}'
+        health.getheader.return_value = None
+        for body, expected in [(b'{"ok":true}', True), (b'{"ok":1}', False)]:
+            legacy = Mock(status=200)
+            legacy.read.return_value = body
+            server.getresponse.side_effect = [health, legacy]
+            self.assertIs(launch_app.application_ready(), expected)
+            server.request.assert_called_with("GET", "/api/auth/ok")
+
     @patch.object(launch_app, "activate_app", return_value=False)
     @patch.object(launch_app, "open_app")
     @patch.object(launch_app, "start_services")

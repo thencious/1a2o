@@ -47,7 +47,7 @@ vi.mock("@/utils/contacts/directory", () => ({
 vi.mock("@/utils/contacts/local-store", () => ({
   updateSavedContacts: vi.fn(),
 }));
-vi.mock("@/utils/contacts/email-store", () => ({ syncEmailContacts: vi.fn() }));
+vi.mock("@/utils/contacts/email-sync", () => ({ syncEmailContacts: vi.fn() }));
 vi.mock("@/utils/beeper/contacts", () => ({ syncBeeperContacts: vi.fn() }));
 vi.mock("@/utils/linkedin/contacts", () => ({ syncLinkedInContacts: vi.fn() }));
 vi.mock("@/utils/beeper/service", () => ({
@@ -106,7 +106,7 @@ vi.mock("./chat-inbox-tools", async () => {
   };
 });
 import { zenroTools } from "./zenro-tools";
-const options = { toolCallId: "test", messages: [] };
+const options = { toolCallId: "test", messages: [], context: {} };
 beforeEach(() => {
   vi.clearAllMocks();
   state.get.mockResolvedValue({

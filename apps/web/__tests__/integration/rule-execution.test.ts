@@ -10,6 +10,7 @@
  *   pnpm test-integration rule-execution
  */
 
+import { pendingRule } from "./rule-fixtures";
 import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { createGmailTestHarness, type GmailTestHarness } from "./helpers";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
@@ -120,53 +121,17 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
 
     function buildExecutedRule(
       messageId: string,
-      actionItems: Array<{
-        id: string;
-        type: ActionType;
-        label?: string | null;
-        labelId?: string | null;
-        content?: string | null;
-        subject?: string | null;
-        to?: string | null;
-        cc?: string | null;
-        bcc?: string | null;
-      }>,
+      actionItems: Parameters<typeof pendingRule>[0]["actionItems"],
     ) {
-      return {
+      return pendingRule({
         id: `exec-${messageId}`,
-        createdAt: new Date(),
-        updatedAt: new Date(),
         messageId,
         threadId: threadIds[messageId],
-        automated: true,
-        reason: "test",
-        status: ExecutedRuleStatus.APPLYING,
         ruleId: "test-rule-1",
         emailAccountId: "test-account-id",
-        // Fields required by Prisma type
-        draftContextMetadata: null,
-        draftModelName: null,
-        draftModelProvider: null,
-        draftPipelineVersion: null,
-        matchReasons: null,
-        actionItems: actionItems.map((item) => ({
-          ...item,
-          label: item.label ?? null,
-          labelId: item.labelId ?? null,
-          content: item.content ?? null,
-          subject: item.subject ?? null,
-          to: item.to ?? null,
-          cc: item.cc ?? null,
-          bcc: item.bcc ?? null,
-          url: null,
-          folderName: null,
-          folderId: null,
-          staticAttachments: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          executedRuleId: `exec-${messageId}`,
-        })),
-      };
+        reason: "test",
+        actionItems,
+      });
     }
 
     function buildParsedMessage(seed: (typeof SEED_MESSAGES)[number]) {
@@ -190,7 +155,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         date: new Date(Number(seed.internal_date)).toISOString(),
         inline: [],
         attachments: [],
-        rawRecipients: [],
+        rawRecipients: {},
       };
     }
 

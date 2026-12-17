@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redis } from "@/utils/redis";
 import { processHistoryForUser } from "@/utils/webhook/outlook/process-history";
@@ -57,7 +57,9 @@ describe("Outlook realtime webhook hints", () => {
     } as never);
     vi.mocked(redis.exists).mockResolvedValue(1);
     vi.mocked(redis.set).mockResolvedValue("OK");
-    vi.mocked(processHistoryForUser).mockResolvedValue(undefined);
+    vi.mocked(processHistoryForUser).mockResolvedValue(
+      NextResponse.json({ ok: true }),
+    );
   });
   it("rejects unverified notifications without hints or automation", async () => {
     expect((await POST(request("invalid"))).status).toBe(403);

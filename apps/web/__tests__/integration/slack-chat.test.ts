@@ -1,4 +1,5 @@
-import { createUIMessageStream } from "ai";
+import { createUIMessageStream, type UIMessage } from "ai";
+import type { MockInstance } from "vitest";
 import { WebClient } from "@slack/web-api";
 import {
   afterAll,
@@ -84,7 +85,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
     let teamId: string;
     let userId: string;
     let channelId: string;
-    let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+    let fetchSpy: MockInstance<typeof globalThis.fetch>;
     let slackApiCallSpy: ReturnType<typeof vi.spyOn>;
     let originalSlackApiUrl: string | undefined;
 
@@ -242,7 +243,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           originalMessages,
           generateMessageId,
         }: {
-          originalMessages: unknown[];
+          originalMessages: UIMessage[];
           generateMessageId: () => string;
         }) =>
           createUIMessageStream({
@@ -298,7 +299,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         },
       });
 
-      const { bot } = getMessagingChatSdkBot();
+      const { bot } = await getMessagingChatSdkBot();
       const backgroundTasks: Promise<unknown>[] = [];
       const response = await bot.webhooks.slack(
         createSignedSlackRequest({ body }),
@@ -364,7 +365,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         },
       });
 
-      const { bot } = getMessagingChatSdkBot();
+      const { bot } = await getMessagingChatSdkBot();
       const backgroundTasks: Promise<unknown>[] = [];
       const response = await bot.webhooks.slack(
         createSignedSlackRequest({ body }),

@@ -16,8 +16,8 @@ import {
 } from "@/utils/messaging/rule-notifications";
 import { handlePreviousDraftDeletion } from "@/utils/ai/choose-rule/draft-management";
 import { sendColdEmailNotification } from "@/utils/cold-email/send-notification";
-import type { ParsedMessage } from "@/utils/types";
-import prisma from "@/utils/prisma";
+import { getMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
+import prisma from "@/utils/__mocks__/prisma";
 import { callMcpTool } from "@/utils/mcp/call-tool";
 import { createTestLogger } from "@/__tests__/helpers";
 
@@ -78,16 +78,7 @@ vi.mock("@/utils/cold-email/send-notification", () => ({
   sendColdEmailNotification: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-vi.mock("@/utils/prisma", () => ({
-  default: {
-    executedAction: {
-      update: vi.fn().mockResolvedValue({}),
-    },
-    mcpConnection: {
-      findFirst: vi.fn().mockResolvedValue({ id: "connection-1" }),
-    },
-  },
-}));
+vi.mock("@/utils/prisma");
 
 describe("runActionFunction", () => {
   const logger = createTestLogger();
@@ -96,7 +87,7 @@ describe("runActionFunction", () => {
     id: "account-1",
     userId: "user-1",
   };
-  const email = {
+  const email = getMockParsedMessage({
     id: "message-1",
     threadId: "thread-1",
     headers: {
@@ -111,11 +102,11 @@ describe("runActionFunction", () => {
     snippet: "",
     attachments: [],
     internalDate: "1700000000000",
-  } as ParsedMessage;
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(prisma.executedAction.update).mockResolvedValue({});
+    prisma.executedAction.update.mockResolvedValue({});
     vi.mocked(getMessagingRuleNotificationResult).mockResolvedValue({
       delivered: true,
       kind: "interactive",
@@ -788,8 +779,12 @@ describe("runActionFunction", () => {
           to: "auditor@example.com",
         }),
       );
-      expect(client.forwardEmail.mock.calls[0]?.[1]).not.toHaveProperty("bcc");
-      expect(client.forwardEmail.mock.calls[1]?.[1]).not.toHaveProperty("bcc");
+      expect(
+        vi.mocked(client.forwardEmail).mock.calls[0]?.[1],
+      ).not.toHaveProperty("bcc");
+      expect(
+        vi.mocked(client.forwardEmail).mock.calls[1]?.[1],
+      ).not.toHaveProperty("bcc");
     });
 
     it("preserves successful BCC message IDs when a later send fails", async () => {
@@ -981,9 +976,9 @@ describe("runActionFunction", () => {
 
     beforeEach(() => {
       mockIsIntegrationActionEnabledForUserId.mockResolvedValue(true);
-      vi.mocked(prisma.mcpConnection.findFirst).mockResolvedValue({
+      prisma.mcpConnection.findFirst.mockResolvedValue({
         id: "connection-1",
-      } as never);
+      });
       vi.mocked(callMcpTool).mockResolvedValue([]);
     });
 
@@ -1105,7 +1100,7 @@ describe("runActionFunction", () => {
     });
 
     it("fails with a clear code when the integration is not connected", async () => {
-      vi.mocked(prisma.mcpConnection.findFirst).mockResolvedValue(null);
+      prisma.mcpConnection.findFirst.mockResolvedValue(null);
 
       const result = await runIntegration(integrationAction);
 

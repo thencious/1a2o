@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { auditContext, isAuditLoggingEnabledMock, recordAuditEventMock } =
   vi.hoisted(() => ({
@@ -49,11 +49,13 @@ describe("audit Prisma extension", () => {
       source: "user/rules",
       userId: "user-1",
     };
-    process.env.NODE_ENV = "test";
-    delete process.env.VERCEL_ENV;
-    delete process.env.VERCEL_REGION;
-    delete process.env.AWS_REGION;
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("VERCEL_REGION", undefined);
+    vi.stubEnv("AWS_REGION", undefined);
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it("classifies Prisma operations", () => {
     expect(classifyOperation("findMany")).toBe("read");

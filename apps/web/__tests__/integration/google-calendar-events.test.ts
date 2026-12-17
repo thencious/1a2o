@@ -3,7 +3,7 @@ import { auth, calendar } from "@googleapis/calendar";
 import { createEmulator, type Emulator } from "emulate";
 import { createTestLogger } from "@/__tests__/helpers";
 import type { CalendarEventWriteInput } from "@/utils/calendar/event-types";
-import { getAvailablePort } from "./helpers";
+import { getAvailablePort } from "./port";
 
 vi.mock("server-only", () => ({}));
 

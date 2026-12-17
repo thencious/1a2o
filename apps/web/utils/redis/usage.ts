@@ -202,7 +202,7 @@ export async function getUsage(options: {
 export async function saveUsage(options: {
   userId?: string | null;
   emailAccountId: string;
-  usage: LanguageModelUsage;
+  usage: Partial<LanguageModelUsage>;
   cost: number;
   now?: Date;
 }) {
@@ -460,7 +460,7 @@ export function getWeeklyUsageCostWindow(now: Date) {
 
 function getUsageIncrementOperations(
   key: string,
-  usage: LanguageModelUsage,
+  usage: Partial<LanguageModelUsage>,
   cost: number,
 ) {
   return [

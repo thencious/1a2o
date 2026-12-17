@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, expectTypeOf } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type ZodIssue } from "zod";
 import {
@@ -70,9 +70,6 @@ const mockCheckCommonErrors = vi.mocked(checkCommonErrors);
 const mockCaptureException = vi.mocked(captureException);
 const mockIsAdmin = vi.mocked(isAdmin);
 const mockCreateEmailProvider = vi.mocked(createEmailProvider);
-const mockPrismaEmailAccountFindUnique = vi.mocked(
-  prisma.emailAccount.findUnique,
-);
 const mockIsProviderRateLimitModeError = vi.mocked(
   isProviderRateLimitModeError,
 );
@@ -590,7 +587,25 @@ describe("Middleware", () => {
       mockAuth.mockResolvedValue({ user: { id: mockUserId } } as any);
     });
 
-    it("preserves NextRequest APIs when adding an email provider", async () => {
+    it("denies provider access after a transfer even with a stale account cache", async () => {
+      mockReq = createMockRequest("GET", "http://localhost/api/labels", {
+        [EMAIL_ACCOUNT_HEADER]: mockAccountId,
+      });
+      mockGetEmailAccount.mockResolvedValue(mockEmail);
+      prisma.emailAccount.findUnique.mockResolvedValue(null);
+      const handler = vi.fn(async () => NextResponse.json({}));
+      const response = await withEmailProvider(handler)(mockReq, mockContext);
+      expect(response.status).toBe(403);
+      expect(prisma.emailAccount.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: mockAccountId, userId: mockUserId },
+        }),
+      );
+      expect(mockCreateEmailProvider).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("loads a scoped mailbox once and keeps tokens off request auth", async () => {
       mockReq = createMockRequest(
         "GET",
         "http://localhost/api/labels?view=all",
@@ -599,11 +614,11 @@ describe("Middleware", () => {
           cookie: "display=compact",
         },
       );
-      mockGetEmailAccount.mockResolvedValue(mockEmail);
-      mockPrismaEmailAccountFindUnique.mockResolvedValue({
+      prisma.emailAccount.findUnique.mockResolvedValue({
         id: mockAccountId,
-        account: { provider: "google" },
-      } as any);
+        email: mockEmail,
+        account: { provider: "google", access_token: "test-access" },
+      });
       const emailProvider = { name: "provider" };
       mockCreateEmailProvider.mockResolvedValue(emailProvider as any);
       const handler = vi.fn(async (request: RequestWithEmailProvider) =>
@@ -612,12 +627,29 @@ describe("Middleware", () => {
           view: request.nextUrl.searchParams.get("view"),
           display: request.cookies.get("display")?.value,
           hasEmailProvider: request.emailProvider === emailProvider,
+          auth: request.auth,
         }),
       );
 
       const response = await withEmailProvider(handler)(mockReq, mockContext);
 
+      expect(mockGetEmailAccount).not.toHaveBeenCalled();
+      expect(prisma.emailAccount.findUnique).toHaveBeenCalledOnce();
+      expect(mockCreateEmailProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connection: expect.objectContaining({
+            emailAccountId: mockAccountId,
+            provider: "google",
+            tokens: expect.objectContaining({ accessToken: "test-access" }),
+          }),
+        }),
+      );
       await expect(response.json()).resolves.toEqual({
+        auth: {
+          userId: mockUserId,
+          emailAccountId: mockAccountId,
+          email: mockEmail,
+        },
         pathname: "/api/labels",
         view: "all",
         display: "compact",
@@ -648,11 +680,11 @@ describe("Middleware", () => {
       mockReq = createMockRequest("GET", "http://localhost/api/labels", {
         [EMAIL_ACCOUNT_HEADER]: mockAccountId,
       });
-      mockGetEmailAccount.mockResolvedValue(mockEmail);
-      mockPrismaEmailAccountFindUnique.mockResolvedValue({
+      prisma.emailAccount.findUnique.mockResolvedValue({
         id: mockAccountId,
+        email: mockEmail,
         account: { provider },
-      } as any);
+      });
 
       const rateLimitError = new Error("Rate-limit mode active");
       mockCreateEmailProvider.mockRejectedValue(rateLimitError);
@@ -710,3 +742,32 @@ function createEmailAccountHandler() {
     ): Promise<NextResponse> => NextResponse.json({}),
   );
 }
+
+describe("route context", () => {
+  it("preserves required path parameters without forcing static handlers to accept them", async () => {
+    const staticRoute = withError(
+      "static",
+      async (req) => new Response(req.method),
+    );
+    const dynamicRoute = withError(
+      "dynamic",
+      async (_req, { params }) => new Response((await params).id),
+    );
+    expectTypeOf(staticRoute).toBeCallableWith(
+      new NextRequest("http://localhost/static"),
+    );
+    expectTypeOf(dynamicRoute).parameters.toEqualTypeOf<
+      Parameters<NextHandler>
+    >();
+    expect(
+      await (
+        await staticRoute(new NextRequest("http://localhost/static"))
+      ).text(),
+    ).toBe("GET");
+    const response = await dynamicRoute(
+      new NextRequest("http://localhost/record"),
+      { params: Promise.resolve({ id: "record" }) },
+    );
+    expect(await response.text()).toBe("record");
+  });
+});

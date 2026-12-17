@@ -50,7 +50,7 @@ const emailAccount = {
   userId: "user-id",
   email: "user@example.com",
   createdAt: new Date("2025-01-01T00:00:00.000Z"),
-  statsEmailFrequency: Frequency.MONTHLY,
+  statsEmailFrequency: Frequency.WEEKLY,
   lastInboxHealthEmailAt: null,
   account: {
     provider: "google",
@@ -62,15 +62,15 @@ describe("inbox health email route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsAuthorizedCronOrInternalRequest.mockReturnValue(true);
-    prisma.emailAccount.findUnique.mockResolvedValue(emailAccount as any);
-    prisma.emailAccount.update.mockResolvedValue({} as any);
+    prisma.emailAccount.findUnique.mockResolvedValue(emailAccount);
+    prisma.emailAccount.update.mockResolvedValue({});
   });
 
   it("defers accounts without a refresh token instead of calling the provider", async () => {
     prisma.emailAccount.findUnique.mockResolvedValue({
       ...emailAccount,
       account: { ...emailAccount.account, refresh_token: null },
-    } as any);
+    });
 
     const response = await POST(
       new NextRequest("http://localhost:3000/api/resend/inbox-health", {

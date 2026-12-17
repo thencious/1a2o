@@ -93,7 +93,14 @@ export async function trackServerConversionEvent({
 }
 
 export function getStripeSubscriptionConversionProperties(
-  subscription: Stripe.Subscription,
+  subscription: Pick<Stripe.Subscription, "metadata"> & {
+    items: {
+      data: {
+        quantity?: number;
+        price: Pick<Stripe.Price, "id" | "unit_amount" | "currency">;
+      }[];
+    };
+  },
 ) {
   const item = subscription.items.data[0];
   const price = item?.price;

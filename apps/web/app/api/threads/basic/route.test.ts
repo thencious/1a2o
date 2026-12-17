@@ -1,40 +1,27 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SafeError } from "@/utils/error";
 
-const mockGetThreadsWithQuery = vi.fn();
+const mockGetThreadsWithQuery = vi.hoisted(() => vi.fn());
 
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _name: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-      ) => Promise<Response>,
-    ) =>
-    async (request: NextRequest) => {
-      try {
-        return await handler(
-          Object.assign(request, {
-            auth: { emailAccountId: "email-account-id" },
-            emailProvider: {
-              name: "google",
-              getThreadsWithQuery: mockGetThreadsWithQuery,
-            },
-            logger: { error: vi.fn() },
-          }),
-        );
-      } catch (error) {
-        if (error instanceof SafeError) {
-          return Response.json(
-            { error: error.safeMessage, isKnownError: true },
-            { status: error.statusCode },
-          );
-        }
-        throw error;
-      }
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    {
+      name: "google",
+      getThreadsWithQuery: mockGetThreadsWithQuery,
     },
-}));
+    {
+      auth: {
+        emailAccountId: "email-account-id",
+        userId: "user-1",
+        email: "user@example.com",
+      },
+      handleSafeErrors: true,
+    },
+  );
+});
 
 import { GET } from "./route";
 

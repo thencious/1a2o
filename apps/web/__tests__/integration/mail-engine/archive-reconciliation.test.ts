@@ -1,3 +1,4 @@
+import "../mail-redis";
 import { describe, expect, it, vi } from "vitest";
 import {
   createMailEngine,
@@ -18,7 +19,7 @@ vi.mock("@inboxzero/tinybird", () => ({
   publishArchive: vi.fn().mockResolvedValue(undefined),
 }));
 
-const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS;
+const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS === "true";
 const inboxQuery = (accountId: string) => ({
   accountIds: [accountId],
   predicate: { kind: "role" as const, role: "inbox" as const },

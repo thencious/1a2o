@@ -29,11 +29,11 @@ type WarmTarget = { key: string; selection: ThreadSelection };
 // effect runs, so releasing it here would drop the data it is about to read.
 export function useWarmNeighbourThreads({
   threads,
-  openThreadKey,
+  openThreadIndex,
   emailAccountId,
 }: {
   threads: ListThread[];
-  openThreadKey: string | null;
+  openThreadIndex: number | null;
   emailAccountId: string;
 }) {
   const client = useOptionalMailClient();
@@ -42,8 +42,8 @@ export function useWarmNeighbourThreads({
     observations: Map<string, WarmObservation>;
   }>({ client: null, observations: new Map() });
   const targets = useMemo(
-    () => getWarmTargets(threads, openThreadKey, emailAccountId),
-    [threads, openThreadKey, emailAccountId],
+    () => getWarmTargets(threads, openThreadIndex, emailAccountId),
+    [threads, openThreadIndex, emailAccountId],
   );
 
   useEffect(() => {
@@ -87,10 +87,9 @@ function observe(client: MailClient, target: WarmTarget): WarmObservation {
   const warmContent = () => {
     const view = handle.getSnapshot().data;
     if (!view) return;
-    requestMissingMessageContent(client, view, requested, true);
+    const message = requestMissingMessageContent(client, view, requested, true);
     // The newest body opens expanded. Preparing its proxy URLs here keeps
     // that request off the navigation path without preparing the whole history.
-    const message = view.messages.at(-1);
     if (message?.content.status !== "available" || !message.content.html)
       return;
     const source = {
@@ -114,13 +113,11 @@ function observe(client: MailClient, target: WarmTarget): WarmObservation {
 // held"; an empty list means nothing is open.
 function getWarmTargets(
   threads: ListThread[],
-  openThreadKey: string | null,
+  openThreadIndex: number | null,
   emailAccountId: string,
 ): WarmTarget[] | null {
-  if (!openThreadKey) return [];
-  const index = threads.findIndex(
-    (thread) => getListThreadKey(thread) === openThreadKey,
-  );
+  if (openThreadIndex === null) return [];
+  const index = openThreadIndex;
   if (index === -1) return null;
   return [threads[index - 1], threads[index], threads[index + 1]]
     .filter((thread): thread is ListThread => Boolean(thread))

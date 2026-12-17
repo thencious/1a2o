@@ -9,7 +9,7 @@ describe("createMailHttpRequest", () => {
 
   it("returns attachment bytes without parsing them as JSON", async () => {
     const bytes = new Uint8Array([4, 5, 6]);
-    const fetchMock = vi.fn(
+    const fetchMock = vi.fn<typeof fetch>(
       async () =>
         new Response(bytes, {
           status: 200,
@@ -33,8 +33,8 @@ describe("createMailHttpRequest", () => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of result.bytes ?? []) chunks.push(chunk);
     expect(Buffer.concat(chunks)).toEqual(Buffer.from(bytes));
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.headers).toMatchObject({
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.headers).toMatchObject({
       accept: "application/octet-stream",
       [EMAIL_ACCOUNT_HEADER]: "acc-1",
     });

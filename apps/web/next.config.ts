@@ -1,20 +1,21 @@
-import { withSentryConfig } from "@sentry/nextjs";
-import { withAxiom } from "next-axiom";
-import nextMdx from "@next/mdx";
 import { realpathSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { env } from "./env";
 import { isIndexingAllowed } from "./utils/indexing";
 import type { NextConfig } from "next";
 
-const withMDX = nextMdx({
-  options: {
-    remarkPlugins: [[require.resolve("remark-gfm")]],
-  },
-});
-
 const isDevelopment = process.env.NODE_ENV === "development";
 const isProductionBuild = process.env.NODE_ENV === "production";
+const localRelease = Boolean(env.LOCAL_NEXT_BUILD_DIR);
+const axiomEnabled = Boolean(
+  process.env.NEXT_PUBLIC_AXIOM_INGEST_ENDPOINT ||
+    process.env.AXIOM_INGEST_ENDPOINT ||
+    process.env.NEXT_PUBLIC_AXIOM_TOKEN ||
+    process.env.AXIOM_TOKEN ||
+    process.env.NEXT_PUBLIC_AXIOM_CUSTOM_ENDPOINT ||
+    process.env.NETLIFY === "true",
+);
 const playwrightRunId = process.env.PLAYWRIGHT_RUN_ID;
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const nextPackageRoot = path.dirname(
@@ -33,6 +34,10 @@ const microsoftEmulatorOrigin = env.MICROSOFT_BASE_URL
   : null;
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN || "",
+    NEXT_PUBLIC_AXIOM_ENABLED: String(axiomEnabled),
+  },
   distDir: env.LOCAL_NEXT_BUILD_DIR ?? ".next",
   allowedDevOrigins: [
     "127.0.0.1",
@@ -51,19 +56,23 @@ const nextConfig: NextConfig = {
   experimental:
     isDevelopment || isProductionBuild
       ? {
-          // Next 16.3 defaults this to true (tsc CLI). Stay on the compiler
-          // API while on TypeScript 6 so next build keeps filtering test/
-          // mock diagnostics instead of failing on known test-only debt.
-          useTypeScriptCli: false,
+          // A local server must be able to handle login without loading every
+          // integration, settings page and API handler into the same process.
+          ...(isDevelopment || localRelease
+            ? { preloadEntriesOnStart: false }
+            : {}),
+          // Each page-data worker loads the full server dependency graph.
+          ...(localRelease
+            ? {
+                serverSourceMaps: false,
+                cpus: Math.min(4, availableParallelism()),
+              }
+            : {}),
           serverActions: {
             bodySizeLimit: "26mb",
           },
           ...(isDevelopment
             ? {
-                // This app has a large route graph. Avoid front-loading all
-                // route modules into memory at startup during local
-                // development.
-                preloadEntriesOnStart: false,
                 // Playwright already isolates feature groups in short-lived
                 // dev servers. Restarting one mid-test aborts active requests.
                 ...(playwrightRunId
@@ -88,9 +97,7 @@ const nextConfig: NextConfig = {
               }
             : {}),
         }
-      : {
-          useTypeScriptCli: false,
-        },
+      : {},
   // Security headers: https://nextjs.org/docs/app/building-your-application/configuring/progressive-web-apps#8-securing-your-application
   async headers() {
     const securityHeaders = [
@@ -262,7 +269,6 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/mcp": ["./generated/mcp-app/*"],
   },
-  pageExtensions: ["js", "jsx", "mdx", "ts", "tsx"],
   reactStrictMode: true,
   async redirects() {
     return [
@@ -447,9 +453,22 @@ const nextConfig: NextConfig = {
     ];
   },
   serverExternalPackages: [
+    // Local releases share one installed copy of each server SDK.
+    ...(localRelease
+      ? [
+          "@googleapis/calendar",
+          "@googleapis/drive",
+          "@googleapis/gmail",
+          "@googleapis/people",
+          "ai",
+          "@ai-sdk/openai",
+          "@ai-sdk/google",
+          "@ai-sdk/anthropic",
+        ]
+      : []),
     "@chat-adapter/teams",
-    "@sentry/nextjs",
-    "@sentry/node",
+    // Externalizing a disabled SDK forces Node to load it on every startup.
+    ...(env.NEXT_PUBLIC_SENTRY_DSN ? ["@sentry/nextjs", "@sentry/node"] : []),
     "@vercel/queue",
     "bullmq",
     "ioredis",
@@ -458,6 +477,12 @@ const nextConfig: NextConfig = {
   ],
   turbopack: {
     root: turbopackRoot,
+    resolveAlias: env.NEXT_PUBLIC_POSTHOG_KEY
+      ? {}
+      : {
+          "posthog-js": "./utils/analytics/inactive.ts",
+          "posthog-js/react": "./utils/analytics/inactive.ts",
+        },
     rules: {
       "*.svg": {
         as: "*.js",
@@ -468,9 +493,11 @@ const nextConfig: NextConfig = {
   // Skip TypeScript checking during Docker/E2E CI builds to save memory.
   // App typechecking is covered by the Build Check workflow.
   typescript: {
-    tsconfigPath: env.LOCAL_NEXT_BUILD_DIR
+    tsconfigPath: localRelease
       ? "tsconfig.release.json"
-      : "tsconfig.json",
+      : isProductionBuild
+        ? "tsconfig.build.json"
+        : "tsconfig.json",
     ignoreBuildErrors: process.env.SKIP_TYPE_CHECK === "true",
   },
   webpack: (config) => {
@@ -512,16 +539,16 @@ const sentryConfig = {
   tunnelRoute: "/monitoring",
 };
 
-const mdxConfig = withMDX(nextConfig);
-
 const useSentry =
   process.env.NEXT_PUBLIC_SENTRY_DSN &&
   process.env.SENTRY_ORGANIZATION &&
   process.env.SENTRY_PROJECT;
 
 const exportConfig = useSentry
-  ? withSentryConfig(mdxConfig, { ...sentryOptions, ...sentryConfig })
-  : mdxConfig;
+  ? (
+      require("@sentry/nextjs") as typeof import("@sentry/nextjs")
+    ).withSentryConfig(nextConfig, { ...sentryOptions, ...sentryConfig })
+  : nextConfig;
 
 // NEXTAUTH_SECRET is deprecated but kept as an option to not break the build. At least one must be set.
 if (!env.AUTH_SECRET && !env.NEXTAUTH_SECRET) {
@@ -539,7 +566,11 @@ if (env.MICROSOFT_CLIENT_ID && !env.MICROSOFT_WEBHOOK_CLIENT_STATE) {
 // The service worker is built separately by `serwist build` (serwist.config.mjs)
 // because the @serwist/next webpack plugin doesn't support Turbopack.
 
-export default withAxiom(exportConfig);
+export default axiomEnabled
+  ? (require("next-axiom") as typeof import("next-axiom")).withAxiom(
+      exportConfig,
+    )
+  : exportConfig;
 
 function commonAncestorPath(firstPath: string, secondPath: string) {
   const [firstParts, secondParts] = [firstPath, secondPath].map((value) =>

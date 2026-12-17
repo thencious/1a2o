@@ -7,6 +7,15 @@ import { createPreservedEmailBlocks } from "@/utils/email/preserved-blocks";
 import type { StoredReplyDraft } from "@/utils/mail-engine/reply-drafts";
 import { stripBrandingSignatures } from "@/utils/referral/signature";
 import type { ComposeAttachment } from "./compose-attachments";
+import type { ParsedMessage } from "@/utils/types";
+import { extractDraftComposerContent } from "@/utils/parse/extract-reply.client";
+
+export type InitialReplyContent = {
+  draftHtml?: string;
+  quotedContentHtml?: string;
+  signatureHtml?: string;
+  mailboxDraft?: Pick<ParsedMessage, "textHtml" | "textPlain">;
+};
 
 export function createInitialComposeContent({
   storedDraft,
@@ -19,11 +28,7 @@ export function createInitialComposeContent({
 }: {
   storedDraft?: StoredReplyDraft;
   initialAttachments: ComposeAttachment[];
-  replyingToEmail?: {
-    draftHtml?: string;
-    quotedContentHtml?: string;
-    signatureHtml?: string;
-  };
+  replyingToEmail?: InitialReplyContent;
   initialSendAs?: SendAsAddress;
   sendAsAddresses: SendAsAddress[];
   accountSignatureHtml: string;
@@ -71,9 +76,15 @@ export function createInitialComposeContent({
     };
   }
 
+  // Parse provider HTML only when opening the editor and only if a local
+  // draft hasn't already supplied the editable body and the preserved quote.
+  const mailboxDraft = replyingToEmail?.mailboxDraft;
+  const reply =
+    mailboxDraft &&
+    extractDraftComposerContent(mailboxDraft.textHtml, mailboxDraft.textPlain);
   const preparedDraft = prepareEmailDraft({
-    html: replyingToEmail?.draftHtml ?? "",
-    quotedHtml: replyingToEmail?.quotedContentHtml,
+    html: reply?.draftHtml ?? replyingToEmail?.draftHtml ?? "",
+    quotedHtml: reply?.originalHtml ?? replyingToEmail?.quotedContentHtml,
     signatureHtml:
       replyingToEmail?.signatureHtml ??
       getSendAsSignatureHtml(

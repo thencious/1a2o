@@ -1,5 +1,6 @@
 import { env } from "@/env";
 
+export const SOURCE_REPOSITORY = "https://github.com/thencious/1a2o";
 export const BRAND_NAME = env.NEXT_PUBLIC_BRAND_NAME;
 export const BRAND_LOGO_URL =
   env.NEXT_PUBLIC_BRAND_LOGO_URL?.trim() || "/branding/1a2o.png?v=179a2f4b";

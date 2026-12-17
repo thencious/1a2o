@@ -37,7 +37,7 @@ const CHANNEL_ID = "cmessagingchannel1234567890123";
 describe("automation job actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetUserPremium.mockResolvedValue({});
+    mockGetUserPremium.mockResolvedValue(null);
     mockIsActivePremium.mockReturnValue(true);
     prisma.emailAccount.findUnique.mockResolvedValue({
       email: "user@example.com",

@@ -1,57 +1,56 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { networkName } from "@/utils/beeper/network";
 import type { Conversation } from "@/utils/beeper/types";
 import { presenceRooms, type RoomPresence } from "@/utils/messages/presence";
-import { readMessages } from "./read-messages";
+import { readMessages } from "@/hooks/useMessagingStatus";
 
-export function useVisiblePresence(
-  items: Conversation[],
-  selected: Conversation | null,
-) {
-  const container = useRef<HTMLElement>(null);
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    if (!container.current) return;
-    const visible = new Set<Element>();
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) visible.add(entry.target);
-        else visible.delete(entry.target);
-      }
-      const ids = new Set(
-        selected ? presenceRooms(selected).map((room) => room.id) : [],
-      );
-      for (const row of visible)
-        for (const id of JSON.parse(
-          row.getAttribute("data-presence-rooms") || "[]",
-        ))
-          ids.add(id);
-      setQuery(
-        new URLSearchParams(
-          [...ids].slice(0, 128).map((id) => ["room", id]),
-        ).toString(),
-      );
-    });
-    const rows = container.current.querySelectorAll("[data-presence-rooms]");
-    if (!rows.length)
-      setQuery(
-        selected
-          ? new URLSearchParams(
-              presenceRooms(selected).map((room) => ["room", room.id]),
-            ).toString()
-          : "",
-      );
-    rows.forEach((row) => observer.observe(row));
-    return () => observer.disconnect();
-  }, [items, selected]);
-  const { data, error } = useSWR<RoomPresence>(
-    query ? "/api/user/messages/presence?" + query : null,
-    readMessages,
-    { refreshInterval: 10000, revalidateOnFocus: true },
+const noPresence: RoomPresence = {};
+
+export function useVisiblePresence(selected: Conversation | null) {
+  const [visible, setVisible] = useState<string[]>([]);
+  const observe = useMemo(() => observePresenceRows(setVisible), []);
+  const ids = new Set(
+    selected ? presenceRooms(selected).map((room) => room.id) : [],
   );
-  return { container, statuses: error ? {} : (data ?? {}) };
+  for (const id of visible) ids.add(id);
+  const query = new URLSearchParams(
+    [...ids].slice(0, 128).map((id) => ["room", id]),
+  ).toString();
+  const { data, error } = useSWR<RoomPresence>(
+    query ? `/api/user/messages/presence?${query}` : null,
+    readMessages,
+    { refreshInterval: 10_000, revalidateOnFocus: true },
+  );
+  return { observe, statuses: error ? noPresence : (data ?? noPresence) };
+}
+
+// Ref cleanup follows the lifetime of a row. Reordering or typing a draft no
+// longer disconnects every observer or re-reads the entire list from the DOM.
+function observePresenceRows(publish: (ids: string[]) => void) {
+  const visible = new Map<Element, string[]>();
+  let observer: IntersectionObserver | undefined;
+  const update = () => publish([...visible.values()].flat());
+  return (row: HTMLButtonElement | null) => {
+    if (!row || typeof IntersectionObserver === "undefined") return;
+    observer ??= new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting && target.isConnected)
+          visible.set(
+            target,
+            JSON.parse(target.getAttribute("data-presence-rooms") ?? "[]"),
+          );
+        else visible.delete(target);
+      }
+      update();
+    });
+    observer.observe(row);
+    return () => {
+      observer?.unobserve(row);
+      if (visible.delete(row)) update();
+    };
+  };
 }
 
 const tones = {

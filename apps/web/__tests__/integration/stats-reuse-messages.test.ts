@@ -10,7 +10,15 @@
  *   pnpm test-integration stats-reuse-messages
  */
 
-import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
+import {
+  describe,
+  test,
+  expect,
+  beforeAll,
+  afterAll,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { createGmailTestHarness, type GmailTestHarness } from "./helpers";
 import type { GmailProvider } from "@/utils/email/google";
 import { saveBatch } from "@/utils/actions/stats-loading";
@@ -69,7 +77,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
   () => {
     let harness: GmailTestHarness;
     let provider: GmailProvider;
-    let fetchSpy: ReturnType<typeof vi.spyOn>;
+    let fetchSpy: MockInstance<typeof globalThis.fetch>;
 
     beforeAll(async () => {
       harness = await createGmailTestHarness({

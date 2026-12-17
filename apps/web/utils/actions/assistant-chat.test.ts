@@ -1288,7 +1288,7 @@ describe("confirmAssistantEmailAction", () => {
       id: "chat-message-1",
       chatId: "chat-1",
       updatedAt: new Date("2026-02-23T00:00:00.000Z"),
-      parts: [buildPendingSendPart()],
+      parts: Array.of<unknown>(buildPendingSendPart()),
     };
 
     prisma.chatMessage.findFirst.mockImplementation(
@@ -1344,10 +1344,10 @@ describe("confirmAssistantEmailAction", () => {
 
     expect(result?.data?.confirmationState).toBe("confirmed");
     expect(storedMessage.parts).toHaveLength(2);
-    expect((storedMessage.parts[0] as any).output.confirmationState).toBe(
-      "confirmed",
-    );
-    expect((storedMessage.parts[1] as any).text).toBe("new assistant note");
+    expect(storedMessage.parts[0]).toMatchObject({
+      output: { confirmationState: "confirmed" },
+    });
+    expect(storedMessage.parts[1]).toEqual(latestTextPart);
   });
 
   it("retries persisting confirmed state before succeeding", async () => {

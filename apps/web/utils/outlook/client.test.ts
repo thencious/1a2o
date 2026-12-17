@@ -112,7 +112,9 @@ describe("outlook client emulator configuration", () => {
 
     const clientOptions = vi.mocked(Client.initWithMiddleware).mock
       .calls[0]?.[0];
-    const rewriteMiddleware = clientOptions?.middleware?.[1];
+    if (!Array.isArray(clientOptions?.middleware))
+      throw new Error("Expected middleware chain");
+    const rewriteMiddleware = clientOptions.middleware[1];
     const executeNext = vi.fn();
     const nextMiddleware: Middleware = { execute: executeNext };
     const context: Context = {

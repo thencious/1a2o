@@ -1,7 +1,9 @@
-import { setUser } from "@sentry/nextjs";
-import { trackError } from "@/utils/posthog";
-import { auth } from "@/utils/auth";
+import { monitoring } from "@/utils/monitoring";
+import { env } from "@/env";
 import type { Logger } from "@/utils/logger";
+
+import { auth } from "@/utils/auth";
+import { trackError } from "@/utils/posthog";
 
 export async function logErrorToPosthog(
   type: "api" | "action",
@@ -10,10 +12,12 @@ export async function logErrorToPosthog(
   emailAccountId: string,
   logger: Logger,
 ) {
+  if (!monitoring && !env.NEXT_PUBLIC_POSTHOG_KEY) return;
   try {
     const session = await auth();
     if (session?.user.email) {
-      setUser({ email: session.user.email });
+      monitoring?.setUser({ email: session.user.email });
+      if (!env.NEXT_PUBLIC_POSTHOG_KEY) return;
       await trackError({
         email: session.user.email,
         emailAccountId,

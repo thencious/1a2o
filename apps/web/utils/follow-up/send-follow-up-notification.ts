@@ -252,7 +252,8 @@ async function sendFollowUpViaTelegram({
     return null;
   }
 
-  const telegramAdapter = getMessagingAdapterRegistry().typedAdapters.telegram;
+  const telegramAdapter = (await getMessagingAdapterRegistry()).typedAdapters
+    .telegram;
   if (!telegramAdapter) {
     throw new Error("Telegram adapter is not configured");
   }

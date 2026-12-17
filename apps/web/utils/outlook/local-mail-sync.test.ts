@@ -464,8 +464,8 @@ describe("Outlook category identities", () => {
         { id: "sparse", isRead: true },
       ],
     });
-    if ("messages" in result)
-      expect(result.messages[2]).not.toHaveProperty("categoryIds");
+    if (!result.messages) throw new Error("Expected messages");
+    expect(result.messages[2]).not.toHaveProperty("categoryIds");
   });
 
   it("retains unknown category names after a complete catalog and caches the fallback", async () => {

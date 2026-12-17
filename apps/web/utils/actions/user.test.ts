@@ -1,7 +1,7 @@
 import { withThreadPageBufferDeletion } from "@/utils/redis/thread-page-buffer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
-import prisma from "@/utils/__mocks__/prisma";
+import prisma, { runBatch } from "@/utils/__mocks__/prisma";
 import { updateAccountSeats } from "@/utils/premium/seats";
 import { aliasPosthogUser } from "@/utils/posthog";
 import { betterAuthConfig } from "@/utils/auth";
@@ -72,9 +72,7 @@ describe("deleteEmailAccountAction", () => {
     prisma.account.delete.mockResolvedValue({ id: "account-1" } as any);
     prisma.user.update.mockResolvedValue({ id: "user-1" } as any);
     prisma.$queryRaw.mockResolvedValue([{ pg_advisory_xact_lock: "" }]);
-    prisma.$transaction.mockImplementation(async (operations) =>
-      Promise.all(operations as Promise<unknown>[]),
-    );
+    prisma.$transaction.mockImplementation(runBatch);
     prisma.member.findMany.mockResolvedValue([]);
     prisma.conversation.findMany.mockResolvedValue([]);
     prisma.emailAccount.findUnique.mockResolvedValue({
@@ -82,7 +80,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-1",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
   });
 
   it("keeps the account when its page buffers cannot be deleted", async () => {
@@ -91,7 +89,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-1",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     vi.mocked(withThreadPageBufferDeletion).mockRejectedValueOnce(
       new Error("Unavailable"),
     );
@@ -103,9 +101,7 @@ describe("deleteEmailAccountAction", () => {
   });
 
   it("promotes another account before deleting the primary account", async () => {
-    prisma.conversation.findMany.mockResolvedValue([
-      { id: "shared-1" },
-    ] as Awaited<ReturnType<typeof prisma.conversation.findMany>>);
+    prisma.conversation.findMany.mockResolvedValue([{ id: "shared-1" }]);
     prisma.emailAccount.findMany.mockResolvedValue([
       {
         id: "alternate-email-account",
@@ -113,7 +109,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: "https://example.com/avatar.png",
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
 
     const result = await deleteEmailAccountAction({
       emailAccountId: "primary-email-account",
@@ -176,7 +172,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(newPrismaNotFoundError());
 
     const result = await deleteEmailAccountAction({
@@ -194,7 +190,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     prisma.emailAccount.delete.mockRejectedValue(newPrismaNotFoundError());
 
     const result = await deleteEmailAccountAction({
@@ -220,7 +216,7 @@ describe("deleteEmailAccountAction", () => {
       watchEmailsSubscriptionId: "subscription-1",
       account: { provider: "microsoft" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     let finishUnwatch = () => {};
     vi.mocked(stopWatchingEmailAccount).mockImplementationOnce(
       () =>
@@ -266,7 +262,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
 
     const result = await deleteEmailAccountAction({
       emailAccountId: "secondary-account",
@@ -285,7 +281,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     cookiesGet.mockReturnValue({
       name: LAST_EMAIL_ACCOUNT_COOKIE,
       value: JSON.stringify({
@@ -311,7 +307,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     cookiesGet.mockReturnValue({
       name: LAST_EMAIL_ACCOUNT_COOKIE,
       value: JSON.stringify({
@@ -334,7 +330,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     cookiesGet.mockReturnValue({
       name: LAST_EMAIL_ACCOUNT_COOKIE,
       value: JSON.stringify({
@@ -358,7 +354,7 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "primary@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
     cookiesGet.mockReturnValue({
       name: LAST_EMAIL_ACCOUNT_COOKIE,
       value: JSON.stringify({
@@ -386,7 +382,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(
       newPrismaKnownError("Unique constraint failed", "P2002", {
         target: ["email"],
@@ -411,7 +407,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(
       newPrismaKnownError("Foreign key constraint failed", "P2003"),
     );
@@ -434,7 +430,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(
       newPrismaKnownError("Foreign key constraint failed", "P2003", {
         field_name: "Member_emailAccountId_fkey",
@@ -459,7 +455,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(new Error("database unavailable"));
 
     const result = await deleteEmailAccountAction({
@@ -473,9 +469,7 @@ describe("deleteEmailAccountAction", () => {
   });
 
   it("does not delete an email account when an organization would keep members but no owner", async () => {
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -485,7 +479,7 @@ describe("deleteEmailAccountAction", () => {
           { emailAccountId: "other-email-account", role: "member" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await deleteEmailAccountAction({
       emailAccountId: "primary-email-account",
@@ -505,10 +499,8 @@ describe("deleteEmailAccountAction", () => {
       accountId: "account-2",
       account: { provider: "google" },
       user: { email: "owner@example.com" },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    });
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -518,7 +510,7 @@ describe("deleteEmailAccountAction", () => {
           { emailAccountId: "admin-email-account", role: "admin" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await deleteEmailAccountAction({
       emailAccountId: "admin-email-account",
@@ -556,17 +548,15 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
         name: "Org",
         members: [{ emailAccountId: "primary-email-account", role: "owner" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await deleteEmailAccountAction({
       emailAccountId: "primary-email-account",
@@ -594,7 +584,7 @@ describe("deleteEmailAccountAction", () => {
         name: "Alternate",
         image: null,
       },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
+    ]);
     prisma.$transaction.mockRejectedValue(
       new Error("organization_must_have_owner"),
     );
@@ -620,10 +610,8 @@ describe("deleteAccountAction", () => {
   it("does not sign out before blocking account deletion when an organization would keep members but no owner", async () => {
     prisma.emailAccount.findMany.mockResolvedValue([
       { id: "primary-email-account" },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -633,7 +621,7 @@ describe("deleteAccountAction", () => {
           { emailAccountId: "other-email-account", role: "member" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await deleteAccountAction();
 
@@ -647,17 +635,15 @@ describe("deleteAccountAction", () => {
   it("allows account deletion when every organization member belongs to the deleted user", async () => {
     prisma.emailAccount.findMany.mockResolvedValue([
       { id: "primary-email-account" },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
         name: "Org",
         members: [{ emailAccountId: "primary-email-account", role: "owner" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await deleteAccountAction();
 

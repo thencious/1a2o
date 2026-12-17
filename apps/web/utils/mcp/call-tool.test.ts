@@ -57,6 +57,7 @@ describe("callMcpTool", () => {
     }).catch((caught) => caught);
 
     expect(error).toEqual(new Error("Failed to call todoist tool add-tasks"));
+    if (!(error instanceof Error)) throw new Error("Expected MCP call to fail");
     expect(error.message).not.toContain("private email");
     expect(mockClientClose).toHaveBeenCalledOnce();
     expect(mockTransportClose).toHaveBeenCalledOnce();

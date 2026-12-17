@@ -9,11 +9,9 @@ import { saveTokens } from "@/utils/auth/save-tokens";
 import { createOutlookClient } from "@/utils/outlook/client";
 import { fetchGoogleOpenIdProfile } from "@/utils/gmail/oauth";
 import { ensureEmailAccountsWatched } from "@/utils/email/watch-manager";
-import {
-  betterAuthConfig,
-  handleLinkAccount,
-  handleReferralOnSignUp,
-} from "@/utils/auth";
+import { betterAuthConfig } from "@/utils/auth";
+import { handleLinkAccount } from "@/utils/auth/link-mailbox";
+import { handleReferralOnSignUp } from "@/utils/auth/signup";
 import prisma from "@/utils/__mocks__/prisma";
 import { clearAccountDisconnectedErrorIfResolved } from "@/utils/error-messages";
 
@@ -410,11 +408,13 @@ describe("handleLinkAccount", () => {
       accountId: "account_1",
       account: { provider: "google" },
     } as any);
-    prisma.user.findUnique.mockImplementation(async ({ where }) =>
-      where.id
-        ? ({ email: "old@example.com", name: "Test User", image: null } as any)
-        : null,
-    );
+    vi.mocked(prisma.user.findUnique, { partial: true })
+      .mockResolvedValueOnce({
+        email: "old@example.com",
+        name: "Test User",
+        image: null,
+      })
+      .mockResolvedValue(null);
     prisma.$transaction.mockResolvedValue([{ id: "mailbox" }, {}] as never);
     const context = { path, params: { id: "google" }, context: {} as any };
     const options = (betterAuthConfig as any).options;
@@ -536,9 +536,9 @@ describe("handleLinkAccount", () => {
       email: "original@example.com",
       account: { provider: "google" },
     };
-    prisma.emailAccount.findUnique.mockImplementation(async ({ where }) =>
-      where.accountId === mailbox.accountId ? (mailbox as any) : null,
-    );
+    vi.mocked(prisma.emailAccount.findUnique, {
+      partial: true,
+    }).mockResolvedValueOnce(mailbox);
     prisma.user.findUnique.mockResolvedValue({
       email: "original@example.com",
       name: "Test User",
@@ -571,17 +571,16 @@ describe("handleLinkAccount", () => {
 
   it("rejects a provider account linked to another user despite a changed email", async () => {
     mockGoogleProfile();
-    prisma.emailAccount.findUnique.mockImplementation(async ({ where }) =>
-      where.accountId === "account_1"
-        ? ({
-            id: "email_account_1",
-            userId: "other_user",
-            accountId: "account_1",
-            email: "original@example.com",
-            account: { provider: "google" },
-          } as any)
-        : null,
-    );
+    const mailbox = {
+      id: "email_account_1",
+      userId: "other_user",
+      accountId: "account_1",
+      email: "original@example.com",
+      account: { provider: "google" },
+    };
+    vi.mocked(prisma.emailAccount.findUnique, {
+      partial: true,
+    }).mockResolvedValueOnce(mailbox);
 
     await expect(handleLinkAccount(getGoogleAccount())).rejects.toMatchObject({
       body: { code: "email_already_linked" },
@@ -648,13 +647,9 @@ describe("handleLinkAccount", () => {
       accountId: "microsoft_account_1",
       account: { provider: "microsoft" },
     };
-    prisma.emailAccount.findUnique
+    vi.mocked(prisma.emailAccount.findUnique, { partial: true })
       .mockResolvedValueOnce(null)
-      .mockResolvedValue(
-        existingEmailAccount as Awaited<
-          ReturnType<typeof prisma.emailAccount.findUnique>
-        >,
-      );
+      .mockResolvedValue(existingEmailAccount);
     prisma.$transaction.mockResolvedValue([] as never);
     vi.mocked(ensureEmailAccountsWatched).mockResolvedValue([]);
 

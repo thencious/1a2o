@@ -118,6 +118,7 @@ describe("runEvalSuite", () => {
       },
       judge: async () => ({
         sendReady: true,
+        usability: null,
         primaryIssue: null,
         severity: "none",
         reasoning: "fine",
@@ -166,6 +167,7 @@ describe("runEvalSuite", () => {
       ],
       judge: async () => ({
         sendReady: true,
+        usability: null,
         primaryIssue: null,
         severity: "none",
         reasoning: "fine",

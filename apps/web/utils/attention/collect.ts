@@ -81,7 +81,8 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
             inboxOnly: true,
             unreadOnly: !rules?.sources.has("mail"),
             includeDrafts: false,
-            maxResults: 50,
+            maxResults: 20,
+            format: rules?.sources.has("mail") ? "full" : "metadata",
             pageToken,
           });
           for (const mail of page.messages) {

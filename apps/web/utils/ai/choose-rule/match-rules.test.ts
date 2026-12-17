@@ -20,7 +20,11 @@ import type {
 import type { EmailProvider } from "@/utils/email/types";
 import prisma from "@/utils/__mocks__/prisma";
 import { aiChooseRule } from "@/utils/ai/choose-rule/ai-choose-rule";
-import { getEmailAccount, createTestLogger } from "@/__tests__/helpers";
+import {
+  getRule as defaultRule,
+  getEmailAccount,
+  createTestLogger,
+} from "@/__tests__/helpers";
 import { ConditionType } from "@/utils/config";
 import {
   getColdEmailRule,
@@ -1922,48 +1926,12 @@ function getRuleSelectionCandidate(name: string, systemType: string | null) {
 }
 
 function getRule(overrides: Partial<RuleWithActions> = {}): RuleWithActions {
-  const {
-    id = "r123",
-    createdAt = new Date(),
-    updatedAt = new Date(),
-    name = "Rule Name",
-    enabled = true,
-    automate = true,
-    runOnThreads = true,
-    emailAccountId = "emailAccountId",
-    conditionalOperator = LogicalOperator.AND,
-    instructions = null,
-    groupId = null,
-    from = null,
-    to = null,
-    subject = null,
-    body = null,
-    categoryFilterType = null,
-    systemType = null,
-    promptText = null,
-    actions = [],
-  } = overrides;
-
   return {
-    id,
-    createdAt,
-    updatedAt,
-    name,
-    enabled,
-    automate,
-    runOnThreads,
-    emailAccountId,
-    conditionalOperator,
-    instructions,
-    groupId,
-    from,
-    to,
-    subject,
-    body,
-    categoryFilterType,
-    systemType,
-    promptText,
-    actions,
+    ...defaultRule("", [], "Rule Name"),
+    id: "r123",
+    instructions: null,
+    runOnThreads: true,
+    ...overrides,
   };
 }
 

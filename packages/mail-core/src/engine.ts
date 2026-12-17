@@ -54,6 +54,7 @@ import type { ConversationView } from "./ports/mail-store";
 const MAX_BOOTSTRAP_PAGES_PER_RUN = 25;
 const NON_ADVANCING_BOOTSTRAP_RETRY_MS = 60_000;
 const IDLE_CATCH_UP_INTERVAL_MS = 60_000;
+const STREAM_SCAN_SLICE_MS = 4;
 // A lane is abandoned after this long, so a request that never settles
 // cannot keep its account from syncing again.
 const SYNC_LANE_TIMEOUT_MS = 2 * 60_000;
@@ -343,14 +344,12 @@ export function createMailEngine(input: {
         evictedForCurrentPressure = true;
         if (evictedBodies > 0) await queries.refreshAll();
       }
-      let lanesStarted = false;
-      while (runtime.nowMs() < deadlineMs) {
+      for (let pass = 0; runtime.nowMs() < deadlineMs; pass++) {
         await yieldToHost();
         if (signal?.aborted || runtime.nowMs() >= deadlineMs) return;
         // A backlog that never drains, like a broad search paging through the
         // whole mailbox, must not keep new mail from syncing.
-        if (!lanesStarted) {
-          lanesStarted = true;
+        if (pass === 0) {
           await startSyncLanes();
           // Lane failures from an earlier run surface here too, since a busy
           // queue may never reach the idle path that reports them.
@@ -363,7 +362,9 @@ export function createMailEngine(input: {
           leaseMs: 30_000,
         });
         if (!work) {
-          await startSyncLanes();
+          // A claim that found nothing cannot have changed the accounts
+          // we just read. Recheck after processing jobs or indexing backlog.
+          if (pass > 0) await startSyncLanes();
           if (signal?.aborted || runtime.nowMs() >= deadlineMs) return;
           // Batches stay short and claimable work is checked between them,
           // so a large backlog never delays commands or sync.
@@ -908,7 +909,6 @@ export function createMailEngine(input: {
     account: AccountSyncState,
     signal: AbortSignal,
   ) {
-    let visitedStreams = 0;
     const session = {
       accountId: account.accountId,
       generation: account.generation,
@@ -984,11 +984,15 @@ export function createMailEngine(input: {
       await catchUpAssistantIfDue(idleGate, account, signal);
       return;
     }
-    const streams = [...streamsById.values()];
-    const dueStreams: typeof streams = [];
-    for (const stream of streams) {
-      if (visitedStreams > 0) await yieldToHost();
-      visitedStreams += 1;
+    const dueStreams: AccountSyncState["streams"][number][] = [];
+    // A folder with a future deadline needs only a map lookup. Scheduling a
+    // separate timer for each one delayed the whole batch on large mailboxes.
+    let yieldAt = runtime.nowMs() + STREAM_SCAN_SLICE_MS;
+    for (const stream of streamsById.values()) {
+      if (runtime.nowMs() >= yieldAt) {
+        await yieldToHost();
+        yieldAt = runtime.nowMs() + STREAM_SCAN_SLICE_MS;
+      }
       if (signal.aborted) return;
       const catchUpDue =
         idleGateDue(
@@ -1004,8 +1008,15 @@ export function createMailEngine(input: {
             : 0,
         );
       if (
+        stream.checkpoint &&
+        !catchUpDue &&
+        !idleGate.activeBootstrapScopes.has(stream.streamId)
+      ) {
+        continue;
+      }
+      if (
         !stream.checkpoint ||
-        (await resumesBootstrap(idleGate, session, stream.streamId, catchUpDue))
+        (await resumesBootstrap(idleGate, session, stream.streamId))
       ) {
         await ingestBootstrap({
           session,
@@ -1226,11 +1237,7 @@ export function createMailEngine(input: {
     idleGate: IdleCatchUpGate,
     session: { accountId: string; generation: string },
     scopeId: string,
-    catchUpDue: boolean,
   ) {
-    if (!catchUpDue && !idleGate.activeBootstrapScopes.has(scopeId)) {
-      return false;
-    }
     const scan = await store.readBootstrapScan({ session, scopeId });
     if (scan?.page) return true;
     idleGate.activeBootstrapScopes.delete(scopeId);

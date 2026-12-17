@@ -1,3 +1,4 @@
+import "../mail-redis";
 import { describe, expect, it, vi } from "vitest";
 import {
   createMailEngine,
@@ -34,7 +35,7 @@ vi.mock("@/utils/snooze/scheduler", () => ({
   cancelSnoozedThreadByClientMutationId: vi.fn(),
 }));
 
-const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS;
+const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS === "true";
 const inboxQuery = (accountId: string) => ({
   accountIds: [accountId],
   predicate: { kind: "role" as const, role: "inbox" as const },
@@ -75,16 +76,13 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         ],
       });
       try {
-        const restoreGmailFetch = installGmailFetchRewrite(
-          harness.emulator.url,
-        );
         const store = await createSqliteMailStore(createNodeSqliteDriver());
+        const engine = await startEngine({
+          accountId: "gmail-catchup",
+          provider: harness.provider,
+          store,
+        });
         try {
-          const engine = await startEngine({
-            accountId: "gmail-catchup",
-            provider: harness.provider,
-            store,
-          });
           const before = await store.readMailboxView(
             inboxQuery("gmail-catchup"),
           );
@@ -109,9 +107,8 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
             inboxQuery("gmail-catchup"),
           );
           expect(duplicate.view.counts.matchingConversations).toBe(1);
-          await engine.close();
         } finally {
-          restoreGmailFetch();
+          await engine.close();
         }
       } finally {
         await harness.emulator.close();
@@ -217,40 +214,4 @@ async function startEngine(input: {
   await engine.requestSync([input.accountId]);
   await engine.runUntil(Date.now() + 8000);
   return engine;
-}
-
-function installGmailFetchRewrite(emulatorUrl: string) {
-  const realFetch = globalThis.fetch;
-  const emulatorOrigin = new URL(emulatorUrl).origin;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    const rewritten = rewriteGmailApiUrl(url, emulatorOrigin);
-    if (rewritten === url) return realFetch(input, init);
-    if (input instanceof Request) {
-      return realFetch(new Request(rewritten, input), init);
-    }
-    return realFetch(rewritten, init);
-  }) as typeof fetch;
-  return () => {
-    globalThis.fetch = realFetch;
-  };
-}
-
-function rewriteGmailApiUrl(url: string, emulatorOrigin: string) {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (parsed.hostname !== "gmail.googleapis.com") return url;
-  return new URL(
-    `${parsed.pathname}${parsed.search}${parsed.hash}`,
-    emulatorOrigin,
-  ).href;
 }

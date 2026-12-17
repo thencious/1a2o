@@ -76,12 +76,12 @@ const accountSnapshot = {
       from: null,
       to: null,
       subject: null,
-      conditionalOperator: "AND",
+      conditionalOperator: "AND" as const,
       enabled: true,
       runOnThreads: false,
       actions: [
         {
-          type: "LABEL",
+          type: "LABEL" as const,
           content: null,
           label: "Notification",
           to: null,

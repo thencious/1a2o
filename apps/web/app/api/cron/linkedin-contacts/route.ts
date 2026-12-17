@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withError } from "@/utils/middleware";
 import { hasCronSecret } from "@/utils/cron";
 import { syncDueLinkedInContacts } from "@/utils/linkedin/contacts";
-import { syncDueEmailContacts } from "@/utils/contacts/email-store";
+import { syncDueEmailContacts } from "@/utils/contacts/email-sync";
 
 export const maxDuration = 300;
 export const GET = withError("cron/linkedin-contacts", async (request) => {

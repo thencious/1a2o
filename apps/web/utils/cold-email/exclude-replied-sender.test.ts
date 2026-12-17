@@ -179,13 +179,12 @@ describe("excludeRepliedSendersFromColdEmail", () => {
       },
     });
     vi.mocked(prisma.groupItem.findMany).mockImplementation(async (args) => {
-      const matchesSourceSender = (args.where as any).OR.some(
-        (condition: any) =>
-          condition.value?.equals === "cold.sender@example.com",
+      const matchesSourceSender = args?.where?.OR?.some(
+        ({ value }) =>
+          typeof value === "object" &&
+          value?.equals === "cold.sender@example.com",
       );
-      return matchesSourceSender
-        ? ([{ value: "cold.sender@example.com" }] as any)
-        : [];
+      return matchesSourceSender ? [{ value: "cold.sender@example.com" }] : [];
     });
 
     await excludeRepliedSendersFromColdEmail({

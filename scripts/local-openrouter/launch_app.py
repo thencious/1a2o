@@ -4,7 +4,8 @@ import ctypes
 import subprocess
 import sys
 import time
-import urllib.request
+import json
+from http.client import HTTPConnection, HTTPException
 from open_notification import activate_app
 from startup_window import show_startup_window
 
@@ -13,11 +14,31 @@ NODE = ROOT.parent / "tools/node-v24.22.1-win-x64/node.exe"
 
 
 def application_ready(timeout=0.25):
+    # The desktop connection always stays on loopback, including with a system proxy.
+    server = HTTPConnection("127.0.0.1", 3000, timeout=timeout)
     try:
-        with urllib.request.urlopen("http://127.0.0.1:3000/api/auth/ok", timeout=timeout) as response:
-            return response.status == 200
-    except Exception:
+        server.request("GET", "/api/health")
+        response = server.getresponse()
+        if response.status != 200:
+            return False
+        body = json.loads(response.read(512))
+        if not isinstance(body, dict) or body.get("status") != "ok":
+            return False
+        app = response.getheader("x-workspace-app")
+        if app is not None:
+            return app == "1a2o"
+
+        # Retained releases predating the marker still work on rollback.
+        server.request("GET", "/api/auth/ok")
+        legacy = server.getresponse()
+        if legacy.status != 200:
+            return False
+        body = json.loads(legacy.read(512))
+        return isinstance(body, dict) and body.get("ok") is True
+    except (OSError, ValueError, HTTPException):
         return False
+    finally:
+        server.close()
 
 
 def start_services(wait):

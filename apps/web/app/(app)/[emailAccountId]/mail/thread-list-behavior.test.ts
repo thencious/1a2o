@@ -12,10 +12,13 @@ import {
 } from "./thread-list-behavior";
 
 describe("getActiveThreadIndex", () => {
+  const rows = new Map(
+    ["one", "two", "three"].map((key, index) => [key, { index }]),
+  );
   it("uses the open reader instead of a stale row cursor", () => {
     expect(
       getActiveThreadIndex({
-        threadIds: ["one", "two", "three"],
+        rows,
         focusedIndex: 0,
         openThreadId: "three",
       }),
@@ -25,7 +28,7 @@ describe("getActiveThreadIndex", () => {
   it("uses the row cursor when the reader is closed", () => {
     expect(
       getActiveThreadIndex({
-        threadIds: ["one", "two", "three"],
+        rows,
         focusedIndex: 1,
         openThreadId: null,
       }),
@@ -35,7 +38,7 @@ describe("getActiveThreadIndex", () => {
   it("does not select an unrelated row when the open reader is missing", () => {
     expect(
       getActiveThreadIndex({
-        threadIds: ["one", "two", "three"],
+        rows,
         focusedIndex: 1,
         openThreadId: "missing",
       }),
@@ -48,7 +51,7 @@ describe("resolveThreadActionTargets", () => {
     expect(
       resolveThreadActionTargets({
         focusedKey: undefined,
-        listTargets: [target("one", "account-1")],
+        listTargets: byKey([target("one", "account-1")]),
         openTarget: target("missing", "account-1"),
         selectedKeys: ["one"],
       }),
@@ -59,7 +62,10 @@ describe("resolveThreadActionTargets", () => {
     expect(
       resolveThreadActionTargets({
         focusedKey: "two",
-        listTargets: [target("one", "account-1"), target("two", "account-1")],
+        listTargets: byKey([
+          target("one", "account-1"),
+          target("two", "account-1"),
+        ]),
         openTarget: target("two", "account-1"),
         selectedKeys: ["one", "two"],
       }),
@@ -70,7 +76,7 @@ describe("resolveThreadActionTargets", () => {
     expect(
       resolveThreadActionTargets({
         focusedKey: "visible",
-        listTargets: [target("visible", "account-1")],
+        listTargets: byKey([target("visible", "account-1")]),
         openTarget: undefined,
         selectedKeys: ["filtered", "visible"],
       }),
@@ -81,10 +87,10 @@ describe("resolveThreadActionTargets", () => {
     expect(
       resolveThreadActionTargets({
         focusedKey: "account-1:shared",
-        listTargets: [
+        listTargets: byKey([
           target("account-1:shared", "account-1", "shared"),
           target("account-2:shared", "account-2", "shared"),
-        ],
+        ]),
         openTarget: undefined,
         selectedKeys: ["account-1:shared", "account-2:shared"],
       }).map(({ key, selection }) => ({ key, selection })),
@@ -464,6 +470,10 @@ function createBox({
       toJSON() {},
     }),
   } as HTMLElement;
+}
+
+function byKey(rows: ReturnType<typeof target>[]) {
+  return new Map(rows.map((row) => [row.key, row]));
 }
 
 function target(key: string, emailAccountId: string, threadId = key) {

@@ -254,7 +254,7 @@ describe("scheduled replies", () => {
       ),
     );
     prisma.scheduledEmail.updateMany.mockImplementation(async (args) => {
-      if (args.where.id === "reminder-0")
+      if (args.where?.id === "reminder-0")
         throw new Error("claim database unavailable");
       return { count: 1 };
     });

@@ -93,7 +93,7 @@ export const POST = withError("slack/events", async (request) => {
     return NextResponse.json({ ok: true });
   }
 
-  const { bot } = getMessagingChatSdkBot();
+  const { bot } = await getMessagingChatSdkBot();
 
   const webhookRequest = new Request(request.url, {
     method: request.method,

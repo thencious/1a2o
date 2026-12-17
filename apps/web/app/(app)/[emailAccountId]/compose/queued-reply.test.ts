@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OperationState } from "@inboxzero/mail-core/operations";
-import type { QueryHandle } from "@inboxzero/mail-core/queries";
+import { createHandle } from "@/__tests__/operation-handle";
 import { queueReaderEmail } from "./queued-reply";
 import { UNDO_SEND_DELAY_MS } from "./undo-send";
 import { admissionRejectionCopy } from "@/utils/mail-engine/admission-notice";
@@ -457,57 +456,13 @@ function createEmail() {
 
 function createClient(options?: { handle?: ReturnType<typeof createHandle> }) {
   return {
-    observeOperation: vi.fn(() => options?.handle ?? createHandle()),
+    observeOperation: vi.fn(
+      (_key: { operationId: string }) => options?.handle ?? createHandle(),
+    ),
     saveDraft: vi.fn().mockResolvedValue({
       status: "saved",
       draftRevision: 1,
     }),
-    readDraft: vi.fn().mockResolvedValue({ status: "missing" }),
     submitSend: vi.fn().mockResolvedValue({ status: "queued" }),
-  } as {
-    observeOperation: ReturnType<typeof vi.fn>;
-    saveDraft: ReturnType<typeof vi.fn>;
-    readDraft: ReturnType<typeof vi.fn>;
-    submitSend: ReturnType<typeof vi.fn>;
-  } & import("@inboxzero/mail-core/engine").MailClient;
-}
-
-function createHandle(initial?: Partial<OperationState>) {
-  let listener: (() => void) | undefined;
-  let data: OperationState | null = initial ? operationState(initial) : null;
-  const handle: QueryHandle<OperationState> & {
-    set: (next: Partial<OperationState>) => void;
-    subscribe: ReturnType<typeof vi.fn>;
-    close: ReturnType<typeof vi.fn>;
-  } = {
-    getSnapshot: () => ({
-      status: data ? "ready" : "loading",
-      revision: null,
-      data,
-      refreshing: false,
-      error: null,
-    }),
-    subscribe: vi.fn((next: () => void) => {
-      listener = next;
-      return vi.fn();
-    }),
-    close: vi.fn(),
-    set(next) {
-      data = operationState(next);
-      listener?.();
-    },
-  };
-  return handle;
-}
-
-function operationState(partial: Partial<OperationState>): OperationState {
-  return {
-    key: { accountId: "account", operationId: "mutation" },
-    status: "queued",
-    authority: "backend",
-    attempts: 0,
-    nextAttemptAtMs: null,
-    error: null,
-    ...partial,
   };
 }

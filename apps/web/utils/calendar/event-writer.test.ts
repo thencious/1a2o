@@ -17,7 +17,9 @@ const providerMocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
 vi.mock("@/utils/calendar/providers/google-events", () => ({
-  GoogleCalendarEventProvider: function GoogleCalendarEventProvider(params) {
+  GoogleCalendarEventProvider: function GoogleCalendarEventProvider(
+    params: unknown,
+  ) {
     providerMocks.googleConstructor(params);
     return {
       cancelEvent: providerMocks.cancelEvent,
@@ -27,7 +29,7 @@ vi.mock("@/utils/calendar/providers/google-events", () => ({
 }));
 vi.mock("@/utils/calendar/providers/microsoft-events", () => ({
   MicrosoftCalendarEventProvider: function MicrosoftCalendarEventProvider(
-    params,
+    params: unknown,
   ) {
     providerMocks.microsoftConstructor(params);
     return {

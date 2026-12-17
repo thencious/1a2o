@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,14 +29,7 @@ vi.mock("@/components/team-comments/PublisherDiscussion", () => ({
   PublisherDiscussion: () => null,
 }));
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-(globalThis as { ResizeObserver?: typeof MockResizeObserver }).ResizeObserver =
-  MockResizeObserver;
+stubResizeObserver();
 
 describe("ThreadReader", () => {
   afterEach(cleanup);

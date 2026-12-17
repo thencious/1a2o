@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/utils/string";
 import type {
   Message,
   ChatCapabilities,
@@ -7,36 +8,36 @@ import type { ChatListResponse } from "@beeper/desktop-api/resources/chats/chats
 
 export interface EventContent {
   body?: string;
-  msgtype?: string;
-  filename?: string;
-  url?: string;
-  info?: { mimetype?: string };
-  formatted_body?: string;
-  membership?: string;
-  displayname?: string;
-  name?: string;
   bridgebot?: string;
   channel?: { id: string; displayname?: string; "fi.mau.receiver"?: string };
-  "com.beeper.room_type.v2"?: string;
   "com.beeper.room_type"?: string;
+  "com.beeper.room_type.v2"?: string;
+  displayname?: string;
+  filename?: string;
+  formatted_body?: string;
+  info?: { mimetype?: string };
+  "m.new_content"?: EventContent;
   "m.relates_to"?: {
     event_id?: string;
     rel_type?: string;
     key?: string;
     "m.in_reply_to"?: { event_id: string };
   };
-  "m.new_content"?: EventContent;
-  status?: string;
+  membership?: string;
+  msgtype?: string;
+  name?: string;
   redacts?: string;
+  status?: string;
+  url?: string;
 }
 export interface MatrixEvent {
-  event_id: string;
-  sender: string;
-  type: string;
-  origin_server_ts: number;
   content: EventContent;
-  state_key?: string;
+  event_id: string;
+  origin_server_ts: number;
   redacts?: string;
+  sender: string;
+  state_key?: string;
+  type: string;
   unsigned?: {
     transaction_id?: string;
     redacted_because?: unknown;
@@ -44,28 +45,22 @@ export interface MatrixEvent {
   };
 }
 export interface Room {
+  account: string;
+  caps: ChatCapabilities;
   id: string;
   key: string;
-  account: string;
+  latest?: MatrixEvent;
+  members: Map<string, User>;
+  muted: boolean;
   network: string;
+  receipts: Map<string, string>;
+  recent: Map<string, MatrixEvent>;
   remoteId?: string;
   title: string;
   type: "single" | "group";
-  members: Map<string, User>;
-  caps: ChatCapabilities;
   unread: number;
-  muted: boolean;
-  receipts: Map<string, string>;
-  recent: Map<string, MatrixEvent>;
-  latest?: MatrixEvent;
 }
 export const self = "@owner:messaging.localhost";
-export const escapeHtml = (s: string) =>
-  s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 export function chat(room: Room): ChatListResponse {
   const people = [...room.members.values()];
   const latest = room.latest;
@@ -127,7 +122,7 @@ export function message(
     .filter(
       (e) =>
         e.type === "com.beeper.message_send_status" &&
-        e.sender === "@" + room.key + "bot:messaging.localhost",
+        e.sender === `@${room.key}bot:messaging.localhost`,
     )
     .sort((a, b) => b.origin_server_ts - a.origin_server_ts)[0]?.content.status;
   const seen = Object.fromEntries(
@@ -136,7 +131,7 @@ export function message(
         ([id, target]) =>
           id !== self &&
           !room.members.get(id)?.isSelf &&
-          id.startsWith("@" + room.key + "_") &&
+          id.startsWith(`@${room.key}_`) &&
           (target === evt.event_id ||
             (room.recent.get(target)?.origin_server_ts ?? 0) >
               evt.origin_server_ts),

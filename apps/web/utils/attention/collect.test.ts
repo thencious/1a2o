@@ -40,6 +40,8 @@ vi.mock("@/utils/beeper/connection", () => ({
     client: { messages: { list: mocks.messages, search: mocks.search } },
   }),
 }));
+// This directory is an in-memory fixture without any on-disk revisions.
+vi.mock("@/utils/contacts/files", () => ({ contactFiles: {} }));
 vi.mock("@/utils/contacts/directory", () => ({
   contactDirectory: mocks.contacts,
 }));
@@ -93,6 +95,32 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+it("uses bounded metadata pages for notifications and preserves complete content for mail rules", async () => {
+  const logger = createScopedLogger("attention-test");
+  mocks.mail.mockResolvedValueOnce({ messages: [], nextPageToken: "more" });
+  await collectAttention("owner", logger);
+  expect(mocks.mail).toHaveBeenCalledTimes(2);
+  expect(mocks.mail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      format: "metadata",
+      maxResults: 20,
+      pageToken: "more",
+      unreadOnly: true,
+    }),
+  );
+  await collectAttention("owner", logger, {
+    sources: new Set(["mail"]),
+    events: [],
+    mail: vi.fn(),
+  });
+  expect(mocks.mail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      format: "full",
+      maxResults: 20,
+      unreadOnly: false,
+    }),
+  );
 });
 it("collects new incoming events and due tasks once without replaying old mail or sent messages", async () => {
   const mail = {

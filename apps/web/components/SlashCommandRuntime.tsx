@@ -1,16 +1,11 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { usePathname } from "next/navigation";
 import { useRuleLauncher } from "./RuleLauncher";
-import { useChat } from "@/providers/ChatProvider";
+import { useStableCallback } from "@/hooks/useStableCallback";
+import { useChatCommands } from "@/providers/ChatProvider";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
   inlineMessageCommandEvent,
@@ -32,25 +27,23 @@ export function SlashCommandRuntime() {
   const pathname = usePathname();
   const { attachBindings, submitText, launcher } = useRuleLauncher(pathname);
   const agents = pathname.split("/")[2] === "agents";
-  const chat = useChat();
+  const chat = useChatCommands();
   const sidebar = useSidebar();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
-  const services = useRef({ chat, sidebar });
-  services.current = { chat, sidebar };
-
-  const submit = useCallback((text: string, context: Prompt["context"]) => {
-    const { chat, sidebar } = services.current;
-    if (!["ready", "error"].includes(chat.chat.status)) return false;
-    const show = (names: string[]) =>
-      names.includes("chat-sidebar") ? names : [...names, "chat-sidebar"];
-    sidebar.setOpen(show);
-    sidebar.setOpenMobile(show);
-    chat.submitTextMessage(text, context).catch(() => {
-      chat.setInput(text);
-      chat.setSourceContext(context);
-    });
-    return true;
-  }, []);
+  const submit = useStableCallback(
+    (text: string, context: Prompt["context"]) => {
+      if (!chat.canSubmit()) return false;
+      const show = (names: string[]) =>
+        names.includes("chat-sidebar") ? names : [...names, "chat-sidebar"];
+      sidebar.setOpen(show);
+      sidebar.setOpenMobile(show);
+      chat.submitTextMessage(text, context).catch(() => {
+        chat.setInput(text);
+        chat.setSourceContext(context);
+      });
+      return true;
+    },
+  );
 
   useEffect(() => {
     const show = (

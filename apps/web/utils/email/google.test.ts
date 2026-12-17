@@ -59,6 +59,74 @@ vi.mock("@/utils/gmail/oauth", () => ({
   getGoogleGmailApiRootUrl: vi.fn(() => "https://gmail.googleapis.com/"),
 }));
 
+describe("GmailProvider pagination", () => {
+  it("fetches just the arrival IDs with a bounded request and the incoming filters", async () => {
+    const list = vi.fn().mockResolvedValue({
+      data: {
+        messages: [{ id: "m", threadId: "t" }, { id: "broken" }],
+        nextPageToken: "more",
+      },
+    });
+    const provider = new GmailProvider(createGmailClient({ list }));
+    expect(
+      await provider.getIncomingMessageIds({
+        after: new Date(1_700_000_000_000),
+        pageToken: "p",
+      }),
+    ).toEqual({
+      messages: [{ id: "m", threadId: "t" }],
+      nextPageToken: "more",
+    });
+    expect(list).toHaveBeenCalledWith(
+      {
+        userId: "me",
+        maxResults: 100,
+        pageToken: "p",
+        q: "after:1699999999 -in:sent -in:drafts -in:spam -in:trash",
+      },
+      { timeout: 10_000 },
+    );
+  });
+  it("downloads metadata for polling and full messages by default", async () => {
+    const list = vi.fn().mockResolvedValue({
+      data: { messages: [{ id: "m", threadId: "t" }], nextPageToken: "more" },
+    });
+    const get = vi.fn().mockResolvedValue({
+      data: {
+        id: "m",
+        threadId: "t",
+        labelIds: ["INBOX", "UNREAD"],
+        internalDate: "1792980660000",
+        payload: {
+          headers: [
+            { name: "Subject", value: "Reminder" },
+            { name: "From", value: "reader@example.com" },
+          ],
+        },
+      },
+    });
+    const provider = new GmailProvider(createGmailClient({ list, get }));
+    const page = await provider.getMessagesWithPagination({
+      format: "metadata",
+    });
+    expect(page).toMatchObject({
+      nextPageToken: "more",
+      messages: [
+        {
+          id: "m",
+          threadId: "t",
+          headers: { subject: "Reminder", from: "reader@example.com" },
+        },
+      ],
+    });
+    await provider.getMessagesWithPagination({});
+    expect(get.mock.calls.map(([args]) => args.format)).toEqual([
+      "metadata",
+      "full",
+    ]);
+  });
+});
+
 describe("GmailProvider.countMessages", () => {
   it.each([
     0, 7, 47,

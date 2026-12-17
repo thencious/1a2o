@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "typescript-api";
 import { expandPlaywrightTargets } from "./emulated-suite-targets.mjs";
 
 export const fullSuites = [

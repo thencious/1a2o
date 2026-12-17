@@ -5,7 +5,7 @@ import {
   getEvalModels,
   type EvalModel,
 } from "@/__tests__/eval/model-catalog";
-import type { EmailAccountWithAI } from "@/utils/llms/types";
+import type { EmailAccountForDrafting } from "@/utils/ai/choose-rule/choose-args";
 import { Provider } from "@/utils/llms/config";
 
 export function shouldRunEvalTests(): boolean {
@@ -42,8 +42,8 @@ export function shouldRunEvalTests(): boolean {
  */
 export function describeEvalMatrix(
   name: string,
-  fn: (model: EvalModel, emailAccount: EmailAccountWithAI) => void,
-  overrides?: Partial<EmailAccountWithAI>,
+  fn: (model: EvalModel, emailAccount: EmailAccountForDrafting) => void,
+  overrides?: Partial<EmailAccountForDrafting>,
 ): void {
   const models = getEvalModels();
 

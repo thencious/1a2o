@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React from "react";
 import {
   cleanup,
@@ -61,14 +62,7 @@ vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => {
   };
 });
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-(globalThis as { ResizeObserver?: typeof MockResizeObserver }).ResizeObserver =
-  MockResizeObserver;
+stubResizeObserver();
 
 if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;

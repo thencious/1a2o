@@ -43,7 +43,6 @@ import {
   shouldStartMailEngine,
 } from "@/utils/mail-engine/runtime-mode";
 import { isMicrosoftProvider } from "@/utils/email/provider-types";
-import { fetchEmailAccounts } from "@/utils/fetch-email-accounts";
 import { followMailboxChanges } from "@/utils/mail-engine/follow-mailbox-changes";
 import { browserMailEngineCapabilities } from "@/utils/mail-engine/worker-protocol";
 import {
@@ -157,7 +156,9 @@ function MailEngineRuntimeInner({ children }: { children: ReactNode }) {
     browserRequested,
   });
   const [client, setClient] = useState<MailClient | null>(null);
-  const { data: accountStatus } = useAccounts(Boolean(client), true);
+  const { data: accountStatus, error: accountsError } = useAccounts(
+    Boolean(client),
+  );
   const disconnected = useRef<Set<string>>(new Set());
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -342,28 +343,24 @@ function MailEngineRuntimeInner({ children }: { children: ReactNode }) {
     attempt,
   ]);
 
+  // Only a successful, non-empty account list can authorize pruning cached
+  // mail. Keep the open account too, since it may belong to an org member.
   useEffect(() => {
-    if (!client || !emailAccountId) return;
-    let cancelled = false;
-    // Accounts deleted on another device stay in this device's local store
-    // and keep syncing until the server's list says they are gone. The open
-    // account stays too, since an org admin may be viewing a member's mail.
-    fetchEmailAccounts()
-      .then(({ emailAccounts }) => {
-        if (cancelled || emailAccounts.length === 0) return;
-        return client.retainAccounts([
-          emailAccountId,
-          ...emailAccounts.map((account) => account.id),
-        ]);
-      })
+    if (
+      !client ||
+      !emailAccountId ||
+      accountsError ||
+      !accountStatus?.emailAccounts.length
+    )
+      return;
+    const owned = accountStatus.emailAccounts.map((account) => account.id);
+    client
+      .retainAccounts([...new Set([emailAccountId, ...owned])])
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [client, emailAccountId]);
+  }, [client, emailAccountId, accountStatus, accountsError]);
 
   useEffect(() => {
-    if (!client || !accountStatus) return;
+    if (!client || !accountStatus || accountsError) return;
     const recovered = accountStatus.emailAccounts
       .filter(
         ({ id, account }) =>
@@ -376,7 +373,7 @@ function MailEngineRuntimeInner({ children }: { children: ReactNode }) {
         .map(({ id }) => id),
     );
     if (recovered.length) client.requestSync(recovered).catch(() => undefined);
-  }, [client, accountStatus]);
+  }, [client, accountStatus, accountsError]);
 
   useEffect(() => {
     // The desktop engine follows mailbox changes itself.

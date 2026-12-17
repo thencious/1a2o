@@ -15,7 +15,7 @@ import { TablePagination } from "@/components/TablePagination";
 import { Badge } from "@/components/Badge";
 import { RulesSelect } from "@/app/(app)/[emailAccountId]/assistant/RulesSelect";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import { useChat } from "@/providers/ChatProvider";
+import { useChatCommands } from "@/providers/ChatProvider";
 import { useExecutedRules } from "@/hooks/useExecutedRules";
 import { useMessagesBatch } from "@/hooks/useMessagesBatch";
 import type { ParsedMessage } from "@/utils/types";
@@ -258,7 +258,7 @@ function HistoryMessageRow({
   messageCount?: number;
 }) {
   const { userEmail } = useAccount();
-  const { setInput } = useChat();
+  const { setInput } = useChatCommands();
   const isMessageLoading = !message && messagesLoading;
   return (
     <TableRow className="max-sm:flex max-sm:flex-col">

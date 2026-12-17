@@ -373,7 +373,8 @@ describe("outbound action guardrails", () => {
     });
 
     const createArgs = prisma.rule.create.mock.calls[0]?.[0];
-    const actionData = createArgs?.data.actions.createMany.data?.[0];
+    const data = createArgs?.data.actions?.createMany?.data;
+    const actionData = Array.isArray(data) ? data[0] : data;
 
     expect(actionData).toMatchObject({
       type: ActionType.NOTIFY_MESSAGING_CHANNEL,
@@ -449,7 +450,6 @@ describe("outbound action guardrails", () => {
         result: createRuleResult({
           name: "Webhook rule",
           aiInstructions: "Match these emails",
-          staticCondition: null,
           actions: [webhookRuleAction("https://example.com/webhook")],
         }),
         emailAccountId: EMAIL_ACCOUNT_ID,
@@ -853,7 +853,7 @@ describe("draft messaging actions", () => {
       createRule({
         result: createRuleResult({
           name: "To Reply",
-          from: null,
+          aiInstructions: "Messages needing a reply",
           actions: [draftMessagingChannelAction()],
         }),
         emailAccountId: EMAIL_ACCOUNT_ID,
@@ -879,7 +879,7 @@ describe("draft messaging actions", () => {
         ruleId: RULE_ID,
         result: createRuleResult({
           name: "To Reply",
-          from: null,
+          aiInstructions: "Messages needing a reply",
           actions: [draftMessagingChannelAction()],
         }),
         emailAccountId: EMAIL_ACCOUNT_ID,
@@ -907,7 +907,7 @@ describe("draft messaging actions", () => {
       ruleId: RULE_ID,
       result: createRuleResult({
         name: "To Reply",
-        from: null,
+        aiInstructions: "Messages needing a reply",
         actions: [draftMessagingChannelAction()],
       }),
       emailAccountId: EMAIL_ACCOUNT_ID,
@@ -1009,27 +1009,24 @@ function resetRuleMocks() {
 
 function createRuleResult({
   name = "Archive rule",
-  aiInstructions = null,
-  staticCondition,
+  aiInstructions,
   from = "sender@example.com",
   actions = [archiveAction()],
 }: {
   name?: string;
-  aiInstructions?: string | null;
-  staticCondition?: RuleResult["condition"]["static"];
-  from?: string | null;
+  aiInstructions?: string;
+  from?: string;
   actions?: RuleAction[];
 } = {}): RuleResult {
   return {
     name,
-    condition: {
-      aiInstructions,
-      conditionalOperator: null,
-      static:
-        staticCondition === undefined
-          ? { from, to: null, subject: null }
-          : staticCondition,
-    },
+    condition: aiInstructions
+      ? { aiInstructions, conditionalOperator: null, static: null }
+      : {
+          aiInstructions: null,
+          conditionalOperator: null,
+          static: { from, to: null, subject: null },
+        },
     actions,
   };
 }

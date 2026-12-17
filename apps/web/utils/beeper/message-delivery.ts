@@ -74,7 +74,7 @@ export type HistoryRow = ChatMessage & {
   observedAt?: number;
 };
 export const outboxKey = "beeper-message-outbox";
-const providerKey = (chatId: string, id: string) =>
+export const providerKey = (chatId: string, id: string) =>
   JSON.stringify([chatId, id]);
 
 export function applySendReceipt(
@@ -156,7 +156,10 @@ export function mergeMessageOutbox(
       .filter(
         (entry) => !entry.error && messageDelivery(entry.message) === "pending",
       )
-      .map((entry) => [entry.requestId, entry.receiptStartedAt ?? -Infinity]),
+      .map((entry) => [
+        entry.requestId,
+        entry.receiptStartedAt ?? Number.NEGATIVE_INFINITY,
+      ]),
   );
   const merged = outbox.map((local) => {
     const chatId = local.receiptChatId ?? local.message.chatId;
@@ -199,7 +202,7 @@ export function mergeMessageOutbox(
         !row.awaitingSendIds?.some(
           (id) =>
             unresolved.has(id) &&
-            unresolved.get(id)! <= (row.observedAt ?? Infinity),
+            unresolved.get(id)! <= (row.observedAt ?? Number.POSITIVE_INFINITY),
         ),
     )
     .map((message) => ({

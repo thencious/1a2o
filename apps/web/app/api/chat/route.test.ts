@@ -174,7 +174,7 @@ describe("chat route rule freshness persistence", () => {
       messages: [],
       compactions: [],
     });
-    prisma.chat.create.mockResolvedValue(null);
+    prisma.chat.create.mockResolvedValue({ id: "chat-1" });
     prisma.chatCompaction.create.mockResolvedValue({
       id: "compaction-1",
     } as any);
@@ -395,12 +395,12 @@ describe("chat route rule freshness persistence", () => {
       expect.objectContaining({ abortSignal: expect.any(AbortSignal) }),
     );
     expect(prisma.chatMessage.createMany).toHaveBeenCalledTimes(1);
-    const [row] = prisma.chatMessage.createMany.mock.calls[0]?.[0]
-      .data as Array<{ id: string; parts: Array<{ toolCallId?: string }> }>;
-    expect(row.id).toBe("assistant-1");
-    expect(row.parts.map((part) => part.toolCallId)).toEqual([
-      undefined,
-      "call-1",
+    const data = prisma.chatMessage.createMany.mock.calls[0]?.[0]?.data;
+    const row = Array.isArray(data) ? data[0] : data;
+    expect(row?.id).toBe("assistant-1");
+    expect(row?.parts).toEqual([
+      expect.not.objectContaining({ toolCallId: expect.anything() }),
+      expect.objectContaining({ toolCallId: "call-1" }),
     ]);
   });
 
@@ -691,7 +691,7 @@ describe("chat route rule freshness persistence", () => {
       const userMetadata = prisma.chatMessage.create.mock.calls[0]?.[0].data
         .metadata as Record<string, unknown>;
       const createManyData =
-        prisma.chatMessage.createMany.mock.calls[0]?.[0].data;
+        prisma.chatMessage.createMany.mock.calls[0]?.[0]?.data;
       const assistantRow = Array.isArray(createManyData)
         ? createManyData[0]
         : createManyData;

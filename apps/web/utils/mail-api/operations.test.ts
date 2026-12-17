@@ -790,7 +790,7 @@ describe("createEmailProviderOperationExecutor", () => {
     expect(archiveThreadWithLabel).not.toHaveBeenCalled();
     expect(unarchiveMessages).toHaveBeenCalledWith(["m1"]);
     expect(unarchiveMessages).toHaveBeenCalledBefore(
-      cancelSnoozedThreadByClientMutationId,
+      vi.mocked(cancelSnoozedThreadByClientMutationId),
     );
     expect(activatePreparedSnoozedThread).not.toHaveBeenCalled();
   });

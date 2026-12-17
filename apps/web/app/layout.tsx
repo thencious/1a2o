@@ -30,6 +30,7 @@ import {
 import {
   BRAND_ICON_URL,
   BRAND_NAME,
+  SOURCE_REPOSITORY,
   SUPPORT_EMAIL,
   toAbsoluteUrl,
 } from "@/utils/branding";
@@ -50,7 +51,7 @@ const geist = Geist({
 
 const title = BRAND_NAME;
 const description =
-  "Your AI executive assistant to reach inbox zero fast. Automate emails, bulk unsubscribe, block cold emails, and analytics. Open-source";
+  "Mail, messages, calendars, tasks, notes, contacts and AI assistants in one workspace.";
 
 const indexingAllowed = isIndexingAllowed(env.NEXT_PUBLIC_BASE_URL);
 
@@ -66,10 +67,7 @@ const organization: Organization = {
     "@type": "ImageObject",
     url: toAbsoluteUrl(BRAND_ICON_URL),
   },
-  sameAs: [
-    "https://x.com/inboxzero_ai",
-    "https://github.com/elie222/inbox-zero",
-  ],
+  sameAs: [SOURCE_REPOSITORY],
   ...(SUPPORT_EMAIL
     ? {
         contactPoint: {
@@ -79,21 +77,12 @@ const organization: Organization = {
         },
       }
     : {}),
-  address: {
-    "@type": "PostalAddress",
-    streetAddress: "131 Continental Dr, Suite 305",
-    addressLocality: "Newark",
-    addressRegion: "DE",
-    postalCode: "19713",
-    addressCountry: "US",
-  },
 };
 
 const website: WebSite = {
   "@type": "WebSite",
   "@id": websiteId,
   name: BRAND_NAME,
-  alternateName: ["InboxZero", "getinboxzero"],
   url: env.NEXT_PUBLIC_BASE_URL,
   publisher: { "@id": organizationId },
 };
@@ -106,12 +95,12 @@ const softwareApplication: SoftwareApplication = {
   operatingSystem: "Web",
   url: env.NEXT_PUBLIC_BASE_URL,
   featureList: [
-    "AI Email Assistant",
-    "Email Automation",
-    "Bulk Unsubscribe",
-    "Cold Email Blocking",
-    "Email Analytics",
-    "Newsletter Management",
+    "Unified mail and messaging",
+    "Shared calendar and task planning",
+    "Markdown notes",
+    "Contact management",
+    "AI assistants and scheduled agents",
+    "Cross-tab automation rules",
   ],
   offers: subscriptionOffers(),
   publisher: { "@id": organizationId },
@@ -136,7 +125,6 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title,
     description,
-    creator: "@inboxzero_ai",
   },
   metadataBase: new URL(env.NEXT_PUBLIC_BASE_URL),
   // issues with robots.txt: https://github.com/vercel/next.js/issues/58615#issuecomment-1852457285
@@ -175,6 +163,12 @@ export default async function RootLayout({
   // Vercel only serves the /_vercel/* analytics scripts on its own platform;
   // elsewhere they 404 and are blocked by strict MIME checking.
   const isVercel = process.env.VERCEL === "1";
+  const workspace = (
+    <GlobalProviders>
+      {children}
+      <Toaster />
+    </GlobalProviders>
+  );
 
   return (
     <html lang="en" className="h-full" suppressHydrationWarning>
@@ -218,24 +212,27 @@ export default async function RootLayout({
               'if(window.inboxZeroDesktop&&/Mac/i.test(navigator.userAgent))document.documentElement.dataset.macDesktop=""',
           }}
         />
-        <script
-          type="application/ld+json"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON.stringify on controlled object is safe
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(jsonLd),
-          }}
-        />
-        <PostHogProvider>
-          <Suspense>
-            <PostHogPageview />
-          </Suspense>
-          <GlobalProviders>
-            {children}
-            <Toaster />
-          </GlobalProviders>
-        </PostHogProvider>
+        {indexingAllowed && (
+          <script
+            type="application/ld+json"
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON.stringify on controlled object is safe
+            dangerouslySetInnerHTML={{
+              __html: JSON.stringify(jsonLd),
+            }}
+          />
+        )}
+        {env.NEXT_PUBLIC_POSTHOG_KEY ? (
+          <PostHogProvider>
+            <Suspense>
+              <PostHogPageview />
+            </Suspense>
+            {workspace}
+          </PostHogProvider>
+        ) : (
+          workspace
+        )}
         {isVercel && <Analytics />}
-        <AxiomWebVitals />
+        {process.env.NEXT_PUBLIC_AXIOM_ENABLED === "true" && <AxiomWebVitals />}
         <UTM />
         {isVercel && <SpeedInsights />}
         <WithCookieConsent>

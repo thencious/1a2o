@@ -9,10 +9,10 @@ import {
   SparklesIcon,
 } from "lucide-react";
 import { FixWithChat } from "@/app/(app)/[emailAccountId]/assistant/FixWithChat";
-import { getRuleResultReasonDisplay } from "@/app/(app)/[emailAccountId]/assistant/ResultDisplay";
+import { getRuleResultReasonDisplay } from "@/utils/rule/reason-display";
 import { RuleActions } from "@/components/RuleActions";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import { useChat } from "@/providers/ChatProvider";
+import { useChatCommands } from "@/providers/ChatProvider";
 import type { ThreadPlan } from "@/app/(app)/[emailAccountId]/mail/types";
 import {
   fetchMessageSource,
@@ -155,7 +155,7 @@ function RuleAttribution({
   showFixWithChat: boolean;
 }) {
   const { provider } = useAccount();
-  const { setInput: setChatInput } = useChat();
+  const { setInput: setChatInput } = useChatCommands();
   const reasonDisplay = getRuleResultReasonDisplay(plan.reason ?? "");
 
   return (

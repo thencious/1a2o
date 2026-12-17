@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render as renderUi,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EmailAccountProvider,
   EmailAccountPreviewProvider,
   useAccount,
 } from "./EmailAccountProvider";
-import {
-  fetchEmailAccounts,
-  resetEmailAccountsInflight,
-} from "@/utils/fetch-email-accounts";
+import { SWRConfig, useSWRConfig } from "swr";
+import { EMAIL_ACCOUNTS_KEY, useAccounts } from "@/hooks/useAccounts";
 
 const navigation = vi.hoisted(() => ({
   emailAccountId: undefined as string | undefined,
@@ -27,10 +31,26 @@ vi.mock("@/utils/actions/email-account-cookie", () => ({
   setLastEmailAccountAction: cookie.setLastAccount,
 }));
 
+let refreshAccounts: () => Promise<unknown>;
+
+function RefreshProbe() {
+  const { mutate } = useSWRConfig();
+  refreshAccounts = () => mutate(EMAIL_ACCOUNTS_KEY);
+  return null;
+}
+
+function render(children: React.ReactNode) {
+  return renderUi(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <RefreshProbe />
+      {children}
+    </SWRConfig>,
+  );
+}
+
 describe("EmailAccountProvider", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetEmailAccountsInflight();
     navigation.emailAccountId = undefined;
     cookie.setLastAccount.mockResolvedValue(undefined);
     window.history.replaceState(null, "", "/settings");
@@ -38,8 +58,28 @@ describe("EmailAccountProvider", () => {
 
   afterEach(() => {
     cleanup();
-    resetEmailAccountsInflight();
     vi.unstubAllGlobals();
+  });
+
+  it("shares one request with concurrent account consumers", async () => {
+    navigation.emailAccountId = "account-1";
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => accountResponse("account-1"),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    function Consumer() {
+      const { data } = useAccounts();
+      return <span>{data?.emailAccounts[0].id}</span>;
+    }
+    render(
+      <EmailAccountProvider>
+        <Consumer />
+        <Consumer />
+      </EmailAccountProvider>,
+    );
+    expect(await screen.findAllByText("account-1")).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("supports account-free previews without requesting user accounts", () => {
@@ -177,7 +217,9 @@ describe("EmailAccountProvider", () => {
     );
     expect(navigation.replace).not.toHaveBeenCalled();
 
-    await fetchEmailAccounts();
+    await act(async () => {
+      await refreshAccounts();
+    });
 
     await waitFor(() =>
       expect(screen.getByTestId("account-id").textContent).toBe("account-1"),

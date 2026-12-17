@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
 import { ActionType } from "@/generated/prisma/enums";
 import {
   createRuleSchema,
+  type RuleAction,
   getAvailableActions,
   getExtraActions,
 } from "./create-rule-schema";
@@ -462,21 +462,7 @@ describe("delete action availability", () => {
   });
 });
 
-type CreateRuleInput = z.input<ReturnType<typeof createRuleSchema>>;
-type RuleActionFixture = CreateRuleInput["actions"][number] & {
-  fields?: Partial<{
-    label: string | null;
-    to: string | null;
-    cc: string | null;
-    bcc: string | null;
-    subject: string | null;
-    content: string | null;
-    webhookUrl: string | null;
-    folderName: string | null;
-  }> | null;
-};
-
-function buildRule(action: RuleActionFixture) {
+function buildRule(action: RuleAction) {
   return {
     name: "AutoReplyRule",
     condition: {

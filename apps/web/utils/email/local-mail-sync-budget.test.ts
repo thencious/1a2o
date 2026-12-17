@@ -39,6 +39,7 @@ describe("local mail sync admission", () => {
   it("honors an existing account cooldown before acquiring a reservation", async () => {
     vi.mocked(getEmailProviderRateLimitStateFromRedis).mockResolvedValue({
       provider: "google",
+      source: "gmail",
       retryAt: new Date(Date.now() + 120_000),
     });
     const operation = vi.fn();

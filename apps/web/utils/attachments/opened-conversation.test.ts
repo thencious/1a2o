@@ -1,3 +1,4 @@
+import { getMockAttachment } from "@/__tests__/mocks/email-provider.mock";
 import { fetchAttachment } from "./download";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createOpenedConversationAttachments } from "./opened-conversation";
@@ -18,12 +19,12 @@ vi.mock("./download-queue", () => ({
 }));
 
 const MiB = 1024 * 1024;
-const image = {
+const image = getMockAttachment({
   filename: "image.png",
   mimeType: "image/png",
   size: MiB,
   attachmentId: "file",
-};
+});
 
 beforeEach(() => {
   vi.resetAllMocks();

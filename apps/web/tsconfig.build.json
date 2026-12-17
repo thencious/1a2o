@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": [
+    "node_modules",
+    ".next-releases",
+    "public/sw.js",
+    "vendor/obsidian-editor/**",
+    "**/__tests__/**",
+    "**/__mocks__/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "scripts/emulate-*.ts",
+    "scripts/eval-*.ts",
+    "scripts/*-emulator.ts",
+    "scripts/local-dev.ts"
+  ]
+}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/utils/prisma";
 import { withEmailAccount } from "@/utils/middleware";
+import { driveAccessSelect } from "@/utils/drive/connection";
 import { createDriveProviderWithRefresh } from "@/utils/drive/provider";
 import { SafeError } from "@/utils/error";
 import {
@@ -35,13 +36,7 @@ async function getData({
       emailAccountId,
       isConnected: true,
     },
-    select: {
-      id: true,
-      provider: true,
-      accessToken: true,
-      refreshToken: true,
-      expiresAt: true,
-    },
+    select: driveAccessSelect,
   });
 
   const items: DriveSourceItem[] = [];

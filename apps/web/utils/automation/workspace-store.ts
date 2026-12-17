@@ -1,15 +1,17 @@
 import "server-only";
 import type { MessageInviteResult } from "@/utils/messages/invite";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { z } from "zod";
 import type { RuleSettings } from "./local-rules";
 import type { TaskRule } from "@/utils/todo/task-rules";
-import { encryptToken, decryptToken } from "@/utils/encryption";
+import {
+  readEncryptedJson,
+  writeEncryptedJson,
+} from "@/utils/storage/encrypted-json";
 import { SafeError } from "@/utils/error";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
-import { atomicWrite, withFileLock } from "@/utils/todo/cloud-sync-core.mjs";
+import { withFileLock } from "@/utils/storage/files.mjs";
 import {
   commandDefaults,
   canonicalBinding,
@@ -40,19 +42,7 @@ function file(userId: string, name: string) {
   );
 }
 async function read<T>(path: string, initial: T): Promise<T> {
-  try {
-    const data = decryptToken(await readFile(path, "utf8"));
-    if (!data) throw new Error("Rule data is unavailable.");
-    return JSON.parse(data);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return initial;
-    throw error;
-  }
-}
-async function write(path: string, data: unknown) {
-  const sealed = encryptToken(JSON.stringify(data));
-  if (!sealed) throw new Error("Rule encryption is unavailable.");
-  await atomicWrite(path, sealed);
+  return (await readEncryptedJson<T>(path, { allowLegacy: true })) ?? initial;
 }
 export type WorkflowConfig = {
   revision: string;
@@ -140,7 +130,7 @@ export async function updateRuleBook(
       throw new SafeError(
         "A rule cannot have two active triggers. Reload before saving.",
       );
-    await write(path, next);
+    await writeEncryptedJson(path, next);
     return workflowConfig(next);
   });
 }
@@ -186,7 +176,7 @@ async function journal<T>(userId: string, fn: (data: Journal) => T) {
           .sort((a, b) => b[1] - a[1])
           .slice(0, 16_000),
       );
-    await write(path, data);
+    await writeEncryptedJson(path, data);
     return result;
   });
 }
@@ -269,7 +259,7 @@ export async function compareSnapshot(
       Object.keys(next).length !== Object.keys(old.items).length ||
       Object.keys(items).some((id) => old.items[id] !== items[id])
     ) {
-      await write(path, { at: Date.now(), items: next });
+      await writeEncryptedJson(path, { at: Date.now(), items: next });
     }
     return old;
   });

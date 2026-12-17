@@ -13,16 +13,14 @@ describe("getDeletedAccountOwnershipImpact", () => {
   });
 
   it("marks organizations for deletion when deleted email accounts include every member", async () => {
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
         name: "Org",
         members: [{ emailAccountId: "email-account-1", role: "owner" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await getDeletedAccountOwnershipImpact(["email-account-1"]);
 
@@ -52,7 +50,7 @@ describe("getDeletedAccountOwnershipImpact", () => {
         name: "Org",
         members: [{ emailAccountId: "email-account-1", role: "admin" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await getDeletedAccountOwnershipImpact(["email-account-1"]);
 
@@ -67,9 +65,7 @@ describe("getDeletedAccountOwnershipImpact", () => {
   });
 
   it("requires ownership transfer when an organization would keep members but no owner", async () => {
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -79,7 +75,7 @@ describe("getDeletedAccountOwnershipImpact", () => {
           { emailAccountId: "email-account-2", role: "member" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await getDeletedAccountOwnershipImpact(["email-account-1"]);
 
@@ -97,9 +93,7 @@ describe("getDeletedAccountOwnershipImpact", () => {
   });
 
   it("ignores organizations with another owner outside the deleted accounts", async () => {
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -109,7 +103,7 @@ describe("getDeletedAccountOwnershipImpact", () => {
           { emailAccountId: "email-account-2", role: "owner" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await getDeletedAccountOwnershipImpact(["email-account-1"]);
 
@@ -129,10 +123,8 @@ describe("getUserDeletionOwnershipImpact", () => {
     prisma.emailAccount.findMany.mockResolvedValue([
       { id: "email-account-1" },
       { id: "email-account-2" },
-    ] as Awaited<ReturnType<typeof prisma.emailAccount.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -142,7 +134,7 @@ describe("getUserDeletionOwnershipImpact", () => {
           { emailAccountId: "email-account-2", role: "member" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     const result = await getUserDeletionOwnershipImpact("user-1");
 

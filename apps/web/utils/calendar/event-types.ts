@@ -1,5 +1,13 @@
 import type { BookingLinkLocationType } from "@/generated/prisma/enums";
 
+export interface CalendarConnectionParams {
+  accessToken: string | null;
+  connectionId: string;
+  emailAccountId: string;
+  expiresAt: number | null;
+  refreshToken: string | null;
+}
+
 export interface CalendarEventAttendee {
   declined?: boolean;
   email: string;

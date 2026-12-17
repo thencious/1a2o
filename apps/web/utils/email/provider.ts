@@ -1,9 +1,8 @@
 import {
   getGmailClientForEmail,
   getOutlookClientForEmail,
+  type ProviderConnection,
 } from "@/utils/email-account-client";
-import { GmailProvider } from "@/utils/email/google";
-import { OutlookProvider } from "@/utils/email/microsoft";
 import type { EmailProvider } from "@/utils/email/types";
 import { assertProviderNotRateLimited } from "@/utils/email/rate-limit";
 import { toRateLimitProvider } from "@/utils/email/rate-limit-mode-error";
@@ -11,15 +10,22 @@ import { recordEmailAccountProviderIssue } from "@/utils/email/provider-health";
 import type { Logger } from "@/utils/logger";
 import { flushLoggerSafely } from "@/utils/logger-flush";
 
-export async function createEmailProvider({
-  emailAccountId,
-  provider,
-  logger,
-}: {
-  emailAccountId: string;
-  provider: string;
-  logger: Logger;
-}): Promise<EmailProvider> {
+const loadAdapter = {
+  google: () => import("@/utils/email/google"),
+  microsoft: () => import("@/utils/email/microsoft"),
+};
+
+export async function createEmailProvider(
+  options: { logger: Logger } & (
+    | { connection: ProviderConnection }
+    | { emailAccountId: string; provider: string }
+  ),
+): Promise<EmailProvider> {
+  const { logger } = options;
+  const { emailAccountId, provider, tokens } =
+    "connection" in options
+      ? options.connection
+      : { ...options, tokens: undefined };
   const rateLimitProvider = toRateLimitProvider(provider);
   if (!rateLimitProvider) throw new Error(`Unsupported provider: ${provider}`);
 
@@ -32,14 +38,20 @@ export async function createEmailProvider({
     });
 
     if (rateLimitProvider === "google") {
-      const client = await getGmailClientForEmail({ emailAccountId, logger });
+      const [client, { GmailProvider }] = await Promise.all([
+        getGmailClientForEmail({ emailAccountId, logger, tokens }),
+        loadAdapter.google(),
+      ]);
       return withProviderFailureLogging(
         new GmailProvider(client, logger, emailAccountId),
         { emailAccountId, provider: rateLimitProvider, logger },
       );
     }
 
-    const client = await getOutlookClientForEmail({ emailAccountId, logger });
+    const [client, { OutlookProvider }] = await Promise.all([
+      getOutlookClientForEmail({ emailAccountId, logger, tokens }),
+      loadAdapter.microsoft(),
+    ]);
     return withProviderFailureLogging(new OutlookProvider(client, logger), {
       emailAccountId,
       provider: rateLimitProvider,

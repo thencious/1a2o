@@ -6,9 +6,21 @@
 
 Turn a conversation into a calendar invite, a note into a task, or an email into an editable reply. 1a2o runs on your own host, with a desktop workspace and an Android companion. You choose which accounts to connect and [which AI handles each action](docs/ai-actions.md).
 
-[Get started](docs/GETTING-STARTED.md) | [Android](docs/ANDROID.md) | [Screenshot gallery](docs/FEATURES.md) | [Backup and recovery](docs/SYNC.md) | [Architecture](docs/ARCHITECTURE.md) | [Releases](https://github.com/thencious/1a2o/releases)
+[Get started](docs/GETTING-STARTED.md) | [Explore by tab](#explore-by-tab) | [Performance](#performance) | [Android](docs/ANDROID.md) | [Screenshot gallery](docs/FEATURES.md) | [Backup and recovery](docs/SYNC.md) | [Architecture](docs/ARCHITECTURE.md) | [Releases](https://github.com/thencious/1a2o/releases)
 
 ![1a2o desktop workspace with the navigation sidebar, mail list and reading pane](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/mail.png)
+
+## Performance
+
+1a2o loads editors and account integrations as you need them. Mail keeps recent threads available during a refresh and skips repeated writes for unchanged messages. Editing a draft in Messages updates that conversation without rebuilding the rest of the list.
+
+| Measured on one Windows PC | Before | After |
+| --- | ---: | ---: |
+| Generated web release | 335.5 MB | 94.8 MB |
+| Server startup to first healthy response, median of three runs | 10.17 s | 2.34 s |
+| Full build, validation and installation on an existing workspace | ~379 s | 72.6 s |
+
+These runs used warm filesystem caches. Release size excludes shared assets, dependencies, caches and personal data. The earlier update time is an estimate. See [test conditions and results](docs/PERFORMANCE.md) for per-tab JavaScript sizes, mail storage, offline editors and the commands to repeat the measurements.
 
 ## Explore by tab
 
@@ -21,7 +33,7 @@ Drag tabs to reorder them and drag panel dividers to resize the workspace. On de
 A Gmail and Outlook client built on [Inbox Zero](https://github.com/elie222/inbox-zero), expanded into 1a2o's Mail tab. This repository preserves that fork relationship and its license.
 
 - All accounts by default, with individual mailbox views and account colors.
-- Compact mail lists, cached recent mail and tag counts, and a separate reading column.
+- Compact mail lists, cached recent mail and tag counts, and a separate reading column. When a thread has a draft, Mail loads the latest incoming message first and prepares the draft when you open the composer.
 - AI classification, multi-label filters, category focus, and editable rules.
 - Compose, drafts, reply, forward, attachments, scheduled sending, and reminders.
 - Use **↑** and **↓** to move through mail. The list and reader both show the receiving address.
@@ -207,7 +219,7 @@ Choosing **Agents** opens a new panel for each AI request. A multi-step action c
 
 - Connected accounts, calendar permissions and visibility, default calendar/meeting service, AI accounts, devices, and cloud recovery settings.
 - Windows startup/background operation, notifications that open the appropriate workspace, attention dots, and taskbar attention.
-- Updates show progress at the bottom right and install after validation.
+- On Windows, update progress appears at the bottom right. The current app stays available while the new version builds and passes its startup checks. The installer keeps the previous web release for rollback.
 - Pair Android with a one-time code/QR instead of signing into every provider again.
 - Android shares the backend's accounts and data, supports files/media and optional background notifications, and retains local Tasks/Notes copies.
 
@@ -224,11 +236,23 @@ Mail, messaging, calendars, agents, and AI need their configured services. Indep
 
 Tasks and Notes save locally. The host worker syncs to the private cloud while it is healthy. Paired clients can sync directly when the host is unavailable. Revision checks and recovery history protect concurrent edits. [Sync and recovery](docs/SYNC.md)
 
+### Updating on Windows
+
+After pulling the latest changes and installing any new dependencies, run `Build 1a2o.cmd` or the following command from the repository root.
+
+```powershell
+node scripts/local-openrouter/local.mjs build
+```
+
+The command builds, checks and activates the update. If the startup check fails, the current version stays active. See [release layout and recovery](docs/PERFORMANCE.md#release-layout-and-recovery) for rollback instructions and what they restore.
+
 ## OpenRouter usage
 
 The optional gateway persists request counters and cooldowns and resets daily quotas at **00:00 UTC**. Set limits to your actual provider allowance. Model-specific rate limits still apply after adding credits.
 
 The configured existing-mail classifier uses batches of up to ten emails, an old-mail budget of 500 calls/day, and reserved capacity for new mail and interactive work. **Tools → Usage** shows recorded calls, including failures. AI features send selected content to the configured provider.
+
+If a model returns a response and the local usage log fails to save, 1a2o keeps the response without repeating the paid request.
 
 ## Working on 1a2o
 
@@ -238,10 +262,12 @@ Start in the workspace's route under `apps/web/app/(app)/[emailAccountId]/`. Bro
 | --- | --- |
 | A tab, its tools or navigation | [Workspace navigation](apps/web/utils/workspace/navigation.ts) |
 | Shared filter controls, label chips or list selection | [Workspace components](apps/web/components/workspace) and [selection hook](apps/web/hooks/useListSelection.ts) |
-| Mail syncing, search or attachments | [Mail protocol](packages/mail-core) and [server adapter](apps/web/utils/mail-api) |
+| Mail syncing, search or attachments | [Mail protocol](packages/mail-core), [SQLite store](packages/mail-sqlite) and [server adapter](apps/web/utils/mail-api) |
 | Contacts, chat histories or message commands | [Contacts](apps/web/utils/contacts), [Messages](apps/web/utils/messages) and [messaging adapters](apps/web/utils/beeper) |
-| Tasks and Notes across web and offline clients | [Editor assets](apps/web/public/open-todo-zero) and [host services](apps/web/utils/todo) |
+| Tasks and Notes across web and offline clients | [Editor assets](apps/web/public/open-todo-zero), [host services](apps/web/utils/todo) and [sync worker](scripts/sync/workspace-sync.mjs) |
 | Calendars, bookings or AI assistant rules | [Calendar](apps/web/utils/calendar), [scheduling](packages/scheduling) and [assistant tools](apps/web/utils/ai/assistant) |
+| AI provider selection, retries or usage tracking | [Model requests](apps/web/utils/llms), [action routing](apps/web/utils/ai-routing) and [OpenRouter gateway](scripts/local-openrouter/gateway.mjs) |
+| Windows updates and performance tests | [Release builder](scripts/local-openrouter/release-build.mjs), [package storage](scripts/local-openrouter/release-storage.mjs) and [benchmarks](scripts/performance) |
 
 The [architecture guide](docs/ARCHITECTURE.md) maps the remaining services, explains how data crosses process boundaries, and lists build and regression commands.
 

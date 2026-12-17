@@ -12,6 +12,7 @@ import type {
   CalendarEvent,
   CalendarEventCancelInput,
   CalendarEventProvider,
+  CalendarConnectionParams,
   CalendarEventUpdateInput,
   CalendarEventWriteInput,
   CalendarEventWriteResult,
@@ -19,30 +20,18 @@ import type {
 import { findVideoConferenceLink } from "@/utils/calendar/video-conference-link";
 import type { Logger } from "@/utils/logger";
 
-export interface GoogleCalendarConnectionParams {
-  accessToken: string | null;
-  connectionId: string;
-  emailAccountId: string;
-  expiresAt: number | null;
-  refreshToken: string | null;
-}
-
 export class GoogleCalendarEventProvider implements CalendarEventProvider {
-  private readonly connection: GoogleCalendarConnectionParams;
+  private readonly connection: CalendarConnectionParams;
   private readonly logger: Logger;
 
-  constructor(connection: GoogleCalendarConnectionParams, logger: Logger) {
+  constructor(connection: CalendarConnectionParams, logger: Logger) {
     this.connection = connection;
     this.logger = logger;
   }
 
   private async getClient(): Promise<calendar_v3.Calendar> {
     return getCalendarClientWithRefresh({
-      accessToken: this.connection.accessToken,
-      refreshToken: this.connection.refreshToken,
-      expiresAt: this.connection.expiresAt,
-      emailAccountId: this.connection.emailAccountId,
-      connectionId: this.connection.connectionId,
+      ...this.connection,
       logger: this.logger,
     });
   }

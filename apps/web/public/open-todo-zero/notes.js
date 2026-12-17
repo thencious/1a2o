@@ -70,60 +70,14 @@ function reorder(id, targetId, after) {
   save();
   render();
 }
-const editor = new (window.WorkspaceEditor || toastui.Editor)({
+const editor = window.WorkspaceRuntime.createEditor({
+  el: $("editor-mount"),
+  actions: $("note-editor-actions"),
+  sourceToggle: $("source-toggle"),
+  label: "Note text",
   documents: () => notes.filter((note) => !note.recoveredFrom),
   openDocument: (id) => open(id),
-  el: $("editor-mount"),
-  height: "100%",
-  minHeight: "200px",
-  initialValue: "",
-  // The rich-text fallback serializes literal list markers as escaped text.
-  // Keep the original Markdown if the live preview editor fails to load.
-  initialEditType: "markdown",
-  previewStyle: "tab",
-  hideModeSwitch: true,
-  autofocus: false,
-  theme: "dark",
-  usageStatistics: false,
-  placeholder: "",
-  toolbarItems: [
-    ["heading", "bold", "italic"],
-    ["ul", "ol", "task"],
-    ["link", "code", "quote"],
-  ],
-  linkAttributes: { target: "_blank", rel: "noopener noreferrer" },
-  customHTMLSanitizer: (html) => DOMPurify.sanitize(html),
 });
-const hasLivePreview = Boolean($("editor-mount").querySelector(".cm-editor"));
-$("source-toggle").hidden = !hasLivePreview;
-$("editor-mount")
-  .querySelector(".toastui-editor-defaultUI-toolbar")
-  .append($("note-editor-actions"));
-$("editor-mount").addEventListener(
-  "keydown",
-  (event) => {
-    if (
-      event.isComposing ||
-      event.altKey ||
-      event.shiftKey ||
-      !event.ctrlKey ||
-      event.key.toLowerCase() !== "y" ||
-      !event.target.closest('[contenteditable="true"]')
-    )
-      return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    editor.exec("redo");
-  },
-  true,
-);
-$("editor-mount")
-  .querySelectorAll('[contenteditable="true"]')
-  .forEach((element) => {
-    element.setAttribute("aria-label", "Note text");
-    element.setAttribute("role", "textbox");
-    element.setAttribute("aria-multiline", "true");
-  });
 function current() {
   return notes.find((note) => note.id === selected && !note.recoveredFrom);
 }
@@ -287,21 +241,10 @@ function open(id) {
   render();
   if (!note) return;
   loading = true;
-  if (note.notes.trim()) editor.setMarkdown(noteDocument(note.notes), false);
-  else editor.setMarkdown("# ", false);
+  editor.setMarkdown(note.notes.trim() ? noteDocument(note.notes) : "# ");
   loading = false;
   count();
   updateButton();
-}
-function _focusEditor() {
-  const mode = $("editor-mount").querySelector(".cm-editor")
-    ? ".cm-editor"
-    : editor.isMarkdownMode()
-      ? ".toastui-editor-md-container"
-      : ".toastui-editor-ww-container";
-  $("editor-mount")
-    .querySelector(`${mode} [contenteditable="true"]`)
-    ?.focus({ preventScroll: true });
 }
 $("editor-mount").addEventListener(
   "pointerdown",
@@ -309,7 +252,7 @@ $("editor-mount").addEventListener(
     if (
       !current() ||
       current().notes.trim() ||
-      event.target.closest(".toastui-editor-toolbar")
+      event.target.closest(".editor-toolbar")
     )
       return;
     event.preventDefault();
@@ -436,13 +379,6 @@ $("clear-date-filter").onclick = () => {
   $("notes-date-from").value = "";
   $("notes-date-to").value = "";
   saveView();
-};
-$("source-toggle").onclick = () => {
-  const source = !editor.isMarkdownMode();
-  editor.changeMode(source ? "markdown" : "wysiwyg", true);
-  $("source-toggle").setAttribute("aria-pressed", String(source));
-  $("source-toggle").title = source ? "Formatted editor" : "Markdown";
-  $("source-toggle").setAttribute("aria-label", $("source-toggle").title);
 };
 $("delete-note").onclick = () => {
   const note = current();

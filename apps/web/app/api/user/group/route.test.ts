@@ -37,7 +37,7 @@ describe("user/group route", () => {
           items: 3,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.group.findMany>>);
+    ]);
 
     const request = new NextRequest("http://localhost:3000/api/user/group");
 

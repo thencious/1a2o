@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 export function useListSelection() {
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
@@ -25,8 +25,17 @@ export function useListSelection() {
   }
   return {
     selectedIds,
-    selectRow,
-    selectContextRow,
+    rowProps(id: string, focusedId: string | undefined, open: () => void) {
+      return {
+        "aria-current": id === focusedId || undefined,
+        "aria-pressed": selectedIds.has(id),
+        onClick(event: MouseEvent<HTMLButtonElement>) {
+          selectRow(id, focusedId, event);
+          open();
+        },
+        onContextMenu: () => selectContextRow(id),
+      };
+    },
     clearSelection: () => setSelectedIds(new Set()),
   };
 }

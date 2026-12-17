@@ -10,11 +10,9 @@ import type { ProviderChange } from "@inboxzero/mail-core/sync";
 import type { MailStore } from "@inboxzero/mail-core/ports/mail-store";
 import type { SqliteDriver } from "@inboxzero/mail-sqlite/driver";
 import { createSqliteMailStore } from "@inboxzero/mail-sqlite/store";
-import {
-  MAIL_ENGINE_OPFS_DIRECTORY,
-  createWasmSqliteDriver,
-  wipeOpfsMailEngine,
-} from "./wasm-sqlite";
+import { assertIndependentBindings } from "@inboxzero/mail-sqlite/test-support/driver-contract";
+import { createWasmSqliteDriver } from "./wasm-sqlite";
+import { MAIL_ENGINE_OPFS_DIRECTORY, wipeOpfsMailEngine } from "./opfs";
 
 const inboxQuery = {
   accountIds: ["acc-1"],
@@ -25,6 +23,14 @@ const inboxQuery = {
 };
 
 describe("browser wasm sqlite driver", () => {
+  it("recovers from a failed statement without carrying over bindings", async () => {
+    const driver = await createWasmSqliteDriver({ persist: false });
+    try {
+      await assertIndependentBindings(driver);
+    } finally {
+      await driver.close();
+    }
+  });
   it("runs the shared store on an in-memory sqlite-wasm database", async () => {
     const driver = await createWasmSqliteDriver({ persist: false });
     const store = await createSqliteMailStore(driver);

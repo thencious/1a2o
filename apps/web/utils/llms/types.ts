@@ -31,3 +31,10 @@ export type EmailAccountWithAI = Prisma.EmailAccountGetPayload<{
     };
   };
 }>;
+
+export type GenerationContext = {
+  label: string;
+  userId?: string;
+  userEmail: string;
+  emailAccountId: string;
+};

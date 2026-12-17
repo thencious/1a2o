@@ -26,28 +26,26 @@ vi.mock("@/utils/prisma", () => ({
   },
 }));
 
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _name: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-      ) => Promise<Response>,
-    ) =>
-    (request: NextRequest) =>
-      handler(
-        Object.assign(request, {
-          auth: { emailAccountId: "email-account-id" },
-          emailProvider: {
-            name: "google",
-            getLabels: mockGetLabels,
-            getThreadsWithQuery: mockGetThreadsWithQuery,
-            searchThreads: mockSearchThreads,
-          },
-          logger: { error: vi.fn() },
-        }),
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    {
+      name: "google",
+      getLabels: mockGetLabels,
+      getThreadsWithQuery: mockGetThreadsWithQuery,
+      searchThreads: mockSearchThreads,
+    },
+    {
+      auth: {
+        emailAccountId: "email-account-id",
+        userId: "user-1",
+        email: "user@example.com",
+      },
+    },
+  );
+});
 
 import { GET } from "./route";
 

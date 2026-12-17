@@ -23,6 +23,7 @@ const serwistState = vi.hoisted(() => ({
 }));
 
 vi.mock("@/providers/EmailAccountProvider", () => ({
+  EmailAccountProvider: ({ children }: { children: ReactNode }) => children,
   useAccount: () => ({ emailAccountId: "account-test" }),
 }));
 vi.mock("@/utils/error", () => ({ captureException: vi.fn() }));

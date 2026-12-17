@@ -2,7 +2,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ListThread } from "./types";
+import { indexMailRows, type ListThread } from "./types";
 import { useThreadActions } from "./use-thread-actions";
 import { admissionRejectionCopy } from "@/utils/mail-engine/admission-notice";
 
@@ -140,6 +140,22 @@ describe("useThreadActions", () => {
     );
   });
 
+  it("does not retain stale targets when a filtered list replaces the previous rows", async () => {
+    const { result, rerender } = renderHook(
+      ({ threads }: { threads: ListThread[] }) =>
+        useThreadActions({
+          emailAccountId: "account",
+          rows: indexMailRows(threads, "account"),
+        }),
+      { initialProps: { threads: [createThread(["INBOX"])] } },
+    );
+    rerender({ threads: [] });
+    await act(async () => {
+      expect(await result.current.archive(["thread"])).toEqual([]);
+    });
+    expect(mail.client.submitConversations).not.toHaveBeenCalled();
+  });
+
   it("does not archive a missing row", async () => {
     const { result } = renderActions({ threads: [] });
     await act(() => result.current.archive(["missing-thread"]));
@@ -180,7 +196,7 @@ function renderActions({
   return renderHook(() =>
     useThreadActions({
       emailAccountId: "account",
-      threads,
+      rows: indexMailRows(threads, "account"),
     }),
   );
 }
@@ -188,6 +204,7 @@ function renderActions({
 function createThread(labelIds: string[], id = "thread"): ListThread {
   return {
     id,
+    participantMessages: undefined,
     messageIds: [`${id}-message`],
     snippet: "snippet",
     plan: undefined,
@@ -201,7 +218,14 @@ function createThread(labelIds: string[], id = "thread"): ListThread {
         date: "0",
         internalDate: "0",
         labelIds,
-        headers: { subject: "Subject" },
+        parentFolderId: undefined,
+        hasAttachment: false,
+        headers: {
+          subject: "Subject",
+          from: "sender@example.com",
+          to: "user@example.com",
+          date: "0",
+        },
       },
     ],
   };

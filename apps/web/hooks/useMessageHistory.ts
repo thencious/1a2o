@@ -139,23 +139,26 @@ export function useMessageHistory(
     [mutate, readPage],
   );
 
-  const updateMessage = (
-    chatId: string,
-    messageId: string,
-    update: (message: ChatMessage) => ChatMessage,
-  ) =>
-    mutate(
-      (current) =>
-        current && {
-          ...current,
-          items: current.items.map((message) =>
-            message.id === messageId && message.chatId === chatId
-              ? update(message)
-              : message,
-          ),
-        },
-      { revalidate: false },
-    );
+  const updateMessage = useCallback(
+    (
+      chatId: string,
+      messageId: string,
+      update: (message: ChatMessage) => ChatMessage,
+    ) =>
+      mutate(
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((message) =>
+              message.id === messageId && message.chatId === chatId
+                ? update(message)
+                : message,
+            ),
+          },
+        { revalidate: false },
+      ),
+    [mutate],
+  );
 
   return {
     history,

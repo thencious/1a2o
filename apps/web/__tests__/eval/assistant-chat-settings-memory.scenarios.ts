@@ -24,7 +24,7 @@ export type SettingsMemoryScenarioExpectation =
   | {
       kind: "assistant_settings";
       changes: AssistantSettingsChangeExpectation[];
-      forbiddenTools: string[];
+      forbiddenTools?: string[];
       requiredCapabilities?: string[];
     }
   | {

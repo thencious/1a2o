@@ -34,9 +34,9 @@ describe("OAuth registration recovery", () => {
       integration = { ...integration, ...update };
       return integration as never;
     });
-    vi.mocked(discoverOAuthProtectedResourceMetadata).mockResolvedValue(
-      undefined,
-    );
+    vi.mocked(discoverOAuthProtectedResourceMetadata).mockResolvedValue({
+      resource: "https://mcp.notion.com/mcp",
+    });
     vi.mocked(discoverAuthorizationServerMetadata).mockResolvedValue({
       issuer: "https://mcp.notion.com",
       authorization_endpoint: "https://mcp.notion.com/authorize",
@@ -46,6 +46,7 @@ describe("OAuth registration recovery", () => {
     });
     vi.mocked(registerClient).mockResolvedValue({
       client_id: "registered-client",
+      redirect_uris: ["https://example.com/oauth/callback"],
     });
     vi.mocked(startAuthorization).mockResolvedValue({
       authorizationUrl: new URL(

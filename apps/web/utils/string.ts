@@ -1,8 +1,17 @@
-import * as he from "he";
+// Escaping plain text only needs these six symbols. Keep the full HTML
+// entity database on the paths that actually decode incoming markup.
+const escapes: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#x27;",
+  "`": "&#x60;",
+};
 
 export function escapeHtml(text: string | null | undefined): string {
   if (!text) return "";
-  return he.escape(text);
+  return text.replace(/[&<>"'`]/g, (symbol) => escapes[symbol]);
 }
 
 // Blank lines separate paragraphs, single newlines become line breaks. Escaped

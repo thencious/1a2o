@@ -7,12 +7,8 @@ import { toast } from "sonner";
 import { toastUndo } from "@/components/Toast";
 import { getShortcutHint } from "@/lib/shortcuts/registry";
 import { randomUuid } from "@/utils/uuid";
-import {
-  getListThreadEmailAccountId,
-  getListThreadKey,
-  getListThreadMessageIds,
-  type ListThread,
-} from "./types";
+import { getListThreadMessageIds, type indexMailRows } from "./types";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useOptionalMailClient } from "@inboxzero/mail-react/MailEngineProvider";
 import {
   mutationPayloadToChange,
@@ -42,52 +38,38 @@ type UndoableBatch = {
 export function useThreadActions({
   emailAccountId,
   readerTarget,
-  threads,
+  rows,
 }: {
   emailAccountId: string;
   readerTarget?: ThreadActionTarget;
-  threads: ListThread[];
+  rows: ReturnType<typeof indexMailRows>;
 }) {
   const lastAction = useRef<UndoableBatch | null>(null);
   const retainedEmailAccountId = useRef(emailAccountId);
-  const listTargetsByKey = useRef(new Map<string, ThreadActionTarget>());
-  const activeReaderTarget = useRef<ThreadActionTarget | undefined>(undefined);
   const client = useOptionalMailClient();
   useEffect(() => {
     if (retainedEmailAccountId.current !== emailAccountId) {
       retainedEmailAccountId.current = emailAccountId;
-      listTargetsByKey.current.clear();
       lastAction.current = null;
     }
-    activeReaderTarget.current = readerTarget?.messageIds.length
-      ? readerTarget
-      : undefined;
-    for (const thread of threads) {
-      const messageIds = [...new Set(getListThreadMessageIds(thread))];
-      if (!messageIds.length) continue;
-      const key = getListThreadKey(thread);
-      listTargetsByKey.current.set(key, {
-        emailAccountId: getListThreadEmailAccountId(thread, emailAccountId),
-        key,
-        messageIds,
-        threadId: thread.id,
-      });
-    }
-  }, [emailAccountId, readerTarget, threads]);
+  }, [emailAccountId]);
 
-  const resolveTargets = useCallback(
-    (threadKeys: string[]) =>
-      threadKeys
-        .map((key) => {
-          const listTarget = listTargetsByKey.current.get(key);
-          if (listTarget) return listTarget;
-          return activeReaderTarget.current?.key === key
-            ? activeReaderTarget.current
-            : undefined;
-        })
-        .filter((target): target is ThreadActionTarget => Boolean(target)),
-    [],
-  );
+  const resolveTargets = useStableCallback((threadKeys: string[]) => {
+    const targets: ThreadActionTarget[] = [];
+    for (const key of threadKeys) {
+      const row = rows.get(key);
+      if (row) {
+        const messageIds = [...new Set(getListThreadMessageIds(row.thread))];
+        if (messageIds.length) {
+          targets.push({ ...row.selection, key, messageIds });
+          continue;
+        }
+      }
+      if (readerTarget?.key === key && readerTarget.messageIds.length)
+        targets.push(readerTarget);
+    }
+    return targets;
+  });
 
   const enqueueTargets = useCallback(
     async (

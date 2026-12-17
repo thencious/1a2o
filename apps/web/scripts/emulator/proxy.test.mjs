@@ -132,7 +132,8 @@ test("proxy drains before closing a held incomplete connection within a bounded 
     socket.write(
       "POST /held HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\nx",
     );
-    child.kill("SIGTERM");
+    if (process.platform === "win32") child.send("drain");
+    else child.kill("SIGTERM");
     assert.deepEqual(await bounded(exited), [0, null]);
   } finally {
     socket.destroy();
@@ -197,7 +198,7 @@ async function startProxy(upstreamPort) {
       "0",
       `http://127.0.0.1:${upstreamPort}`,
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["ignore", "pipe", "pipe", "ipc"] },
   );
   const exited = once(child, "exit");
   const lines = createInterface({ input: child.stdout });

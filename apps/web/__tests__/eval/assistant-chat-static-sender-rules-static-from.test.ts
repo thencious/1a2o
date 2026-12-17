@@ -280,7 +280,7 @@ function isCreateRuleInput(input: unknown): input is CreateRuleInput {
 
 function usesStaticFromOnlyForSenders(
   createCall: CreateRuleInput | null,
-  expectedSenders: string[],
+  expectedSenders: readonly string[],
 ) {
   return (
     usesStaticFromForSenders(createCall, expectedSenders) &&
@@ -290,7 +290,7 @@ function usesStaticFromOnlyForSenders(
 
 function usesStaticFromForSenders(
   createCall: CreateRuleInput | null,
-  expectedSenders: string[],
+  expectedSenders: readonly string[],
 ) {
   if (!createCall) return false;
 

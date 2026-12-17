@@ -1,3 +1,5 @@
+import { mock } from "vitest-mock-extended";
+import type { OutlookClient } from "@/utils/outlook/client";
 import type { Message } from "@microsoft/microsoft-graph-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as outlookMessageModule from "@/utils/outlook/message";
@@ -333,7 +335,7 @@ describe("OutlookProvider.searchMessages", () => {
   it("resolves a full folder path when leaf names are duplicated", async () => {
     const query = vi
       .spyOn(outlookMessageModule, "queryBatchMessages")
-      .mockResolvedValue({ messages: [] });
+      .mockResolvedValue({ messages: [], nextPageToken: undefined });
     const provider = new OutlookProvider(
       createMockOutlookClient([]),
       createTestLogger(),
@@ -367,7 +369,7 @@ describe("OutlookProvider.searchMessages", () => {
   it("preserves categories as category filters", async () => {
     const query = vi
       .spyOn(outlookMessageModule, "queryBatchMessages")
-      .mockResolvedValueOnce({ messages: [] });
+      .mockResolvedValueOnce({ messages: [], nextPageToken: undefined });
     const provider = new OutlookProvider(
       createMockOutlookClient([]),
       createTestLogger(),
@@ -421,7 +423,7 @@ describe("OutlookProvider.searchMessages", () => {
   it("accepts an exact folder ID when folder and category names collide", async () => {
     const query = vi
       .spyOn(outlookMessageModule, "queryBatchMessages")
-      .mockResolvedValue({ messages: [] });
+      .mockResolvedValue({ messages: [], nextPageToken: undefined });
     const provider = new OutlookProvider(
       createMockOutlookClient([]),
       createTestLogger(),
@@ -458,8 +460,7 @@ describe("OutlookProvider.searchMessages", () => {
 describe("OutlookProvider.updateDraft", () => {
   it("does not write a draft that has been sent or deleted", async () => {
     const patch = vi.fn();
-    const client = createMockOutlookClient([]);
-    client.getClient = () => ({ api: () => ({ patch }) });
+    const client = createMockOutlookClient([], { request: () => ({ patch }) });
     const provider = new OutlookProvider(client, createTestLogger());
     vi.spyOn(provider, "getDraftReferenceForMessage").mockResolvedValue(null);
     await expect(
@@ -471,9 +472,8 @@ describe("OutlookProvider.updateDraft", () => {
   it("does not update a message when the Drafts folder cannot be verified", async () => {
     getFolderIdsMock.mockResolvedValueOnce({});
     const patch = vi.fn();
-    const client = createMockOutlookClient([]);
-    client.getClient = () => ({
-      api: () => ({
+    const client = createMockOutlookClient([], {
+      request: () => ({
         get: async () => ({
           id: "message-1",
           parentFolderId: "sent-folder-id",
@@ -520,8 +520,9 @@ describe("OutlookProvider.updateDraft", () => {
   it("clears draft fields and updates recipients", async () => {
     const patch = vi.fn().mockResolvedValue({});
     const header = vi.fn().mockReturnValue({ patch });
-    const client = createMockOutlookClient([]);
-    client.getClient = () => ({ api: () => ({ header, patch }) });
+    const client = createMockOutlookClient([], {
+      request: () => ({ header, patch }),
+    });
     const provider = new OutlookProvider(client, createTestLogger());
     vi.spyOn(provider, "getDraftReferenceForMessage").mockResolvedValue({
       id: "draft-1",
@@ -818,7 +819,7 @@ describe("OutlookProvider snapshot mutations", () => {
     ["untrashMessages", "inbox"],
   ] as const)("%s moves each unique captured message", async (method, destinationId) => {
     const post = vi.fn().mockResolvedValue({});
-    const api = vi.fn(() => ({ post }));
+    const api = vi.fn((_path: string) => ({ post }));
     const provider = new OutlookProvider(
       { getClient: () => ({ api }) } as never,
       createTestLogger(),
@@ -867,7 +868,7 @@ describe("OutlookProvider snapshot mutations", () => {
 
   it("patches read state on each unique captured message", async () => {
     const patch = vi.fn().mockResolvedValue({});
-    const api = vi.fn(() => ({ patch }));
+    const api = vi.fn((_path: string) => ({ patch }));
     const provider = new OutlookProvider(
       { getClient: () => ({ api }) } as never,
       createTestLogger(),
@@ -885,7 +886,7 @@ describe("OutlookProvider snapshot mutations", () => {
 
   it("archives captured messages when an optional provider label is supplied", async () => {
     const post = vi.fn().mockResolvedValue({});
-    const api = vi.fn(() => ({ post }));
+    const api = vi.fn((_path: string) => ({ post }));
     const provider = new OutlookProvider(
       { getClient: () => ({ api }) } as never,
       createTestLogger(),
@@ -2217,6 +2218,7 @@ function createMockOutlookClient(
           "@odata.nextLink"?: string;
         })
     >;
+    request?: () => object;
     batchPost?: (body: {
       requests: Array<{ id: string; method: string; url: string }>;
     }) => {
@@ -2239,9 +2241,10 @@ function createMockOutlookClient(
   const selectLog: string[] = [];
   const countLog: boolean[] = [];
 
-  return {
+  return Object.assign(mock<OutlookClient>(), {
     getClient: () => ({
       api: (apiPath: string) => {
+        if (options?.request) return options.request();
         let filterValue: string | undefined;
         let searchValue: string | undefined;
         let orderbyValue: string | undefined;
@@ -2309,7 +2312,7 @@ function createMockOutlookClient(
     getRequestLog: () => requestLog,
     getSelectLog: () => selectLog,
     getCountLog: () => countLog,
-  } as any;
+  });
 }
 
 function createMessage(input: {

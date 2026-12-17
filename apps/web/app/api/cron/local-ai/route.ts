@@ -4,21 +4,22 @@ import { withError } from "@/utils/middleware";
 import { isValidInternalApiKey } from "@/utils/internal-api";
 import prisma from "@/utils/prisma";
 import { createEmailProvider } from "@/utils/email/provider";
-import { runRules } from "@/utils/ai/choose-rule/run-rules";
 import { ActionType, SystemType } from "@/generated/prisma/enums";
-import {
-  getRuleConfig,
-  STANDARD_CATEGORY_SYSTEM_TYPES,
-} from "@/utils/rule/consts";
-import { upsertSystemRule } from "@/utils/rule/rule";
-import { resolveLabelNameAndId } from "@/utils/label/resolve-label";
-import { defaultCategory } from "@/utils/categories";
-import { categorizeSender } from "@/utils/categorize/senders/categorize";
 import { canonicalizeEmailAddress } from "@/utils/email";
 import { internalDateToDate } from "@/utils/date";
-import { tagBackfillBatch } from "@/utils/ai/choose-rule/batch-tagging";
-import { getGmailClientForEmail } from "@/utils/email-account-client";
-import { isGoogleProvider } from "@/utils/email/provider-types";
+
+// ID-only polling shares this route with the much less frequent rule actions.
+const loadRuleSetup = () =>
+  Promise.all([
+    import("@/utils/rule/consts"),
+    import("@/utils/rule/rule"),
+    import("@/utils/label/resolve-label"),
+    import("@/utils/categories"),
+  ]);
+const loadBatchTagging = () => import("@/utils/ai/choose-rule/batch-tagging");
+const loadRuleRunner = () => import("@/utils/ai/choose-rule/run-rules");
+const loadSenderCategory = () =>
+  import("@/utils/categorize/senders/categorize");
 
 export const maxDuration = 300;
 
@@ -55,7 +56,30 @@ export const POST = withError("cron/local-ai", async (request) => {
     logger: request.logger,
   });
 
+  if (body.operation === "arrivals" && provider.getIncomingMessageIds) {
+    if (body.after === undefined)
+      return NextResponse.json(
+        { error: "Arrival cutoff required" },
+        { status: 400 },
+      );
+    const page = await provider.getIncomingMessageIds({
+      after: new Date(body.after),
+      pageToken: body.cursor,
+    });
+    const receivedAt = Date.now();
+    return NextResponse.json({
+      messages: page.messages.map((message) => ({ ...message, receivedAt })),
+      nextCursor: page.nextPageToken ?? null,
+    });
+  }
+
   if (body.operation === "setup") {
+    const [
+      { getRuleConfig, STANDARD_CATEGORY_SYSTEM_TYPES },
+      { upsertSystemRule },
+      { resolveLabelNameAndId },
+      { defaultCategory },
+    ] = await loadRuleSetup();
     const types = [
       ...STANDARD_CATEGORY_SYSTEM_TYPES,
       SystemType.FYI,
@@ -124,41 +148,9 @@ export const POST = withError("cron/local-ai", async (request) => {
     return NextResponse.json({ configured: true, ruleCount: types.length });
   }
 
-  if (
-    body.operation === "arrivals" &&
-    isGoogleProvider(emailAccount.account.provider)
-  ) {
-    if (body.after === undefined)
-      return NextResponse.json(
-        { error: "Arrival cutoff required" },
-        { status: 400 },
-      );
-    const gmail = await getGmailClientForEmail({
-      emailAccountId: emailAccount.id,
-      logger: request.logger,
-    });
-    const page = await gmail.users.messages.list(
-      {
-        userId: "me",
-        maxResults: 100,
-        pageToken: body.cursor,
-        q: `after:${Math.floor(body.after / 1000) - 1} -in:sent -in:drafts -in:spam -in:trash`,
-      },
-      { timeout: 10_000 },
-    );
-    return NextResponse.json({
-      messages: (page.data.messages ?? [])
-        .filter((message) => message.id && message.threadId)
-        .map((message) => ({
-          id: message.id!,
-          threadId: message.threadId!,
-          receivedAt: Date.now(),
-        })),
-      nextCursor: page.data.nextPageToken ?? null,
-    });
-  }
   if (body.operation === "scan" || body.operation === "arrivals") {
     const page = await provider.getMessagesWithPagination({
+      format: "metadata",
       maxResults: 10,
       pageToken: body.cursor,
       inboxOnly: false,
@@ -186,6 +178,7 @@ export const POST = withError("cron/local-ai", async (request) => {
         { error: "Batch IDs required" },
         { status: 400 },
       );
+    const { tagBackfillBatch } = await loadBatchTagging();
     return NextResponse.json(
       await tagBackfillBatch({
         emailAccount,
@@ -225,6 +218,7 @@ export const POST = withError("cron/local-ai", async (request) => {
       ),
     }))
     .filter((rule) => rule.actions.length > 0);
+  const { runRules } = await loadRuleRunner();
   const results = await runRules({
     emailAccount,
     provider,
@@ -249,7 +243,10 @@ export const POST = withError("cron/local-ai", async (request) => {
       },
       select: { id: true },
     });
-    if (!known) await categorizeSender(sender, emailAccount, provider);
+    if (!known) {
+      const { categorizeSender } = await loadSenderCategory();
+      await categorizeSender(sender, emailAccount, provider);
+    }
   }
   return NextResponse.json({
     processed: results.every(

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import {
   cleanup,
   fireEvent,
@@ -11,10 +12,10 @@ import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailClient } from "@inboxzero/mail-core/engine";
 import { MailEngineProvider } from "@inboxzero/mail-react/MailEngineProvider";
-import { env } from "@/env";
 import { ComposeContactRecipientField } from "./ComposeContactRecipientField";
 
-vi.mock("@/env", () => ({ env: { NEXT_PUBLIC_CONTACTS_ENABLED: false } }));
+const env = vi.hoisted(() => ({ NEXT_PUBLIC_CONTACTS_ENABLED: false }));
+vi.mock("@/env", () => ({ env }));
 const local = vi.fn();
 const api = vi.fn();
 const pending = vi.fn();
@@ -24,14 +25,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  stubResizeObserver();
   local.mockResolvedValue([
     { name: "Jane Local", emailAddress: "jane@example.com" },
   ]);

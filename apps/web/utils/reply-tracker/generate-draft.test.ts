@@ -21,19 +21,7 @@ vi.mock("@/utils/redis/reply", () => ({
   saveReply: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@/utils/prisma", () => ({
-  default: {
-    emailAccount: {
-      findUnique: vi.fn(),
-    },
-    knowledge: {
-      findMany: vi.fn().mockResolvedValue([]),
-    },
-    bookingLink: {
-      findMany: vi.fn().mockResolvedValue([]),
-    },
-  },
-}));
+vi.mock("@/utils/prisma");
 
 vi.mock("@/utils/referral/referral-code", () => ({
   getOrCreateReferralCode: vi.fn().mockResolvedValue({ code: "TEST123" }),
@@ -109,7 +97,8 @@ import {
   getRecordedMeetingContext,
   formatRecordedMeetingContextForPrompt,
 } from "@/utils/meeting-recorder/reply-context";
-import prisma from "@/utils/prisma";
+import { createMockEmailProvider } from "@/utils/__mocks__/email-provider";
+import prisma from "@/utils/__mocks__/prisma";
 import { getReplyWithConfidence, saveReply } from "@/utils/redis/reply";
 
 const logger = createTestLogger();
@@ -156,14 +145,14 @@ const createMockMessage = (): ParsedMessage =>
   }) as ParsedMessage;
 
 const createMockClient = (): EmailProvider =>
-  ({
+  createMockEmailProvider({
     getThreadMessages: vi.fn(),
     getPreviousConversationMessages: vi.fn().mockResolvedValue([]),
     getThreadsWithParticipant: vi.fn().mockResolvedValue([]),
-    isSentMessage: vi.fn((message: ParsedMessage) =>
-      message.labelIds?.includes("SENT"),
+    isSentMessage: vi.fn(
+      (message: ParsedMessage) => message.labelIds?.includes("SENT") ?? false,
     ),
-  }) as EmailProvider;
+  });
 
 const createMockEmailAccountSettings = (
   overrides: Partial<EmailAccountSignatureSettings> = {},
@@ -177,6 +166,8 @@ const createMockEmailAccountSettings = (
 describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.knowledge.findMany.mockResolvedValue([]);
+    prisma.bookingLink.findMany.mockResolvedValue([]);
   });
 
   it("escapes malicious HTML in AI-generated content while preserving signature HTML", async () => {
@@ -187,8 +178,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: maliciousAiOutput,
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings({
         includeReferralSignature: true,
         signature: userSignature,
@@ -239,7 +231,7 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
         },
       ],
     } as any);
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -271,7 +263,7 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
       attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -304,8 +296,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: maliciousAiOutput,
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -328,8 +321,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: maliciousAiOutput,
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -354,8 +348,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: normalAiOutput,
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -375,8 +370,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -395,8 +391,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Received the invoices. I will forward them for processing.",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings({
         signature: "<p>User Name<br>Team Lead</p>",
       }),
@@ -424,8 +421,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "What do you think about it?",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings({
         includeReferralSignature: true,
         signature: "Cheers!<br>Barbara",
@@ -450,8 +448,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
       reply:
         "Thanks for reaching out.\n\nUse [the login page](https://example.com/login) or email [support](mailto:help@example.com).",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings({ allowHiddenAiDraftLinks: true }),
     );
 
@@ -480,8 +479,9 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
       reply:
         "Thanks for reaching out.\n\nUse [the login page](https://example.com/login) or email [support](mailto:help@example.com).",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings({ allowHiddenAiDraftLinks: false }),
     );
 
@@ -503,14 +503,17 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
 describe("fetchMessagesAndGenerateDraft - thread ordering", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.knowledge.findMany.mockResolvedValue([]);
+    prisma.bookingLink.findMany.mockResolvedValue([]);
   });
 
   it("normalizes newest-first provider thread messages to chronological order before drafting", async () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Draft reply",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -558,6 +561,7 @@ describe("fetchMessagesAndGenerateDraft - thread ordering", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Draft reply",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
 
     const currentMessage = createMockMessage();
@@ -601,6 +605,7 @@ describe("fetchMessagesAndGenerateDraft - thread ordering", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Draft reply",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
 
     const currentMessage = createMockMessage();
@@ -625,6 +630,7 @@ describe("fetchMessagesAndGenerateDraft - thread ordering", () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Draft reply",
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
+      attribution: null,
     });
 
     const currentMessage = createMockMessage();
@@ -774,6 +780,8 @@ describe("fetchMessagesAndGenerateDraft - thread ordering", () => {
 describe("fetchMessagesAndGenerateDraftWithConfidenceThreshold", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.knowledge.findMany.mockResolvedValue([]);
+    prisma.bookingLink.findMany.mockResolvedValue([]);
     vi.mocked(getReplyWithConfidence).mockResolvedValue(null);
     vi.mocked(selectDraftAttachmentsForRule).mockResolvedValue({
       selectedAttachments: [],
@@ -821,6 +829,8 @@ describe("fetchMessagesAndGenerateDraftWithConfidenceThreshold", () => {
     vi.mocked(getReplyWithConfidence).mockResolvedValue({
       reply: "Old cached draft",
       confidence: DraftReplyConfidence.ALL_EMAILS,
+      attribution: null,
+      draftContextMetadata: null,
     });
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Fresh draft",
@@ -842,7 +852,7 @@ describe("fetchMessagesAndGenerateDraftWithConfidenceThreshold", () => {
         },
       ],
     } as any);
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
 
@@ -961,7 +971,7 @@ describe("fetchMessagesAndGenerateDraftWithConfidenceThreshold", () => {
         pipelineVersion: DRAFT_PIPELINE_VERSION,
       },
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(
+    prisma.emailAccount.findUnique.mockResolvedValue(
       createMockEmailAccountSettings(),
     );
     vi.mocked(saveReply).mockRejectedValueOnce(new Error("redis unavailable"));
@@ -1017,7 +1027,7 @@ reason: Matched the requested property packet
       confidence: DraftReplyConfidence.HIGH_CONFIDENCE,
       attribution: null,
     });
-    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue({
+    prisma.emailAccount.findUnique.mockResolvedValue({
       includeReferralSignature: false,
       signature: null,
     } as any);

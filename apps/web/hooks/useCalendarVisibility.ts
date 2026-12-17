@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { useUser } from "@/hooks/useUser";
-import { getArchivedCalendars } from "@/utils/calendar/calendar-archive";
+import { previouslyHiddenCalendarIds } from "@/utils/calendar/calendar-archive";
 import { saveCalendarVisibilityAction } from "@/utils/actions/calendar-visibility";
 import {
   calendarVisibility,
@@ -41,37 +41,40 @@ export function useCalendarVisibility(calendars: MonthCalendar[]) {
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
-  async function save(change: z.infer<typeof changeCalendarVisibility>) {
-    setSaving(true);
-    setSaveError(undefined);
-    try {
-      const result = await saveCalendarVisibilityAction(change);
-      if (!result?.data)
-        throw new Error(
-          result?.serverError ?? "Could not save calendar preferences.",
-        );
+  const save = useCallback(
+    async (change: z.infer<typeof changeCalendarVisibility>) => {
+      setSaving(true);
+      setSaveError(undefined);
       try {
-        localStorage.setItem(storageKey, JSON.stringify(result.data));
-      } catch {}
-      await mutate(result.data, { revalidate: false });
-    } catch (error) {
-      setSaveError(
-        error instanceof Error
-          ? error.message
-          : "Could not save calendar preferences.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
+        const result = await saveCalendarVisibilityAction(change);
+        if (!result?.data)
+          throw new Error(
+            result?.serverError ?? "Could not save calendar preferences.",
+          );
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(result.data));
+        } catch {}
+        await mutate(result.data, { revalidate: false });
+      } catch (error) {
+        setSaveError(
+          error instanceof Error
+            ? error.message
+            : "Could not save calendar preferences.",
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    [mutate, storageKey],
+  );
   useEffect(() => {
     if (data?.visibleIds !== null || !calendars.length || saving || saveError)
       return;
-    const archived = getArchivedCalendars();
+    const archived = previouslyHiddenCalendarIds();
     save({
       operation: "initialize",
       ids: calendars
-        .filter((calendar) => !archived.includes(calendar.id))
+        .filter((calendar) => !archived.has(calendar.id))
         .map((calendar) => calendar.id),
     });
   }, [data, calendars, saving, saveError, save]);

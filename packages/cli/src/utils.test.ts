@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
@@ -768,8 +768,22 @@ describe("syncManagedComposeEnv", () => {
 
     syncManagedComposeEnv({ envFile: appEnv, repoRoot });
 
-    expect(readFileSync(join(repoRoot, ".env"), "utf-8")).toBe("FOO=bar\n");
-    expect(readlinkSync(join(repoRoot, ".env"))).toBe("apps/web/.env");
+    const rootEnv = join(repoRoot, ".env");
+    expect(readFileSync(rootEnv, "utf-8")).toBe("FOO=bar\n");
+    if (lstatSync(rootEnv).isSymbolicLink()) {
+      expect(resolve(repoRoot, readlinkSync(rootEnv))).toBe(appEnv);
+    } else {
+      expect(vi.mocked(symlinkSync).mock.results.at(-1)).toMatchObject({
+        type: "throw",
+        value: { code: "EPERM" },
+      });
+      expect(
+        JSON.parse(readFileSync(`${rootEnv}.inbox-zero-managed`, "utf8")),
+      ).toMatchObject({
+        kind: "copy",
+        source: join("apps", "web", ".env"),
+      });
+    }
   });
 
   it("refreshes a managed copied root env after later updates", () => {
@@ -848,17 +862,18 @@ describe("syncManagedComposeEnv", () => {
     directories.push(repoRoot);
     const appDir = join(repoRoot, "apps", "web");
     const appEnv = join(appDir, ".env");
-    const manualEnv = join(repoRoot, ".env.manual");
     const rootEnv = join(repoRoot, ".env");
 
     mkdirSync(appDir, { recursive: true });
     writeFileSync(appEnv, "FOO=managed\n");
-    writeFileSync(manualEnv, "FOO=manual\n");
-    symlinkSync(".env.manual", rootEnv);
+    const manualEnv = unmanagedLink(repoRoot, ".env.manual", "FOO=manual\n");
 
-    syncManagedComposeEnv({ envFile: appEnv, repoRoot });
+    expect(syncManagedComposeEnv({ envFile: appEnv, repoRoot })).toBeTruthy();
 
-    expect(readFileSync(rootEnv, "utf-8")).toBe("FOO=manual\n");
+    expect(resolve(repoRoot, readlinkSync(rootEnv))).toBe(
+      join(repoRoot, ".env.manual"),
+    );
+    expect(readFileSync(manualEnv, "utf-8")).toBe("FOO=manual\n");
   });
 
   it("preserves a retargeted symlink even when an old marker remains", () => {
@@ -871,11 +886,13 @@ describe("syncManagedComposeEnv", () => {
     mkdirSync(appDir, { recursive: true });
     writeFileSync(appEnv, "FOO=managed\n");
     writeFileSync(join(repoRoot, ".env.inbox-zero-managed"), "apps/web/.env");
-    symlinkSync(".env.previous", rootEnv);
+    unmanagedLink(repoRoot, ".env.previous");
 
     syncManagedComposeEnv({ envFile: appEnv, repoRoot });
 
-    expect(readlinkSync(rootEnv)).toBe(".env.previous");
+    expect(resolve(repoRoot, readlinkSync(rootEnv))).toBe(
+      join(repoRoot, ".env.previous"),
+    );
     expect(existsSync(join(repoRoot, ".env.previous"))).toBe(false);
   });
 
@@ -885,11 +902,13 @@ describe("syncManagedComposeEnv", () => {
     const appEnv = join(repoRoot, "apps/web/.env");
     mkdirSync(join(repoRoot, "apps/web"), { recursive: true });
     writeFileSync(appEnv, "FOO=managed\n");
-    symlinkSync(".env.manual", join(repoRoot, ".env"));
+    unmanagedLink(repoRoot, ".env.manual");
 
     expect(syncManagedComposeEnv({ envFile: appEnv, repoRoot })).toBeTruthy();
 
-    expect(readlinkSync(join(repoRoot, ".env"))).toBe(".env.manual");
+    expect(resolve(repoRoot, readlinkSync(join(repoRoot, ".env")))).toBe(
+      join(repoRoot, ".env.manual"),
+    );
     expect(existsSync(join(repoRoot, ".env.manual"))).toBe(false);
     expect(existsSync(join(repoRoot, ".env.inbox-zero-managed"))).toBe(false);
   });
@@ -1006,3 +1025,26 @@ it("prints literal PowerShell paths on Windows", () => {
     "docker compose --env-file 'C:/repo''s $env:USER/.env' -f 'C:/repo''s $env:USER/compose.yml'",
   );
 });
+
+function unmanagedLink(repoRoot: string, name: string, contents?: string) {
+  const link = join(repoRoot, ".env");
+  const target = join(repoRoot, name);
+  let file = target;
+  try {
+    symlinkSync(name, link);
+  } catch (error) {
+    if (
+      process.platform !== "win32" ||
+      (error as NodeJS.ErrnoException).code !== "EPERM"
+    ) {
+      throw error;
+    }
+    // Windows permits directory junctions without the file symlink privilege.
+    // Both exercise the real lstat/readlink path, even for a missing target.
+    symlinkSync(target, link, "junction");
+    if (contents !== undefined) mkdirSync(target);
+    file = join(target, ".env");
+  }
+  if (contents !== undefined) writeFileSync(file, contents);
+  return file;
+}

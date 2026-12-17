@@ -1,3 +1,4 @@
+import { assistantAccount } from "./assistant-account";
 import { isDeepStrictEqual } from "node:util";
 import type { ModelMessage } from "ai";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -91,22 +92,7 @@ const mockIsActivePremium = vi.mocked(isActivePremium);
 const mockGetUserPremium = vi.mocked(getUserPremium);
 
 const baseAccountSnapshot = {
-  id: "email-account-1",
-  email: "user@test.com",
-  timezone: "America/Los_Angeles",
-  about: "Keep replies concise.",
-  multiRuleSelectionEnabled: false,
-  meetingBriefingsEnabled: true,
-  meetingBriefingsMinutesBefore: 240,
-  meetingBriefsSendEmail: true,
-  filingEnabled: false,
-  filingPrompt: null,
-  writingStyle: "Friendly",
-  signature: "Best,\nUser",
-  includeReferralSignature: false,
-  followUpAwaitingReplyDays: 3,
-  followUpNeedsReplyDays: 2,
-  followUpAutoDraftEnabled: true,
+  ...assistantAccount(),
   digestSendEmail: true,
   digestSchedule: {
     id: "digest-1",
@@ -125,7 +111,7 @@ const baseAccountSnapshot = {
     nextRunAt: new Date("2026-02-21T09:00:00.000Z"),
     messagingChannelId: "channel-1",
     messagingChannel: {
-      provider: "SLACK",
+      provider: "SLACK" as const,
       channelName: "inbox-updates",
       teamName: "Acme",
       routes: [],
@@ -134,7 +120,7 @@ const baseAccountSnapshot = {
   messagingChannels: [
     {
       id: "channel-1",
-      provider: "SLACK",
+      provider: "SLACK" as const,
       channelName: "inbox-updates",
       teamName: "Acme",
       isConnected: true,
@@ -162,7 +148,10 @@ describe.runIf(shouldRunEval)(
     beforeEach(() => {
       vi.clearAllMocks();
 
-      mockGetUserPremium.mockResolvedValue({});
+      mockGetUserPremium.mockResolvedValue({
+        lemonSqueezyRenewsAt: null,
+        stripeSubscriptionStatus: "active",
+      });
       mockIsActivePremium.mockReturnValue(true);
       configureStatefulSettingsMocks();
       prisma.chatMemory.findMany.mockResolvedValue([
@@ -710,7 +699,7 @@ function configureStatefulSettingsMocks() {
   });
   prisma.knowledge.deleteMany.mockImplementation(async ({ where }) => {
     accountSnapshot.knowledge = accountSnapshot.knowledge.filter(
-      (item) => item.title !== where.title,
+      (item) => item.title !== where?.title,
     );
     return { count: 1 };
   });

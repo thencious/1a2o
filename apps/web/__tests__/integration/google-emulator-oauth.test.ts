@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
+import { getAvailablePort } from "./port";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
@@ -16,7 +16,7 @@ test.skipIf(!enabled).each([false, true])(
     const email = "oidc-test@example.com";
     const emulator = await createEmulator({
       service: "google",
-      port: await availablePort(),
+      port: await getAvailablePort(),
       seed: {
         google: {
           users: [{ email, name: "OIDC Test" }],
@@ -96,17 +96,3 @@ test.skipIf(!enabled).each([false, true])(
     expect(db.session).toHaveLength(1);
   },
 );
-
-async function availablePort() {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  assert(address && typeof address === "object");
-  await new Promise<void>((resolve, reject) =>
-    server.close((error) => (error ? reject(error) : resolve())),
-  );
-  return address.port;
-}

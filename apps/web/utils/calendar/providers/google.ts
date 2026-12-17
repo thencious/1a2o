@@ -24,7 +24,7 @@ export function createGoogleCalendarProvider(
       code: string,
       options?: { requireWrite?: boolean },
     ): Promise<CalendarTokens> {
-      const googleAuth = getCalendarOAuth2Client();
+      const googleAuth = await getCalendarOAuth2Client();
 
       const { tokens } = await googleAuth.getToken(code);
       const { access_token, refresh_token, expiry_date } = tokens;
@@ -112,7 +112,7 @@ export function createGoogleCalendarProvider(
 }
 
 async function verifyGoogleIdTokenPayload(
-  googleAuth: ReturnType<typeof getCalendarOAuth2Client>,
+  googleAuth: Awaited<ReturnType<typeof getCalendarOAuth2Client>>,
   idToken: string | null | undefined,
 ) {
   if (!idToken) {

@@ -34,6 +34,175 @@ const inboxQuery = {
 };
 
 describe("sqlite mail store", () => {
+  it("keeps overlapping operations ordered and isolated when a sync page spans several batches", async () => {
+    const driver = createNodeSqliteDriver();
+    const store = await createSqliteMailStore(driver);
+    const { session, apply } = syncPages(store);
+    const accountId = session.accountId;
+    const messages = Array.from({ length: 260 }, (_, i) =>
+      messagePatch(`m${i}`, `c${i}`, 1000 + i, ["inbox"]),
+    );
+    const keys = messages.map((m) => m.key);
+    try {
+      await store.ensureAccount({ ...session, provider: "google" });
+      await apply(messages, 1);
+      await store.admitMetadata({
+        accountId,
+        commandId: "older",
+        targets: keys.slice(0, 210),
+        change: { kind: "set_starred", starred: true },
+      });
+      await store.admitMetadata({
+        accountId,
+        commandId: "newer",
+        targets: keys.slice(127, 170),
+        change: { kind: "set_starred", starred: false },
+      });
+      await apply(
+        messages.map((m) => ({ ...m, fields: { read: true } })),
+        2,
+      );
+      const flags = () =>
+        driver.read((tx) =>
+          tx.query(
+            "SELECT sum(starred) AS starred, sum(read) AS seen FROM effective_messages",
+          ),
+        );
+      expect(await flags()).toEqual([{ starred: 210 - 43, seen: 260 }]);
+      await store.cancelOperation({ accountId, operationId: "newer" });
+      expect(await flags()).toEqual([{ starred: 210, seen: 260 }]);
+      await store.cancelOperation({ accountId, operationId: "older" });
+      expect(await flags()).toEqual([{ starred: 0, seen: 260 }]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("preserves provider identifiers, unicode and nullable fields across a batch and partial update", async () => {
+    const driver = createNodeSqliteDriver();
+    const store = await createSqliteMailStore(driver);
+    const { session, apply } = syncPages(store);
+    const item = messagePatch(
+      "000123456789123456789",
+      "001",
+      1_720_000_000_001,
+      ["inbox"],
+    );
+    const subject = '招待 "mañana" 📨\\draft\n[1, null]';
+    const recipients = [
+      '"Test, Ü" <person@example.com>',
+      "第二 <other@example.net>",
+    ];
+    try {
+      await store.ensureAccount({ ...session, provider: "google" });
+      await apply(
+        [
+          {
+            ...item,
+            fields: {
+              ...item.fields,
+              subject,
+              folderId: "01",
+              to: recipients,
+              preview: '{"x":false}',
+              snoozedUntilMs: 1_780_000_000_000,
+            },
+          },
+        ],
+        1,
+      );
+      await apply(
+        [{ ...item, fields: { read: true, snoozedUntilMs: null } }],
+        2,
+      );
+      const expected = {
+        message_id: item.key.messageId,
+        conversation_id: "001",
+        folder_id: "01",
+        subject,
+        preview: '{"x":false}',
+        to_json: JSON.stringify(recipients),
+        read: 1,
+        snoozed_until_ms: null,
+      };
+      for (const table of ["messages", "effective_messages"]) {
+        const [row] = await driver.read((tx) =>
+          tx.query(`SELECT * FROM ${table}`),
+        );
+        expect(row).toMatchObject(expected);
+      }
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("keeps message search usable after the optional full text index fails during import", async () => {
+    const driver = createNodeSqliteDriver();
+    const store = await createSqliteMailStore(driver);
+    const { session, apply } = syncPages(store);
+    try {
+      await store.ensureAccount({ ...session, provider: "google" });
+      await driver.write((tx) => tx.exec("DROP TABLE IF EXISTS message_fts"));
+      await apply(
+        [
+          messagePatch("1", "Spring planning", 1, ["inbox"]),
+          messagePatch("2", "Fall planning", 2, ["inbox"]),
+        ],
+        1,
+      );
+      const result = await store.readMailboxView({
+        ...inboxQuery,
+        predicate: {
+          kind: "text",
+          field: "subject",
+          value: "Spring",
+          match: "term",
+        },
+      });
+      expect(result.view.counts.matchingConversations).toBe(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("applies multiple patches in order without rewriting the mailbox on replay", async () => {
+    const driver = createNodeSqliteDriver();
+    const store = await createSqliteMailStore(driver);
+    const { session, apply } = syncPages(store);
+    try {
+      await store.ensureAccount({ ...session, provider: "google" });
+      const original = messagePatch("id", "thread", 300, ["inbox"]);
+      await apply([original], 1);
+      await driver.write((tx) =>
+        tx.exec(`
+        CREATE TABLE rewrites (kind TEXT NOT NULL);
+        CREATE TRIGGER count_effective AFTER UPDATE ON effective_messages
+        BEGIN INSERT INTO rewrites VALUES ('effective'); END;
+        CREATE TRIGGER count_confirmed AFTER UPDATE ON messages
+        BEGIN INSERT INTO rewrites VALUES ('confirmed'); END;
+        CREATE TRIGGER count_interaction AFTER DELETE ON contact_interactions
+        BEGIN INSERT INTO rewrites VALUES ('contact'); END;
+      `),
+      );
+      const changes = [
+        { ...original, fields: { read: true, subject: "new" } },
+        { ...original, fields: { starred: true, subject: "last" } },
+      ];
+      expect((await apply(changes, 2)).status).toBe("committed");
+      expect((await apply(changes, 3)).status).toBe("committed");
+      await driver.read(async (tx) => {
+        expect(
+          await tx.query("SELECT read,starred,subject FROM effective_messages"),
+        ).toEqual([{ read: 1, starred: 1, subject: "last" }]);
+        expect(
+          await tx.query("SELECT kind FROM rewrites ORDER BY kind"),
+        ).toEqual([{ kind: "confirmed" }, { kind: "effective" }]);
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
   it("drops inbox unread when a message leaves its inbox folder", async () => {
     const store = await createSqliteMailStore(createNodeSqliteDriver());
     const session = { accountId: "acc-1", generation: "g1" };
@@ -5180,4 +5349,26 @@ function fixtureSource(messages: Map<string, ProviderChange>): MailboxSource {
       return { status: "paused", retryAfterMs: 0, reason: "unavailable" };
     },
   };
+}
+
+function syncPages(store: MailStore) {
+  const session = { accountId: "acc-1", generation: "g1" };
+  const stream = { streamId: "inbox", generation: "g1" };
+  const apply = (changes: ProviderChange[], checkpoint: number) =>
+    store.applySyncPage({
+      ownerId: "owner",
+      page: {
+        session,
+        requestId: `page-${checkpoint}`,
+        from: {
+          ...stream,
+          checkpoint: checkpoint === 1 ? null : String(checkpoint - 1),
+        },
+        to: { ...stream, checkpoint: String(checkpoint) },
+        changes,
+        requiredHydration: [],
+        roundComplete: true,
+      },
+    });
+  return { session, apply };
 }

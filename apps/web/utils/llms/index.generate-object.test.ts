@@ -12,8 +12,8 @@ const {
   mockAssertTrialAiUsageAllowed: vi.fn(),
   mockAttachLlmRepairMetadata: vi.fn(),
   mockGenerateObject: vi.fn(),
-  mockIsContentFilterRefusal: vi.fn(() => false),
-  mockNoObjectGeneratedErrorIsInstance: vi.fn(() => false),
+  mockIsContentFilterRefusal: vi.fn((_error: unknown) => false),
+  mockNoObjectGeneratedErrorIsInstance: vi.fn((_error: unknown) => false),
   mockSaveAiUsage: vi.fn(),
   mockShouldForceNanoModel: vi.fn(),
 }));
@@ -252,10 +252,12 @@ describe("createGenerateObject repairText", () => {
   });
 
   describe("Missing JSON in prompt warning", () => {
-    let warnSpy: ReturnType<typeof vi.spyOn>;
+    const silenceWarnings = () =>
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    let warnSpy: ReturnType<typeof silenceWarnings>;
 
     beforeEach(() => {
-      warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      warnSpy = silenceWarnings();
     });
 
     const wasMissingJsonWarned = () =>

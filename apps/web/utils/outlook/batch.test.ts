@@ -61,48 +61,41 @@ describe("getThreadParticipantMessagesInBatches", () => {
   it("filters by conversation and follows continuation pages", async () => {
     const nextLink =
       "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=next-page";
-    const batchPost = vi.fn(
-      async (body: {
-        requests: Array<{ id: string; url: string; method: string }>;
-      }) => {
-        const request = body.requests.at(0);
-        if (!request) throw new Error("Expected participant batch request");
+    const batchPost = vi.fn(async (body: BatchRequest) => {
+      const request = body.requests.at(0);
+      if (!request) throw new Error("Expected participant batch request");
 
-        if (batchPost.mock.calls.length === 1) {
-          const requestUrl = new URL(
-            request.url,
-            "https://graph.microsoft.com",
-          );
-          expect(requestUrl.searchParams.get("$filter")).toBe(
-            "conversationId eq 'thread-1' and isDraft eq false",
-          );
+      if (batchPost.mock.calls.length === 1) {
+        const requestUrl = new URL(request.url, "https://graph.microsoft.com");
+        expect(requestUrl.searchParams.get("$filter")).toBe(
+          "conversationId eq 'thread-1' and isDraft eq false",
+        );
 
-          return {
-            responses: [
-              {
-                id: request.id,
-                status: 200,
-                body: {
-                  value: [{ id: "message-1" }],
-                  "@odata.nextLink": nextLink,
-                },
-              },
-            ],
-          };
-        }
-
-        expect(request.url).toBe("/me/messages?$skiptoken=next-page");
         return {
           responses: [
             {
               id: request.id,
               status: 200,
-              body: { value: [{ id: "message-2" }] },
+              body: {
+                value: [{ id: "message-1" }],
+                "@odata.nextLink": nextLink,
+              },
             },
           ],
         };
-      },
-    );
+      }
+
+      expect(request.url).toBe("/me/messages?$skiptoken=next-page");
+      return {
+        responses: [
+          {
+            id: request.id,
+            status: 200,
+            body: { value: [{ id: "message-2" }] },
+          },
+        ],
+      };
+    });
     const client = createMockOutlookClient({
       listMessages: async () => ({ value: [] }),
       batchPost,
@@ -184,17 +177,13 @@ describe("moveMessagesForSenders", () => {
       id: `message-${index + 1}`,
       conversationId: `thread-${index + 1}`,
     }));
-    const batchPost = vi.fn(
-      async (body: {
-        requests: Array<{ id: string; url: string; method: string }>;
-      }) => ({
-        responses: body.requests.map((request) => ({
-          id: request.id,
-          status: 201,
-          body: {},
-        })),
-      }),
-    );
+    const batchPost = vi.fn(async (body: BatchRequest) => ({
+      responses: body.requests.map((request) => ({
+        id: request.id,
+        status: 201,
+        body: {},
+      })),
+    }));
     const client = createMockOutlookClient({
       listMessages: async () => ({
         value: messages,
@@ -322,17 +311,13 @@ describe("moveThreadsInBatches", () => {
   });
 
   it("stops sending Outlook batches after a rate-limit response", async () => {
-    const batchPost = vi.fn(
-      async (body: {
-        requests: Array<{ id: string; url: string; method: string }>;
-      }) => ({
-        responses: body.requests.map((request) => ({
-          id: request.id,
-          status: 429,
-          body: { error: { message: "Rate limited" } },
-        })),
-      }),
-    );
+    const batchPost = vi.fn(async (body: BatchRequest) => ({
+      responses: body.requests.map((request) => ({
+        id: request.id,
+        status: 429,
+        body: { error: { message: "Rate limited" } },
+      })),
+    }));
     const client = createMockOutlookClient({
       listMessages: async () => ({ value: [] }),
       batchPost,
@@ -358,6 +343,9 @@ describe("moveThreadsInBatches", () => {
   });
 });
 
+type BatchRequest = {
+  requests: Array<{ id: string; url: string; method: string }>;
+};
 function createMockOutlookClient({
   listMessages,
   batchPost,
@@ -366,7 +354,7 @@ function createMockOutlookClient({
     value: Array<{ id?: string | null; conversationId?: string | null }>;
     "@odata.nextLink"?: string;
   }>;
-  batchPost: (body: unknown) => Promise<{
+  batchPost: (body: BatchRequest) => Promise<{
     responses: Array<{ id: string; status: number; body?: unknown }>;
   }>;
 }): OutlookClient {

@@ -378,6 +378,7 @@ function account(id: string): Account {
 function thread(id: string, internalDate: string): ThreadListItem {
   return {
     id,
+    participantMessages: undefined,
     messageIds: [`${id}-message`],
     snippet: id,
     plan: undefined,
@@ -387,6 +388,8 @@ function thread(id: string, internalDate: string): ThreadListItem {
         id: `${id}-message`,
         threadId: id,
         snippet: id,
+        parentFolderId: undefined,
+        hasAttachment: undefined,
         subject: id,
         date: internalDate,
         internalDate,

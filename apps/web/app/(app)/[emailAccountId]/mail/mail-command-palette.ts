@@ -18,25 +18,15 @@ import {
 import type { Command } from "@/lib/commands/types";
 import { getShortcutHint } from "@/lib/shortcuts/registry";
 
-type MailCommandActions = {
-  archive: () => void;
-  /** Replaces archive when every target is already archived. */
-  moveToInbox?: () => void;
-  forward?: () => void;
-  label?: () => void;
-  star?: () => void;
-  markRead?: () => void;
-  markSpam?: () => void;
-  markUnread?: () => void;
-  move?: () => void;
-  openSnooze?: () => void;
-  openExternal?: () => void;
-  translate?: () => void;
-  comment?: () => void;
-  trash?: () => void;
-  toggleAutoArchive?: () => void;
-  unsubscribe?: () => void;
-};
+import type {
+  MailCommandContext,
+  SenderCommandContext,
+} from "@/store/command-palette";
+
+type MailCommandActions = Omit<MailCommandContext["actions"], "snooze"> &
+  Partial<Pick<SenderCommandContext, "toggleAutoArchive" | "unsubscribe">> & {
+    openSnooze?: () => void;
+  };
 
 export function buildMailCommandPalette({
   actions,

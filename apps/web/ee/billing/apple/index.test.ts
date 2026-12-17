@@ -5,8 +5,7 @@ import {
   VerificationException,
   VerificationStatus,
 } from "@apple/app-store-server-library";
-import { env } from "@/env";
-import prisma from "@/utils/prisma";
+import prisma from "@/utils/__mocks__/prisma";
 import { signLocalAppleTransaction } from "./local-testing";
 import {
   getAppleSubscriptionState,
@@ -36,17 +35,16 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/env", () => ({
-  env: {
-    APPLE_IAP_APPLE_ID: 123_456_789,
-    APPLE_IAP_BUNDLE_ID: "com.example.app",
-    APPLE_IAP_ISSUER_ID: "issuer-id",
-    APPLE_IAP_KEY_ID: "key-id",
-    APPLE_IAP_PRIVATE_KEY: "private-key",
-    APPLE_IAP_LOCAL_TESTING: false,
-    NODE_ENV: "test",
-  },
+const env = vi.hoisted(() => ({
+  APPLE_IAP_APPLE_ID: 123_456_789,
+  APPLE_IAP_BUNDLE_ID: "com.example.app",
+  APPLE_IAP_ISSUER_ID: "issuer-id",
+  APPLE_IAP_KEY_ID: "key-id",
+  APPLE_IAP_PRIVATE_KEY: "private-key",
+  APPLE_IAP_LOCAL_TESTING: false,
+  NODE_ENV: "test",
 }));
+vi.mock("@/env", () => ({ env }));
 vi.mock("next/server", () => ({
   after: vi.fn(),
 }));
@@ -264,11 +262,10 @@ describe("syncAppleSubscriptionToDb with a signed transaction", () => {
       tier: "STARTER_MONTHLY",
       users: [{ id: "user-1" }],
     });
-    prisma.premium.update.mockImplementation(async ({ data }) => ({
+    prisma.premium.update.mockResolvedValue({
       id: "premium-1",
       users: [{ id: "user-1" }],
-      ...data,
-    }));
+    });
   });
 
   it("keeps a refunded subscription revoked when a pre-refund transaction is replayed", async () => {
@@ -309,8 +306,11 @@ describe("syncAppleSubscriptionToDb with a signed transaction", () => {
     expect(mocks.sandboxClient.getAllSubscriptionStatuses).toHaveBeenCalledWith(
       "orig-1",
     );
-    expect(premium).toMatchObject({ appleSubscriptionStatus: "REVOKED" });
-    expect(premium?.appleRevokedAt).toBeInstanceOf(Date);
+    expect(premium?.id).toBe("premium-1");
+    expect(prisma.premium.update.mock.calls[0]?.[0].data).toMatchObject({
+      appleSubscriptionStatus: "REVOKED",
+      appleRevokedAt: expect.any(Date),
+    });
   });
 });
 
@@ -322,11 +322,10 @@ describe("local Apple signed transactions", () => {
     prisma.premium.findFirst.mockResolvedValue(null);
     prisma.user.findUnique.mockResolvedValue({ premiumId: "premium-1" });
     prisma.premium.findUnique.mockResolvedValue(null);
-    prisma.premium.update.mockImplementation(async ({ data }) => ({
+    prisma.premium.update.mockResolvedValue({
       id: "premium-1",
       users: [{ id: "user-1" }],
-      ...data,
-    }));
+    });
   });
 
   it("grants Starter from a locally signed StoreKit transaction", async () => {
@@ -348,7 +347,8 @@ describe("local Apple signed transactions", () => {
       verifiedTransaction: verified,
     });
 
-    expect(premium).toMatchObject({
+    expect(premium?.id).toBe("premium-1");
+    expect(prisma.premium.update.mock.calls[0]?.[0].data).toMatchObject({
       appleProductId: "com.getinboxzero.starter.monthly.v2",
       appleOfferDiscountType: "FREE_TRIAL",
       appleSubscriptionStatus: "ACTIVE",
@@ -372,12 +372,13 @@ describe("local Apple signed transactions", () => {
       verifiedTransaction: verified,
     });
 
-    expect(premium).toMatchObject({
+    expect(premium?.id).toBe("premium-1");
+    expect(prisma.premium.update.mock.calls[0]?.[0].data).toMatchObject({
       appleProductId: "com.getinboxzero.starter.annual.v2",
       appleSubscriptionStatus: "REVOKED",
       tier: "STARTER_ANNUALLY",
+      appleRevokedAt: expect.any(Date),
     });
-    expect(premium?.appleRevokedAt).toBeInstanceOf(Date);
   });
 });
 

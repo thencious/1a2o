@@ -43,26 +43,26 @@ describe("getCalendarClientWithRefresh token save concurrency", () => {
         expires_in: 3600,
       }),
     } as any);
-    prisma.calendarConnection.findFirst.mockResolvedValue({
-      id: "calendar-connection-id",
-    } as any);
   });
 
   it("saves refreshed Microsoft calendar tokens with optimistic concurrency", async () => {
     const expectedExpiresAt = 1_700_000_000_000;
-    prisma.calendarConnection.updateMany.mockResolvedValue({ count: 1 } as any);
+    prisma.calendarConnection.updateMany.mockResolvedValue({ count: 1 });
 
     await getCalendarClientWithRefresh({
       accessToken: "old-access-token",
       refreshToken: "old-refresh-token",
       expiresAt: expectedExpiresAt,
       emailAccountId: "email-account-id",
+      connectionId: "calendar-connection-id",
       logger: createTestLogger(),
     });
 
     expect(prisma.calendarConnection.updateMany).toHaveBeenCalledWith({
       where: {
         id: "calendar-connection-id",
+        emailAccountId: "email-account-id",
+        provider: "microsoft",
         expiresAt: {
           gte: new Date(expectedExpiresAt),
           lt: new Date(expectedExpiresAt + 1),
@@ -78,13 +78,14 @@ describe("getCalendarClientWithRefresh token save concurrency", () => {
   });
 
   it("skips stale Microsoft calendar token saves when a concurrent refresh already won", async () => {
-    prisma.calendarConnection.updateMany.mockResolvedValue({ count: 0 } as any);
+    prisma.calendarConnection.updateMany.mockResolvedValue({ count: 0 });
 
     await getCalendarClientWithRefresh({
       accessToken: "old-access-token",
       refreshToken: "old-refresh-token",
       expiresAt: 1_700_000_000_000,
       emailAccountId: "email-account-id",
+      connectionId: "calendar-connection-id",
       logger: createTestLogger(),
     });
 

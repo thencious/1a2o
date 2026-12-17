@@ -7,6 +7,17 @@ import { MailEngineRuntime } from "./MailEngineHost";
 const mocks = vi.hoisted(() => ({
   account: { emailAccountId: "account-1", provider: "" },
   desktopIpc: false,
+  status: {
+    data: {
+      emailAccounts: [] as {
+        id: string;
+        account: { disconnectedAt: string | null };
+      }[],
+    },
+    error: undefined as Error | undefined,
+  },
+  retainAccounts: vi.fn().mockResolvedValue(undefined),
+  requestSync: vi.fn().mockResolvedValue(undefined),
   createBrowserMailEngine: vi.fn(),
   startDesktopIpcMailClient: vi.fn(),
   close: vi.fn(),
@@ -31,8 +42,8 @@ vi.mock("@/utils/mail-engine/worker-protocol", () => ({
     opfs: true,
   }),
 }));
-vi.mock("@/utils/fetch-email-accounts", () => ({
-  fetchEmailAccounts: async () => ({ emailAccounts: [] }),
+vi.mock("@/hooks/useAccounts", () => ({
+  useAccounts: () => mocks.status,
 }));
 vi.mock("@/utils/mail-engine/follow-mailbox-changes", () => ({
   followMailboxChanges: () => () => {},
@@ -43,9 +54,12 @@ describe("mail engine account lifecycle", () => {
     vi.clearAllMocks();
     mocks.account = { emailAccountId: "account-1", provider: "" };
     mocks.desktopIpc = false;
+    mocks.status = { data: { emailAccounts: [] }, error: undefined };
     mocks.close.mockResolvedValue(undefined);
     mocks.createBrowserMailEngine.mockImplementation(async () => ({
       close: mocks.close,
+      retainAccounts: mocks.retainAccounts,
+      requestSync: mocks.requestSync,
     }));
     mocks.startDesktopIpcMailClient.mockResolvedValue(undefined);
     vi.stubGlobal("BroadcastChannel", undefined);
@@ -54,6 +68,41 @@ describe("mail engine account lifecycle", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("never prunes mail on an empty or failed account read and syncs a reconnected mailbox", async () => {
+    mocks.account.provider = "google";
+    const shell = () => <MailEngineRuntime>{null}</MailEngineRuntime>;
+    const view = render(shell());
+    await waitFor(() =>
+      expect(mocks.createBrowserMailEngine).toHaveBeenCalledOnce(),
+    );
+    expect(mocks.retainAccounts).not.toHaveBeenCalled();
+    const account = {
+      id: "account-2",
+      account: { disconnectedAt: "2025-01-01" },
+    };
+    mocks.status = {
+      data: { emailAccounts: [account] },
+      error: new Error("offline"),
+    };
+    view.rerender(shell());
+    expect(mocks.retainAccounts).not.toHaveBeenCalled();
+    mocks.status = { data: { emailAccounts: [account] }, error: undefined };
+    view.rerender(shell());
+    expect(mocks.retainAccounts).toHaveBeenCalledWith([
+      "account-1",
+      "account-2",
+    ]);
+    mocks.status = {
+      data: {
+        emailAccounts: [{ ...account, account: { disconnectedAt: null } }],
+      },
+      error: undefined,
+    };
+    view.rerender(shell());
+    expect(mocks.requestSync).toHaveBeenCalledWith(["account-2"]);
+    expect(mocks.createBrowserMailEngine).toHaveBeenCalledOnce();
   });
 
   it.each([

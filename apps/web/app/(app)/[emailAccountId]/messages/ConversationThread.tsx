@@ -19,7 +19,7 @@ import {
 import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
 import { matchHotkeyRule, normalizeText } from "@/utils/automation/activation";
 import { runManualRuleAction } from "@/utils/actions/workspace-rules";
-import { useChat } from "@/providers/ChatProvider";
+import { useChatCommands } from "@/providers/ChatProvider";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { toastError, toastInfo } from "@/components/Toast";
@@ -34,25 +34,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import { MessageMedia } from "./MessageMedia";
-import {
-  networkHue as hue,
-  networkName,
-  networkColor,
-} from "@/utils/beeper/network";
-import {
-  ArrowLeft,
-  Check,
-  CheckCheck,
-  Clock3,
-  CircleAlert,
-  Paperclip,
-  Send,
-  X,
-} from "lucide-react";
+import { useStableCallback } from "@/hooks/useStableCallback";
+import { ConversationTranscript } from "./ConversationTranscript";
+import { conversationGradient, conversationTheme } from "./conversation-theme";
+import { networkName } from "@/utils/beeper/network";
+import { ArrowLeft, Paperclip, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadingContent } from "@/components/LoadingContent";
 import { getActionErrorMessage } from "@/utils/error";
@@ -69,27 +57,19 @@ import type {
 import {
   mergeMessageOutbox,
   applyReadReceiptPositions,
-  messageDelivery,
+  providerKey,
 } from "@/utils/beeper/message-delivery";
 import { useMessageOutbox } from "./useMessageOutbox";
-import { MessageActions } from "./MessageActions";
-import { MessageEditor } from "./MessageEditor";
 import {
   MessageMentionPicker,
   useMessageMentions,
 } from "./MessageMentionPicker";
-import { canForwardMessage } from "@/utils/beeper/message-forward";
-import { MessageText, MessageLinkCards } from "./MessageLinks";
-import { messagePreviewLinks } from "@/utils/beeper/message-links";
 import { useFocusedConversation } from "@/hooks/useFocusedConversation";
 import { conversationHistoryScope } from "@/utils/messages/conversation-groups";
-import { readMessages } from "./read-messages";
+import { readMessages } from "@/hooks/useMessagingStatus";
 import type { RoomPresence } from "@/utils/messages/presence";
 import { ConversationPresence } from "./ConversationPresence";
-import {
-  messageDisplayTime,
-  formatScheduledMessageTime,
-} from "@/utils/messages/display-time";
+import { formatScheduledMessageTime } from "@/utils/messages/display-time";
 
 export function ConversationThread({
   conversation,
@@ -235,7 +215,7 @@ export function ConversationThread({
     id: string;
   } | null>(null);
   const { emailAccountId } = useAccount();
-  const { setChatId } = useChat();
+  const { setChatId } = useChatCommands();
   const { setOpen, setOpenMobile } = useSidebar();
   const { data: scheduledMessages = [], mutate: refreshScheduled } = useSWR<
     ScheduledMessagePreview[]
@@ -277,16 +257,35 @@ export function ConversationThread({
       refresh();
       onSent();
     },
-    conversation.members?.map((member) => member.id),
+    conversation.members,
   );
   const [recalled, setRecalled] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<ChatMessage>();
+  const editMessage = useStableCallback((message?: ChatMessage) => {
+    setEditing(message);
+    if (!message) composer.current?.focus({ preventScroll: true });
+  });
+  const saveEdit = useStableCallback((message: ChatMessage) => {
+    setEditing(undefined);
+    updateMessage(message.chatId, message.id, () => message);
+    onSent();
+  });
+  const replyToMessage = useStableCallback((message: ChatMessage) => {
+    setSendingVia(message.chatId);
+    setReplyTo(message);
+    composer.current?.focus();
+  });
+  const recallMessage = useStableCallback((message: ChatMessage) => {
+    setRecalled((previous) =>
+      new Set(previous).add(providerKey(message.chatId, message.id)),
+    );
+  });
   const messages = useMemo(
     () =>
       applyReadReceiptPositions(
         mergeMessageOutbox(history?.items ?? [], outbox),
       ).map((message) =>
-        recalled.has(`${message.chatId}:${message.id}`)
+        recalled.has(providerKey(message.chatId, message.id))
           ? { ...message, deleted: true, attachments: [], reactions: [] }
           : message,
       ),
@@ -846,264 +845,20 @@ export function ConversationThread({
               : undefined
           }
         >
-          {messages.map((message) => {
-            const mediaOnly =
-              !message.deleted &&
-              !message.text.trim() &&
-              !message.replyToMessageId &&
-              message.attachments.length === 1 &&
-              message.attachments.every(
-                (item) =>
-                  item.type === "video" ||
-                  (item.type === "img" &&
-                    /image\/(png|jpeg|gif|webp|avif)/.test(item.mime)),
-              );
-            const inlineDelivery =
-              message.outgoing &&
-              !message.deleted &&
-              !message.attachments.length &&
-              !message.attachmentName &&
-              !messagePreviewLinks(message.text, message.links).length;
-            return (
-              <article
-                key={message.renderKey}
-                data-message-id={message.id}
-                data-message-chat-id={message.chatId}
-                className={`group/message relative w-fit max-w-[92%] rounded-lg border text-sm ${mediaOnly ? "p-0" : "px-3 py-2"} ${message.outgoing ? "ml-auto bg-muted/60" : "mr-auto bg-background/70"}`}
-                style={{
-                  ...conversationTheme(
-                    conversation.members?.find(
-                      (member) => member.id === message.chatId,
-                    )?.network ?? conversation.network,
-                  ),
-                  ...(!message.deleted &&
-                  (message.canReact ||
-                    message.canRecall ||
-                    message.canReply ||
-                    message.canEdit ||
-                    canForwardMessage(message))
-                    ? { maxWidth: "min(92%, calc(100% - 6rem))" }
-                    : {}),
-                }}
-              >
-                <header
-                  className={`${mediaOnly ? "w-0 min-w-full overflow-hidden px-3 py-2" : "mb-1"} flex items-center gap-3 text-[10px] text-muted-foreground`}
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {message.outgoing ? "You" : message.sender}
-                  </span>
-                  <time
-                    className="shrink-0 whitespace-nowrap"
-                    title={new Date(message.time).toLocaleString()}
-                  >
-                    {messageDisplayTime(message.time, true)}
-                  </time>
-                  {message.editedAt && (
-                    <span
-                      title={`Edited ${new Date(message.editedAt).toLocaleString()}`}
-                      className="shrink-0"
-                    >
-                      edited
-                    </span>
-                  )}
-                </header>
-                {message.deleted ? (
-                  <p>Message recalled or deleted</p>
-                ) : (
-                  <>
-                    {message.replyToMessageId &&
-                      (() => {
-                        const original = messages.find(
-                          (item) => item.id === message.replyToMessageId,
-                        );
-                        const quote = original ?? message.replyToPreview;
-                        return (
-                          <button
-                            type="button"
-                            aria-label="View replied-to message"
-                            className="mb-2 block w-full border-l-2 border-muted-foreground/50 bg-muted/40 px-2 py-1 text-left text-xs text-muted-foreground"
-                            onClick={() => {
-                              scroll.current
-                                ?.querySelector<HTMLElement>(
-                                  `[data-message-chat-id="${CSS.escape(message.chatId)}"][data-message-id="${CSS.escape(message.replyToMessageId!)}"]`,
-                                )
-                                ?.scrollIntoView({
-                                  block: "center",
-                                  behavior: "smooth",
-                                });
-                            }}
-                          >
-                            <span className="block truncate font-medium">
-                              {original?.outgoing
-                                ? "You"
-                                : quote?.sender || "Earlier message"}
-                            </span>
-                            <span className="block truncate">
-                              {original?.deleted
-                                ? "Message recalled or deleted"
-                                : quote?.text ||
-                                  (original?.attachments.length
-                                    ? "Attachment"
-                                    : "Original message is not loaded")}
-                            </span>
-                          </button>
-                        );
-                      })()}
-                    {editing?.id === message.id &&
-                    editing.chatId === message.chatId ? (
-                      <MessageEditor
-                        message={editing}
-                        onCancel={() => {
-                          setEditing(undefined);
-                          composer.current?.focus({ preventScroll: true });
-                        }}
-                        onSaved={(updated) => {
-                          setEditing(undefined);
-                          updateMessage(
-                            updated.chatId,
-                            updated.id,
-                            () => updated,
-                          );
-                          onSent();
-                        }}
-                      />
-                    ) : (
-                      <>
-                        <div className="flex items-end gap-3">
-                          <div className="min-w-0">
-                            <MessageText text={message.text} />
-                          </div>
-                          {inlineDelivery && (
-                            <MessageDelivery message={message} inline />
-                          )}
-                        </div>
-                        <MessageLinkCards message={message} />
-                      </>
-                    )}
-                  </>
-                )}
-                {!message.deleted &&
-                  message.attachments.map((item) => {
-                    const url = `/api/user/messages/asset?${new URLSearchParams({ chatId: message.chatId, messageId: message.id, index: String(item.index) })}`;
-                    return (
-                      <div key={item.index} className={mediaOnly ? "" : "mt-2"}>
-                        {item.type === "img" &&
-                        /image\/(png|jpeg|gif|webp|avif)/.test(item.mime) ? (
-                          <MessageMedia
-                            key={url}
-                            url={url}
-                            name={item.name}
-                            withHeader={mediaOnly}
-                          />
-                        ) : item.type === "video" ? (
-                          <MessageMedia
-                            url={url}
-                            name={item.name}
-                            video
-                            withHeader={mediaOnly}
-                          />
-                        ) : item.type === "audio" ? (
-                          <audio
-                            src={url}
-                            controls
-                            preload="metadata"
-                            className="max-w-full"
-                          >
-                            <track kind="captions" />
-                          </audio>
-                        ) : null}
-                        {!mediaOnly && (
-                          <a
-                            className="mt-1 block break-all text-xs text-muted-foreground underline"
-                            href={url}
-                            download={item.name}
-                          >
-                            {item.name}
-                          </a>
-                        )}
-                      </div>
-                    );
-                  })}
-                {message.attachmentName && (
-                  <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-                    <Paperclip className="size-3" />
-                    {message.attachmentName}
-                  </p>
-                )}
-                <div
-                  className={
-                    mediaOnly
-                      ? "contents"
-                      : "flex items-end justify-between gap-2"
-                  }
-                >
-                  {!message.deleted &&
-                    (editing?.id !== message.id ||
-                      editing.chatId !== message.chatId) && (
-                      <MessageActions
-                        media={mediaOnly}
-                        message={message}
-                        onEdit={() => setEditing(message)}
-                        onForward={() => onForward(message)}
-                        allowedReactions={history?.allowedReactions}
-                        onReply={() => {
-                          setSendingVia(message.chatId);
-                          setReplyTo(message);
-                          composer.current?.focus();
-                        }}
-                        onRecalled={() =>
-                          setRecalled((previous) =>
-                            new Set(previous).add(
-                              `${message.chatId}:${message.id}`,
-                            ),
-                          )
-                        }
-                        onReaction={(key, remove) => {
-                          updateMessage(message.chatId, message.id, (item) => {
-                            const reactions = (item.reactions ?? []).map(
-                              (reaction) => ({ ...reaction }),
-                            );
-                            const existing = reactions.find(
-                              (reaction) => reaction.key === key,
-                            );
-                            if (existing) {
-                              existing.count += remove
-                                ? -1
-                                : existing.mine
-                                  ? 0
-                                  : 1;
-                              existing.mine = !remove;
-                            } else if (!remove)
-                              reactions.push({
-                                key,
-                                count: 1,
-                                mine: true,
-                              });
-                            return {
-                              ...item,
-                              reactions: reactions.filter(
-                                (reaction) => reaction.count > 0,
-                              ),
-                            };
-                          });
-                        }}
-                      />
-                    )}
-                  {message.outgoing && !message.deleted && !inlineDelivery && (
-                    <div
-                      className={
-                        mediaOnly
-                          ? "absolute bottom-2 right-2 rounded bg-black/40 px-1"
-                          : undefined
-                      }
-                    >
-                      <MessageDelivery message={message} />
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+          <ConversationTranscript
+            messages={messages}
+            members={conversation.members}
+            network={conversation.network}
+            scroll={scroll}
+            editing={editing}
+            allowedReactions={history?.allowedReactions}
+            onEdit={editMessage}
+            onSaved={saveEdit}
+            onReply={replyToMessage}
+            onRecalled={recallMessage}
+            onForward={onForward}
+            updateMessage={updateMessage}
+          />
         </LoadingContent>
       </div>
       <div className="relative shrink-0 border-t bg-background p-3">
@@ -1629,78 +1384,4 @@ export function ConversationThread({
       </div>
     </div>
   );
-}
-
-function MessageDelivery({
-  message,
-  inline = false,
-}: {
-  message: ReturnType<typeof mergeMessageOutbox>[number];
-  inline?: boolean;
-}) {
-  const state = message.error ? "failed" : messageDelivery(message);
-  const Icon =
-    state === "read"
-      ? CheckCheck
-      : state === "sent"
-        ? Check
-        : state === "pending"
-          ? Clock3
-          : CircleAlert;
-  const label = message.error
-    ? "Delivery unconfirmed"
-    : state === "read"
-      ? "Read"
-      : state === "sent"
-        ? "Sent"
-        : state === "pending"
-          ? "Sending"
-          : "Delivery failed";
-  return (
-    <div
-      className={
-        inline
-          ? "ml-auto flex shrink-0 justify-end"
-          : "ml-auto mt-1 flex justify-end"
-      }
-      style={inline ? { paddingBottom: 2 } : undefined}
-    >
-      <span
-        role="img"
-        aria-label={label}
-        title={message.error || label}
-        className={
-          state === "failed" ? "text-destructive" : "text-muted-foreground"
-        }
-      >
-        <Icon className="size-3.5" aria-hidden="true" />
-      </span>
-    </div>
-  );
-}
-
-function conversationGradient(
-  members: Conversation[],
-  sendingNetwork: string,
-): string {
-  const selected = networkName(sendingNetwork);
-  const networks = [
-    ...new Set(members.map((member) => networkName(member.network))),
-  ].filter((network) => network !== selected);
-  networks.push(selected);
-  const colors = networks.map((network) => networkColor(network, 18, 12));
-  if (colors.length === 1) colors.push(colors[0]);
-  return `linear-gradient(to bottom, ${colors.join(", ")})`;
-}
-
-function conversationTheme(network: string): CSSProperties {
-  const h = hue(network);
-  const saturation = networkName(network) === "SMS" ? 0 : 18;
-  return {
-    "--background": `${h} ${saturation}% 12%`,
-    "--muted": `${h} ${saturation * 0.75}% 19%`,
-    "--border": `${h} ${saturation * 0.75}% 24%`,
-    "--input": `${h} ${saturation * 0.75}% 24%`,
-    "--accent": `${h} ${saturation * 0.75}% 22%`,
-  } as CSSProperties;
 }

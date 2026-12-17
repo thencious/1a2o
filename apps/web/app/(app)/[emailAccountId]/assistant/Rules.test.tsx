@@ -48,7 +48,7 @@ vi.mock("@/hooks/useDialogState", () => ({
 }));
 
 vi.mock("@/providers/ChatProvider", () => ({
-  useChat: () => ({ setInput: mockSetInput }),
+  useChatCommands: () => ({ setInput: mockSetInput }),
 }));
 
 vi.mock("@/env", () => ({

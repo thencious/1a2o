@@ -23,9 +23,8 @@ describe("combined mailbox label isolation", () => {
       gmail: { cached: { id: "cached", name: "Cached clients", type: "user" } },
       outlook: { old: { id: "old", name: "Cached categories", type: "user" } },
     };
-    const fetchLabels = vi.fn(async (id) => {
+    const fetchLabels = vi.fn(async (id: string): Promise<undefined> => {
       if (id === "gmail") throw new Error("Disconnected");
-      return;
     });
     const labels = await loadCombinedLabels({
       accountIds: ["gmail", "outlook"],

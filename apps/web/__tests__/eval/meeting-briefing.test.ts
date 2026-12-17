@@ -106,6 +106,7 @@ describe.runIf(shouldRunEvalTests())("meeting briefing", () => {
               ? [
                   {
                     id: "project-thread",
+                    snippet: scenario.messages[0]?.text ?? "",
                     messages: scenario.messages.map((message, index) => ({
                       ...getMockMessage({
                         id: `message-${index}`,

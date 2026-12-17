@@ -1,4 +1,4 @@
-import type Stripe from "stripe";
+import { invoiceEvent, subscriptionEvent } from "@/__tests__/stripe-events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProcessorType } from "@/generated/prisma/enums";
 import { createTestLogger } from "@/__tests__/helpers";
@@ -104,19 +104,7 @@ describe("syncStripeInvoicePayment", () => {
     const { syncStripeInvoicePayment } = await import("./payments");
 
     await syncStripeInvoicePayment({
-      event: {
-        id: "evt_test",
-        type: "customer.subscription.updated",
-        object: "event",
-        api_version: "2025-03-31.basil",
-        created: 1,
-        livemode: false,
-        pending_webhooks: 0,
-        request: { id: null, idempotency_key: null },
-        data: {
-          object: { id: "sub_123" },
-        },
-      } as Stripe.Event,
+      event: subscriptionEvent({ data: { object: { id: "sub_123" } } }),
       logger,
     });
 
@@ -150,35 +138,3 @@ describe("syncStripeInvoicePayment", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 });
-
-function invoiceEvent(overrides: Partial<Stripe.Event>): Stripe.Event {
-  return {
-    id: "evt_test",
-    type: "invoice.paid",
-    object: "event",
-    api_version: "2025-03-31.basil",
-    created: 1,
-    livemode: false,
-    pending_webhooks: 0,
-    request: { id: null, idempotency_key: null },
-    data: {
-      object: {
-        id: "in_default",
-        customer: "cus_default",
-        parent: {
-          subscription_details: {
-            subscription: "sub_default",
-          },
-        },
-        created: 1_700_000_000,
-        currency: "usd",
-        total: 1000,
-        status: "paid",
-        billing_reason: "subscription_cycle",
-        total_taxes: [],
-        status_transitions: {},
-      },
-    },
-    ...overrides,
-  } as Stripe.Event;
-}

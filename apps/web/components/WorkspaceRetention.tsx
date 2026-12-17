@@ -2,6 +2,7 @@
 import {
   Activity,
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -36,49 +37,56 @@ import {
 
 type RouteSnapshot = {
   pathname: ReturnType<typeof usePathname>;
+  account: ReturnType<typeof useAccount>;
   search: ContextType<typeof SearchParamsContext>;
   params: ContextType<typeof PathParamsContext>;
   layout: ContextType<typeof LayoutRouterContext>;
 };
 type Entry = { node: ReactNode; route: RouteSnapshot };
-type RetentionContext = {
-  entries: ReadonlyMap<string, Entry>;
-  register: (key: string, entry: Entry) => void;
-  locations: ReadonlyMap<string, string>;
-  activePathname: string;
-  reveal: (href: string) => void;
-};
-const Retention = createContext<RetentionContext | null>(null);
+// These change at different rates. Registering a new route snapshot must
+// not invalidate every navigation button or the hidden editor panels.
+type Entries = ReadonlyMap<string, Entry>;
+type Locations = ReadonlyMap<string, string>;
+type Register = (key: string, entry: Entry) => void;
+type Navigation = { activePathname: string; reveal: (href: string) => void };
+const Pages = createContext<Entries | null>(null);
+const RegisterPage = createContext<Register | null>(null);
+const RememberedLocations = createContext<Locations | null>(null);
+const VisibleWorkspace = createContext<Navigation | null>(null);
 
 export function WorkspaceRetentionProvider({
   children,
 }: {
   children: ReactNode;
 }) {
-  const [entries, setEntries] = useState(new Map<string, Entry>());
-  const [locations, setLocations] = useState(new Map<string, string>());
-  const pathname = usePathname(),
-    search = useSearchParams().toString();
-  const [pending, setPending] = useState<{
-    from: string;
-    to: string;
-  } | null>(null);
+  const [entries, setEntries] = useState<Entries>(() => new Map());
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const href = pathname + (search ? `?${search}` : "");
+  const section = workspaceSection(pathname);
+  const [locations, setLocations] = useState<Locations>(
+    () => new Map([[section, href]]),
+  );
+  const [pending, setPending] = useState<{ from: string; to: string } | null>(
+    null,
+  );
   if (pending && pending.from !== pathname) setPending(null);
-  const activePathname = pending?.from === pathname ? pending.to : pathname;
+  // Only optimistically reveal a mounted page. The router owns cold routes.
+  const activePathname =
+    pending?.from === pathname && entries.has(pending.to)
+      ? pending.to
+      : pathname;
   const reveal = useCallback(
     (href: string) => {
-      const target = href.split(/[?#]/, 1)[0];
-      setPending(
-        target !== pathname && entries.has(target)
-          ? { from: pathname, to: target }
-          : null,
-      );
+      const to = href.split(/[?#]/, 1)[0];
+      setPending(to === pathname ? null : { from: pathname, to });
     },
-    [entries, pathname],
+    [pathname],
   );
   const register = useCallback((key: string, entry: Entry) => {
     setEntries((previous) =>
       previous.get(key)?.node === entry.node &&
+      previous.get(key)?.route.account === entry.route.account &&
       previous.get(key)?.route.search === entry.route.search &&
       previous.get(key)?.route.params === entry.route.params &&
       previous.get(key)?.route.layout === entry.route.layout
@@ -87,35 +95,39 @@ export function WorkspaceRetentionProvider({
     );
   }, []);
   useLayoutEffect(() => {
-    const href = pathname + (search ? `?${search}` : "");
-    const section = workspaceSection(pathname);
     setLocations((previous) =>
       previous.get(section) === href
         ? previous
         : new Map(previous).set(section, href),
     );
-  }, [pathname, search]);
-  const value = useMemo(
-    () => ({ entries, locations, register, activePathname, reveal }),
-    [entries, locations, register, activePathname, reveal],
+  }, [section, href]);
+  const navigation = useMemo(
+    () => ({ activePathname, reveal }),
+    [activePathname, reveal],
   );
-  return <Retention.Provider value={value}>{children}</Retention.Provider>;
+  return (
+    <RegisterPage.Provider value={register}>
+      <VisibleWorkspace.Provider value={navigation}>
+        <RememberedLocations.Provider value={locations}>
+          <Pages.Provider value={entries}>{children}</Pages.Provider>
+        </RememberedLocations.Provider>
+      </VisibleWorkspace.Provider>
+    </RegisterPage.Provider>
+  );
 }
 export function useRevealWorkspace() {
-  const context = useContext(Retention);
-  return context?.reveal;
+  return useContext(VisibleWorkspace)?.reveal;
 }
 export function useVisibleWorkspacePathname() {
   const pathname = usePathname();
-  const context = useContext(Retention);
-  return context?.activePathname ?? pathname;
+  return useContext(VisibleWorkspace)?.activePathname ?? pathname;
 }
 export function useWorkspaceHref(href: string) {
-  const context = useContext(Retention);
-  return context ? rememberedWorkspaceHref(href, context.locations) : href;
+  const locations = useContext(RememberedLocations);
+  return locations ? rememberedWorkspaceHref(href, locations) : href;
 }
 export function useWorkspaceNavigation() {
-  const locations = useContext(Retention)?.locations;
+  const locations = useContext(RememberedLocations);
   return useCallback(
     (href: string) =>
       locations ? rememberedWorkspaceHref(href, locations) : href,
@@ -123,39 +135,59 @@ export function useWorkspaceNavigation() {
   );
 }
 export function RetainedWorkspaceRoute({ children }: { children: ReactNode }) {
-  const context = useContext(Retention);
+  const register = useContext(RegisterPage);
+  return register ? (
+    <RegisterWorkspaceRoute register={register}>
+      {children}
+    </RegisterWorkspaceRoute>
+  ) : (
+    children
+  );
+}
+
+function RegisterWorkspaceRoute({
+  register,
+  children,
+}: {
+  register: Register;
+  children: ReactNode;
+}) {
+  // A retained page can become visible before Next updates the outer account.
+  // Capture the account with the route to avoid acting on the previous mailbox.
+  const account = useAccount();
   const pathname = usePathname();
   const search = useContext(SearchParamsContext),
     params = useContext(PathParamsContext),
     layout = useContext(LayoutRouterContext);
-  const register = context?.register;
   useLayoutEffect(() => {
-    register?.(pathname, {
+    register(pathname, {
       node: children,
-      route: { pathname, search, params, layout },
+      route: { pathname, account, search, params, layout },
     });
-  }, [register, pathname, children, search, params, layout]);
-  return context ? null : children;
+  }, [register, pathname, account, children, search, params, layout]);
+  return null;
 }
 export function WorkspaceRetentionOutlet({
   children,
 }: {
   children: ReactNode;
 }) {
-  const context = useContext(Retention);
-  if (!context) return children;
-  const activePathname = context.activePathname;
+  const entries = useContext(Pages);
+  const activePathname = useContext(VisibleWorkspace)?.activePathname;
+  if (!entries) return children;
   return (
     <>
       <div
         className="contents"
         style={
-          context.entries.has(activePathname) ? { display: "none" } : undefined
+          activePathname && entries.has(activePathname)
+            ? { display: "none" }
+            : undefined
         }
       >
         {children}
       </div>
-      {[...context.entries].map(([key, entry]) => (
+      {[...entries].map(([key, entry]) => (
         <WorkspacePanel
           key={key}
           entry={entry}
@@ -165,7 +197,13 @@ export function WorkspaceRetentionOutlet({
     </>
   );
 }
-function WorkspacePanel({ entry, active }: { entry: Entry; active: boolean }) {
+const WorkspacePanel = memo(function WorkspacePanel({
+  entry,
+  active,
+}: {
+  entry: Entry;
+  active: boolean;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const state = useRef<WorkspaceDomState>({ scroll: new Map() });
   const visible = useRef(active);
@@ -177,9 +215,6 @@ function WorkspacePanel({ entry, active }: { entry: Entry; active: boolean }) {
     previousActive.current = active;
     restoring.current = active;
   }
-  const account = useAccount(),
-    accountSnapshot = useRef(account);
-  if (active) accountSnapshot.current = account;
   useEffect(() => {
     if (!active || !root.current) return;
     return observeWorkspaceDom(
@@ -216,7 +251,7 @@ function WorkspacePanel({ entry, active }: { entry: Entry; active: boolean }) {
           <SearchParamsContext.Provider value={entry.route.search}>
             <PathParamsContext.Provider value={entry.route.params}>
               <LayoutRouterContext.Provider value={entry.route.layout}>
-                <EmailAccountSnapshotProvider value={accountSnapshot.current}>
+                <EmailAccountSnapshotProvider value={entry.route.account}>
                   <Activity mode={active ? "visible" : "hidden"}>
                     {entry.node}
                   </Activity>
@@ -228,4 +263,4 @@ function WorkspacePanel({ entry, active }: { entry: Entry; active: boolean }) {
       </WorkspacePageContext.Provider>
     </div>
   );
-}
+});

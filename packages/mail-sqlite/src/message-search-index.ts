@@ -93,19 +93,39 @@ export async function indexSearchBacklog(
 // the substring fallback until then.
 export async function indexMessageMetadata(
   tx: SqlTransaction,
-  key: MessageKey,
+  accountId: string,
+  ids: readonly string[],
 ) {
-  const [stored] = await tx.query(
-    "SELECT 1 FROM message_content WHERE account_id = ? AND message_id = ?",
-    [key.accountId, key.messageId],
+  if (!ids.length) return;
+  const keys = `account_id=? AND message_id IN (${ids.map(() => "?").join(",")})`;
+  const bindings = [accountId, ...ids];
+  const withoutBodies = await tx.query(
+    `SELECT account_id,message_id,subject,preview,from_address
+      FROM messages m WHERE ${keys} AND NOT EXISTS (
+        SELECT 1 FROM message_content c
+         WHERE c.account_id=m.account_id AND c.message_id=m.message_id
+      )`,
+    bindings,
   );
-  const indexed = await withSearchIndex(tx, "index_metadata", () =>
-    stored
-      ? dropSearchRow(tx, key)
-      : writeSearchRow(tx, key, { text: null, html: null }),
-  );
-  if (!indexed) await abandonSearchRow(tx, key);
-  else if (stored) await markSearchIndexIncomplete(tx);
+  const dropKeys = () =>
+    tx.execute(`DELETE FROM message_fts_keys WHERE ${keys}`, bindings);
+  const indexed = await withSearchIndex(tx, "index_metadata", async () => {
+    await tx.execute(
+      `DELETE FROM message_fts WHERE rowid IN (
+      SELECT fts_rowid FROM message_fts_keys WHERE ${keys}
+    )`,
+      bindings,
+    );
+    await dropKeys();
+    await insertSearchRows(
+      tx,
+      withoutBodies,
+      withoutBodies.map(() => ({ text: null, html: null })),
+    );
+  });
+  if (!indexed) await dropKeys();
+  if (!indexed || withoutBodies.length !== ids.length)
+    await markSearchIndexIncomplete(tx);
 }
 
 // Indexes the metadata of the next batch of messages that still have no
@@ -165,11 +185,15 @@ export async function completeSearchIndexIfFull(tx: SqlTransaction) {
   return true;
 }
 
-export async function readSearchIndexComplete(tx: SqlTransaction) {
+// Availability and completeness belong to the same transaction as the
+// query. An optional index can disappear or be rebuilt while the store is open.
+export async function readSearchSupport(tx: SqlTransaction) {
   const [state] = await tx.query(
-    "SELECT complete FROM search_index_state WHERE id = 1",
+    `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='message_fts') AS available,
+            (SELECT complete FROM search_index_state WHERE id=1) AS complete`,
   );
-  return Number(state?.complete) === 1;
+  const fts5 = Number(state?.available) === 1;
+  return { fts5, complete: fts5 && Number(state?.complete) === 1 };
 }
 
 export async function deleteAccountSearchIndex(
@@ -285,14 +309,6 @@ function searchColumns(
     searchableText(String(message.from_address ?? "")),
     searchableBody(content),
   ];
-}
-
-async function dropSearchRow(tx: SqlTransaction, key: MessageKey) {
-  await tx.execute(
-    "DELETE FROM message_fts WHERE rowid IN (SELECT fts_rowid FROM message_fts_keys WHERE account_id = ? AND message_id = ?)",
-    [key.accountId, key.messageId],
-  );
-  await deleteKey(tx, key);
 }
 
 // A failed write leaves the message's previous row in place, so its key is

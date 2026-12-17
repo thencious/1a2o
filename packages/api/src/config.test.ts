@@ -53,6 +53,7 @@ describe("updateConfig", () => {
   it("does not tighten an existing custom parent directory", () => {
     mkdirSync(configDir, { recursive: true, mode: 0o755 });
     chmodSync(configDir, 0o755);
+    const existingMode = statSync(configDir).mode & 0o777;
 
     updateConfig(
       {
@@ -61,7 +62,7 @@ describe("updateConfig", () => {
       configPath,
     );
 
-    expect(statSync(configDir).mode & 0o777).toBe(0o755);
+    expect(statSync(configDir).mode & 0o777).toBe(existingMode);
   });
 
   it("prefers flags over environment variables and stored config", () => {

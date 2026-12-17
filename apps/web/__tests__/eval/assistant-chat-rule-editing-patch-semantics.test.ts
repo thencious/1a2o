@@ -207,7 +207,7 @@ describe.runIf(shouldRunEval)(
   () => {
     beforeEach(() => {
       vi.clearAllMocks();
-      const ruleRows = cloneRuleRows(patchRuleRows);
+      const ruleRows = structuredClone(patchRuleRows);
 
       configureRuleMutationMocks({
         mockCreateRule,
@@ -440,7 +440,7 @@ describe.runIf(shouldRunEval)(
         test(
           "does not repeat a rule update after confirmed current rule output",
           async () => {
-            const ruleRows = cloneRuleRows(patchRuleRows);
+            const ruleRows = structuredClone(patchRuleRows);
             configureRuleEvalPrisma({
               about,
               ruleRows,
@@ -808,7 +808,9 @@ function sameValues(actual: string[], expected: string[]) {
 }
 
 function patchHasActionType(input: UpdateRuleInput, actionType: ActionType) {
-  return input.updates.actions?.some((action) => action.type === actionType);
+  return (
+    input.updates.actions?.some((action) => action.type === actionType) ?? false
+  );
 }
 
 function isStatusOnlyEnabledUpdateInput(
@@ -912,9 +914,11 @@ function outputHasCurrentRule(output: unknown) {
 }
 
 function patchHasLabelAction(input: UpdateRuleInput, label: string) {
-  return input.updates.actions?.some(
-    (action) =>
-      action.type === ActionType.LABEL && action.fields?.label === label,
+  return (
+    input.updates.actions?.some(
+      (action) =>
+        action.type === ActionType.LABEL && action.fields?.label === label,
+    ) ?? false
   );
 }
 
@@ -991,14 +995,4 @@ function hasRuleReadBeforeUpdate(
       "getUserRulesAndSettings",
     ) >= 0
   );
-}
-
-function cloneRuleRows<T extends { updatedAt: Date; actions: unknown[] }>(
-  rules: T[],
-) {
-  return rules.map((rule) => ({
-    ...rule,
-    updatedAt: new Date(rule.updatedAt),
-    actions: rule.actions.map((action) => ({ ...action })),
-  }));
 }

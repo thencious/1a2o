@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { getMockAttachment } from "@/__tests__/mocks/email-provider.mock";
 
 import {
   act,
@@ -341,6 +342,7 @@ describe("EmailMessage reply", () => {
     render(
       <EmailMessage
         expanded
+        showReplyButton={false}
         message={{
           ...message,
           headers: {
@@ -594,17 +596,12 @@ function createMessage(id: string) {
       to: "user@example.com",
     },
     attachments: [
-      {
+      getMockAttachment({
         attachmentId: "attachment-1",
         filename: "report.pdf",
         mimeType: "application/pdf",
         size: 1024,
-        headers: {
-          "content-description": "",
-          "content-id": "",
-          "content-transfer-encoding": "base64",
-        },
-      },
+      }),
     ],
     historyId: "history-1",
     id,

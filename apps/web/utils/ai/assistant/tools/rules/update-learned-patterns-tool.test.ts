@@ -1,3 +1,4 @@
+import { executeTool } from "@/__tests__/tool-execution";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 import { createTestLogger } from "@/__tests__/helpers";
@@ -27,7 +28,7 @@ describe("updateLearnedPatternsTool", () => {
       getRuleReadState: () => null,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       ruleName: "VIP senders",
       learnedPatterns: [
         {
@@ -63,7 +64,7 @@ describe("updateLearnedPatternsTool", () => {
       }),
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       ruleName: "VIP senders",
       learnedPatterns: [
         {
@@ -107,7 +108,7 @@ describe("updateLearnedPatternsTool", () => {
       }),
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       ruleName: "VIP senders",
       learnedPatterns: [
         {
@@ -151,7 +152,7 @@ describe("updateLearnedPatternsTool", () => {
       }),
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       ruleName: "VIP senders",
       learnedPatterns: [{ include: null, exclude: null }],
     });
@@ -201,7 +202,7 @@ describe("updateLearnedPatternsTool", () => {
       }),
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       ruleName: "VIP senders",
       learnedPatterns: [
         {

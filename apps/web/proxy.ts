@@ -8,6 +8,7 @@ import {
   getMarkdownForPath,
   markdownResponse,
 } from "@/utils/agent-markdown/content";
+import { env } from "@/env";
 import { BRAND_NAME, SUPPORT_EMAIL } from "@/utils/branding";
 
 export function proxy(request: NextRequest) {
@@ -26,7 +27,11 @@ export function proxy(request: NextRequest) {
   const pageMarkdown = getMarkdownForPath(
     request.nextUrl.pathname,
     request.nextUrl.origin,
-    { brandName: BRAND_NAME, supportEmail: SUPPORT_EMAIL },
+    {
+      brandName: BRAND_NAME,
+      supportEmail: SUPPORT_EMAIL,
+      selfHosted: Boolean(env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS),
+    },
   );
   if (pageMarkdown) {
     return markdownResponse(pageMarkdown);

@@ -229,16 +229,13 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         },
         itemsByRule: {
           newsletters: [
-            { from: "Acme Weekly", subject: "This week in tech", content: "" },
+            { from: "Acme Weekly", subject: "This week in tech" },
             {
               from: "Morning Brew",
               subject: "Morning Brew · Apr 21",
-              content: "",
             },
           ],
-          receipts: [
-            { from: "Stripe", subject: "Your receipt from Acme", content: "" },
-          ],
+          receipts: [{ from: "Stripe", subject: "Your receipt from Acme" }],
         },
       });
 
@@ -251,7 +248,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         ),
       ).toBe(true);
 
-      const posted = postMessageSpy.mock.calls.at(-1)?.[0];
+      const posted = postedContent(postMessageSpy.mock.calls.at(-1)?.[0]);
       const blocks = JSON.stringify(posted?.blocks ?? []);
       expect(blocks).toContain("Newsletters");
       expect(blocks).toContain("Receipts");
@@ -305,16 +302,19 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         history.messages!.some((m) => m.text?.includes("Onboarding questions")),
       ).toBe(true);
 
-      const awaitingCall = postMessageSpy.mock.calls.find((c) =>
-        c[0].text?.includes("Contract terms"),
+      const posts = postMessageSpy.mock.calls.map(([args]) =>
+        postedContent(args),
       );
-      const needsReplyCall = postMessageSpy.mock.calls.find((c) =>
-        c[0].text?.includes("Onboarding questions"),
+      const awaitingCall = posts.find((c) =>
+        c.text?.includes("Contract terms"),
+      );
+      const needsReplyCall = posts.find((c) =>
+        c.text?.includes("Onboarding questions"),
       );
       expect(awaitingCall).toBeDefined();
       expect(needsReplyCall).toBeDefined();
 
-      const awaitingBlocks = JSON.stringify(awaitingCall![0].blocks);
+      const awaitingBlocks = JSON.stringify(awaitingCall?.blocks);
       expect(awaitingBlocks).toContain("Follow-up: waiting for their reply");
       expect(awaitingBlocks).toContain("4 days ago");
       expect(awaitingBlocks).toContain("Jane Partner");
@@ -331,7 +331,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         "https://mail.example.com/thread/awaiting",
       );
 
-      const needsReplyBlocks = JSON.stringify(needsReplyCall![0].blocks);
+      const needsReplyBlocks = JSON.stringify(needsReplyCall?.blocks);
       expect(needsReplyBlocks).toContain("Follow-up: reply needed from you");
       expect(needsReplyBlocks).toContain("1 day ago");
       expect(needsReplyBlocks).toContain(
@@ -368,11 +368,11 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
 
       // Read the rendered Mark done button payload from what was actually
       // posted to Slack — this catches drift between renderer and handler.
-      const postedCall = postMessageSpy.mock.calls.find((c) =>
-        c[0].text?.includes("Pricing question"),
-      );
+      const postedCall = postMessageSpy.mock.calls
+        .map(([args]) => postedContent(args))
+        .find((c) => c.text?.includes("Pricing question"));
       expect(postedCall).toBeDefined();
-      const buttons = ((postedCall![0].blocks as unknown[]) ?? []).flatMap(
+      const buttons = ((postedCall?.blocks as unknown[]) ?? []).flatMap(
         (block) => {
           if (
             block &&
@@ -409,7 +409,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
       const post = vi.fn().mockResolvedValue(undefined);
       const editMessage = vi.fn().mockResolvedValue(undefined);
 
-      const threadId = postedCall![0].channel ?? notifChannelId;
+      const threadId = postedCall?.channel ?? notifChannelId;
       const messageId = "1700000000.000100";
 
       await handleFollowUpReminderAction({
@@ -494,7 +494,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         channelId: notifChannelId,
         subject,
       });
-      const postArgs = postMessageSpy.mock.calls[0]?.[0];
+      const postArgs = postedContent(postMessageSpy.mock.calls[0]?.[0]);
 
       expect(message).toBeDefined();
       expect(message?.text).toContain("I drafted a reply for you");
@@ -647,7 +647,8 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
             if (
               where?.executedRuleId === slackActionState.executedRule.id &&
               where?.type === ActionType.DRAFT_EMAIL &&
-              where?.draftId?.not === null
+              typeof where.draftId === "object" &&
+              where.draftId?.not === null
             ) {
               return {
                 id: siblingDraftActionState.id,
@@ -707,7 +708,10 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
 
         prisma.executedAction.updateMany.mockImplementation(
           async ({ where, data }) => {
-            const ids = where?.id?.in ?? [];
+            const ids =
+              typeof where?.id === "object" && Array.isArray(where.id.in)
+                ? where.id.in
+                : [];
             if (typeof data?.content === "string") {
               if (ids.includes(slackActionState.id)) {
                 slackActionState.content = data.content;
@@ -858,7 +862,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         channelId: engChannelId,
         subject,
       });
-      const postArgs = postMessageSpy.mock.calls[0]?.[0];
+      const postArgs = postedContent(postMessageSpy.mock.calls[0]?.[0]);
 
       expect(message).toBeDefined();
       expect(message?.text).toContain("New email for you");
@@ -993,19 +997,21 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
       let persistedMessagingChannelId: string | null = null;
 
       prisma.rule.update.mockImplementation(async ({ where, data }) => {
+        const incoming = data.actions?.createMany?.data;
+        const action = Array.isArray(incoming) ? incoming[0] : incoming;
+        if (!action) throw new Error("Expected a persisted messaging action");
         const savedAction = {
           id: persistedRuleActionId,
-          type: data.actions.createMany.data[0].type,
-          messagingChannelId:
-            data.actions.createMany.data[0].messagingChannelId ?? null,
+          type: action.type,
+          messagingChannelId: action.messagingChannelId ?? null,
           label: null,
           labelId: null,
-          subject: data.actions.createMany.data[0].subject ?? null,
-          content: data.actions.createMany.data[0].content ?? null,
-          to: data.actions.createMany.data[0].to ?? null,
-          cc: data.actions.createMany.data[0].cc ?? null,
-          bcc: data.actions.createMany.data[0].bcc ?? null,
-          url: data.actions.createMany.data[0].url ?? null,
+          subject: action.subject ?? null,
+          content: action.content ?? null,
+          to: action.to ?? null,
+          cc: action.cc ?? null,
+          bcc: action.bcc ?? null,
+          url: action.url ?? null,
           folderName: null,
           folderId: null,
           staticAttachments: null,
@@ -1061,29 +1067,22 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         },
       ] as never);
 
+      const channelAction = {
+        type: ActionType.DRAFT_MESSAGING_CHANNEL,
+        messagingChannelId: "channel-1",
+        fields: { content: "Thanks for the note.\n\nI'll follow up shortly." },
+        delayInMinutes: null,
+      } as const;
       const updatedRule = await updateRule({
         ruleId: "rule-1",
         result: {
           name: "To Reply",
           condition: {
-            aiInstructions: null,
+            aiInstructions: "Messages requiring a reply",
             conditionalOperator: null,
-            static: {
-              from: null,
-              to: null,
-              subject: null,
-            },
+            static: null,
           },
-          actions: [
-            {
-              type: ActionType.DRAFT_MESSAGING_CHANNEL,
-              messagingChannelId: "channel-1",
-              fields: {
-                content: "Thanks for the note.\n\nI'll follow up shortly.",
-              } as any,
-              delayInMinutes: null,
-            },
-          ],
+          actions: [channelAction],
         },
         emailAccountId,
         provider: "gmail",
@@ -1110,7 +1109,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           snippet: "Please reply when you can.",
           attachments: [],
           internalDate: "1700000000000",
-          rawRecipients: [],
+          rawRecipients: {},
         },
         action: {
           id: executedActionId,
@@ -1246,6 +1245,14 @@ async function updateSlackCardMessage({
     text: cardToFallbackText(card as never),
     blocks: cardToBlockKit(card as never),
   });
+}
+
+function postedContent(args?: Parameters<WebClient["chat"]["postMessage"]>[0]) {
+  return {
+    channel: args?.channel,
+    text: args && "text" in args ? args.text : undefined,
+    blocks: args && "blocks" in args ? args.blocks : undefined,
+  };
 }
 
 function getActionLabels(blocks: unknown[] | undefined) {

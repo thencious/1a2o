@@ -55,16 +55,16 @@ describe("google calendar client", () => {
     calendarEnv.GOOGLE_CALENDAR_REDIRECT_URI = undefined;
     prisma.calendarConnection.updateMany.mockResolvedValue({ count: 1 } as any);
   });
-  it("uses the same configured registered redirect for Calendar authorization and token exchange", () => {
+  it("uses the same configured registered redirect for Calendar authorization and token exchange", async () => {
     calendarEnv.GOOGLE_CALENDAR_REDIRECT_URI =
       "http://localhost:3000/api/google/linking/callback";
-    getCalendarOAuth2Client();
+    await getCalendarOAuth2Client();
     expect(getGoogleOauthClientOptions).toHaveBeenLastCalledWith(
       calendarEnv.GOOGLE_CALENDAR_REDIRECT_URI,
     );
   });
-  it("retains the normal Calendar callback when no override is configured", () => {
-    getCalendarOAuth2Client();
+  it("retains the normal Calendar callback when no override is configured", async () => {
+    await getCalendarOAuth2Client();
     expect(getGoogleOauthClientOptions).toHaveBeenLastCalledWith(
       "http://localhost:3000/api/google/calendar/callback",
     );
@@ -79,10 +79,6 @@ describe("google calendar client", () => {
         expiry_date: refreshedExpiresAt,
       },
     });
-    vi.mocked(prisma.calendarConnection.findFirst).mockResolvedValue({
-      id: "first-google-connection-id",
-    } as any);
-
     await getCalendarClientWithRefresh({
       accessToken: "stale-access-token",
       refreshToken: "target-refresh-token",
@@ -95,6 +91,8 @@ describe("google calendar client", () => {
     expect(prisma.calendarConnection.updateMany).toHaveBeenCalledWith({
       where: {
         id: "target-google-connection-id",
+        emailAccountId: "email-account-id",
+        provider: "google",
         expiresAt: {
           gte: new Date(expectedExpiresAt),
           lt: new Date(expectedExpiresAt + 1),
@@ -107,7 +105,7 @@ describe("google calendar client", () => {
       },
     });
     expect(prisma.calendarConnection.update).not.toHaveBeenCalled();
-    expect(prisma.calendarConnection.findFirst).not.toHaveBeenCalled();
+    expect(prisma.calendarConnection.findMany).not.toHaveBeenCalled();
   });
 
   it("matches the calendar connection by refresh token when no connection id is provided", async () => {
@@ -118,9 +116,15 @@ describe("google calendar client", () => {
         expiry_date: refreshedExpiresAt,
       },
     });
-    vi.mocked(prisma.calendarConnection.findFirst).mockResolvedValue({
-      id: "target-google-connection-id",
-    } as any);
+    const updatedAt = new Date();
+    prisma.calendarConnection.findMany.mockResolvedValue([
+      { id: "unrelated", refreshToken: "other", updatedAt },
+      {
+        id: "target-google-connection-id",
+        refreshToken: "target-refresh-token",
+        updatedAt,
+      },
+    ]);
 
     await getCalendarClientWithRefresh({
       accessToken: "stale-access-token",
@@ -130,17 +134,16 @@ describe("google calendar client", () => {
       logger,
     });
 
-    expect(prisma.calendarConnection.findFirst).toHaveBeenCalledWith({
-      where: {
-        emailAccountId: "email-account-id",
-        provider: "google",
-        refreshToken: "target-refresh-token",
-      },
-      select: { id: true },
+    expect(prisma.calendarConnection.findMany).toHaveBeenCalledWith({
+      where: { emailAccountId: "email-account-id", provider: "google" },
+      select: { id: true, refreshToken: true, updatedAt: true },
     });
     expect(prisma.calendarConnection.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: "target-google-connection-id" }),
+        where: expect.objectContaining({
+          id: "target-google-connection-id",
+          updatedAt,
+        }),
       }),
     );
   });

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useStableCallback } from "./use-stable-callback";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { getListThreadKey, type ListThread } from "./types";
 
 export function useOptimisticArchive(

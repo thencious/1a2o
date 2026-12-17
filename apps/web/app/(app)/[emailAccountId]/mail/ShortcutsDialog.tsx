@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAtom } from "jotai";
 import { Kbd } from "@/components/Kbd";
 import {
   Dialog,
@@ -15,7 +14,6 @@ import {
   getShortcutGroups,
   type ShortcutScope,
 } from "@/lib/shortcuts/registry";
-import { shortcutsDialogOpenAtom } from "@/store/command-palette";
 import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
 
 const SCOPES: readonly ShortcutScope[] = ["global", "mail"];
@@ -24,8 +22,7 @@ const SCOPES: readonly ShortcutScope[] = ["global", "mail"];
  * Rendered straight from the shortcut registry, so a binding can never be
  * documented here without also being bound — or bound without being documented.
  */
-export function ShortcutsDialog() {
-  const [open, setOpen] = useAtom(shortcutsDialogOpenAtom);
+export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const [isDesktopApp, setIsDesktopApp] = useState(false);
   const groups = getShortcutGroups(SCOPES, { isDesktopApp });
 
@@ -34,7 +31,12 @@ export function ShortcutsDialog() {
   }, []);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>

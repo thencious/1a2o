@@ -1,6 +1,5 @@
 import {
   deleteAccountContactSuggestions,
-  indexContactMessage,
   indexContactBacklog,
   readContactSuggestions,
 } from "./contact-suggestions";
@@ -16,12 +15,6 @@ import {
   type DraftSaveResult,
   type SaveDraft,
 } from "@inboxzero/mail-core/drafts";
-import {
-  applyMetadataChange,
-  applyMetadataPatch,
-  deriveEffectiveMessage,
-  type ConfirmedMessage,
-} from "@inboxzero/mail-core/effective-state";
 import type {
   ConversationKey,
   LocalRevision,
@@ -30,12 +23,10 @@ import type {
 import {
   messageAttachmentDescriptorSchema,
   type MessageAttachmentDescriptor,
-  type MessageMetadata,
 } from "@inboxzero/mail-core/messages";
 import {
   DEFERRED_DISPATCH_MIN_HOLD_MS,
   EXECUTABLE_OPERATION_STATUSES,
-  isPendingEffectStatus,
   preparedOperationSchema,
   type OperationState,
   type OperationStatus,
@@ -59,15 +50,19 @@ import {
   readMailboxViewFromSql,
   readMailboxWindowFromSql,
 } from "./mailbox-view-readers";
+import {
+  confirmedFromRow,
+  folderIdForBootstrapScope,
+  refreshMessages,
+} from "./message-projection";
 import { migrateMailbox } from "./migrations";
 import {
   completeSearchIndexIfFull,
   deleteAccountSearchIndex,
   indexMessageContent,
-  indexMessageMetadata,
   indexMetadataBacklog,
   indexSearchBacklog,
-  readSearchIndexComplete,
+  readSearchSupport,
 } from "./message-search-index";
 import { probeSqliteCapabilities } from "./capabilities";
 import { htmlToSearchText } from "./search-text";
@@ -81,7 +76,7 @@ import {
 import { migrateCompressedMessageBodies } from "./message-body-migration";
 import {
   connectionStatus,
-  metadataFromEffective,
+  metadataFromRow,
   readCoverage,
   readRevision,
 } from "./store-read-utils";
@@ -130,26 +125,14 @@ export async function createSqliteMailStore(
   if (!capabilities.jsonEach) {
     throw new Error("SQLite json_each is required for mailbox queries");
   }
-  // A build with FTS5 can still lack the index if creating it failed (for
-  // example, SQLite older than contentless_delete); search then falls back
-  // to substring matching instead of failing.
-  const fts5 =
-    capabilities.fts5 &&
-    (
-      await driver.read((tx) =>
-        tx.query("SELECT 1 FROM sqlite_master WHERE name = 'message_fts'"),
-      )
-    ).length > 0;
+  const searchSupport = (tx: SqlTransaction) =>
+    capabilities.fts5
+      ? readSearchSupport(tx)
+      : { fts5: false, complete: false };
   // Whenever the index is marked incomplete (a rebuild, eviction, or a failed
   // write), a pass walks the bodies, then the messages still missing a search
   // row, in engine-paced batches, and ends by checking every message has one.
   let searchBacklog: SearchBacklog | null = null;
-  // Until the index is complete, text search also checks the messages without
-  // a search row by substring.
-  const searchSupport = async (tx: SqlTransaction) => ({
-    fts5,
-    complete: fts5 && (await readSearchIndexComplete(tx)),
-  });
 
   const store: MailStore = {
     readContactSuggestions(query) {
@@ -184,9 +167,10 @@ export async function createSqliteMailStore(
       return evictReplaceableMessageContent(driver);
     },
     async indexSearchBacklog() {
-      if (!fts5) return { remaining: false };
+      if (!capabilities.fts5) return { remaining: false };
       if (!searchBacklog) {
-        if (await driver.read(readSearchIndexComplete)) {
+        const search = await driver.read(readSearchSupport);
+        if (!search.fts5 || search.complete) {
           return { remaining: false };
         }
         searchBacklog = { phase: "content", after: null, progressed: false };
@@ -314,9 +298,7 @@ export async function createSqliteMailStore(
         ) {
           return { status: "stale" };
         }
-        for (const change of input.page.changes) {
-          await applyChange(tx, change);
-        }
+        await refreshMessages(tx, input.page.changes);
         for (const key of input.page.keys) {
           if (key.accountId !== input.accountId) continue;
           await tx.execute(
@@ -416,7 +398,7 @@ export async function createSqliteMailStore(
             input.commandId,
           ],
         );
-        await recomputeTargets(tx, messageTargets);
+        await refreshMessages(tx, messageTargets);
         const revision = await bumpRevision(tx);
         return {
           status: "queued" as const,
@@ -777,7 +759,7 @@ export async function createSqliteMailStore(
           ) {
             continue;
           }
-          await applyChange(tx, change);
+          await refreshMessages(tx, [change]);
           applied += 1;
         }
         for (const body of input.bodies) {
@@ -824,40 +806,6 @@ export async function createSqliteMailStore(
             "applied",
           );
           await persistTargetOutcomes(tx, input.operation.key, targets);
-          const observedKeys = new Set(
-            input.result.observations.flatMap((change) => {
-              const key = providerChangeKey(change);
-              return key ? [`${key.accountId}:${key.messageId}`] : [];
-            }),
-          );
-          for (const change of input.result.observations)
-            await applyChange(tx, change);
-          for (const body of input.result.bodies ?? []) {
-            if (
-              !observedKeys.has(`${body.key.accountId}:${body.key.messageId}`)
-            )
-              continue;
-            if (await isStaleMessageVersion(tx, body.key, body.version))
-              continue;
-            await insertMessageContent(tx, body, bodyCodec);
-          }
-          if (input.operation.intent.kind === "metadata") {
-            for (const target of targets.filter(
-              (item) =>
-                item.outcome === "applied" &&
-                !observedKeys.has(
-                  `${item.key.accountId}:${item.key.messageId}`,
-                ),
-            )) {
-              const confirmed = await loadConfirmed(tx, target.key);
-              if (!confirmed) continue;
-              const next = applyMetadataChange(
-                confirmed,
-                input.operation.intent.change,
-              );
-              await upsertConfirmed(tx, { ...confirmed, ...next });
-            }
-          }
           await tx.execute(
             `UPDATE operations SET status = ?, receipt_id = ?, sent_message_id = ?, claimed_by = NULL, attempt_id = NULL
              WHERE account_id = ? AND command_id = ?`,
@@ -871,6 +819,33 @@ export async function createSqliteMailStore(
               input.operation.key.operationId,
             ],
           );
+          const observedKeys = new Set(
+            input.result.observations.flatMap((change) => {
+              const key = providerChangeKey(change);
+              return key ? [messageIdentity(key)] : [];
+            }),
+          );
+          const { intent } = input.operation;
+          const settled =
+            intent.kind === "metadata"
+              ? targets.map(({ key, outcome }) =>
+                  outcome === "applied" &&
+                  !observedKeys.has(messageIdentity(key))
+                    ? {
+                        kind: "confirmed_change" as const,
+                        key,
+                        change: intent.change,
+                      }
+                    : key,
+                )
+              : [];
+          await refreshMessages(tx, [...input.result.observations, ...settled]);
+          for (const body of input.result.bodies ?? []) {
+            if (!observedKeys.has(messageIdentity(body.key))) continue;
+            if (await isStaleMessageVersion(tx, body.key, body.version))
+              continue;
+            await insertMessageContent(tx, body, bodyCodec);
+          }
         } else if (input.result.status === "rejected") {
           const targets = resolveTargetOutcomes(
             input.operation,
@@ -949,8 +924,11 @@ export async function createSqliteMailStore(
             ],
           );
         }
-        if (input.operation.intent.kind === "metadata") {
-          await recomputeTargets(tx, input.operation.intent.targets);
+        if (
+          input.operation.intent.kind === "metadata" &&
+          input.result.status !== "confirmed"
+        ) {
+          await refreshMessages(tx, input.operation.intent.targets);
         }
         const revision = await bumpRevision(tx);
         return { status: "committed", revision };
@@ -970,16 +948,17 @@ export async function createSqliteMailStore(
         );
         const seen = new Set(input.seenMessageIds);
         const missing = rows.filter((row) => !seen.has(String(row.message_id)));
-        for (const row of missing) {
-          await applyChange(tx, {
-            kind: "message_deleted",
+        await refreshMessages(
+          tx,
+          missing.map((row) => ({
+            kind: "message_deleted" as const,
             key: {
               accountId: input.session.accountId,
               messageId: String(row.message_id),
             },
             evidence: `bootstrap_unseen:${input.scopeId}`,
-          });
-        }
+          })),
+        );
         return missing.length > 0 ? bumpRevision(tx) : readRevision(tx);
       });
     },
@@ -1004,7 +983,7 @@ export async function createSqliteMailStore(
           "SELECT message_id FROM operation_targets WHERE account_id = ? AND command_id = ?",
           [key.accountId, key.operationId],
         );
-        await recomputeTargets(
+        await refreshMessages(
           tx,
           targets.map((row) => ({
             accountId: key.accountId,
@@ -1190,31 +1169,28 @@ export async function createSqliteMailStore(
         };
       });
     },
-    async readMailboxView(query) {
-      return driver.read(async (tx) =>
-        withIndexedCoverage(
-          await readMailboxViewFromSql(tx, query, await searchSupport(tx)),
-          { fts5 },
-        ),
-      );
+    readMailboxView(query) {
+      return driver.read(async (tx) => {
+        const search = await searchSupport(tx);
+        return withIndexedCoverage(
+          await readMailboxViewFromSql(tx, query, search),
+          search,
+        );
+      });
     },
-    async readMailboxCounts(query) {
+    readMailboxCounts(query) {
       return driver.read(async (tx) =>
         readMailboxCountsFromSql(tx, query, await searchSupport(tx)),
       );
     },
-    async readMailboxWindow(query, pageCount) {
-      return driver.read(async (tx) =>
-        withIndexedCoverage(
-          await readMailboxWindowFromSql(
-            tx,
-            query,
-            pageCount,
-            await searchSupport(tx),
-          ),
-          { fts5 },
-        ),
-      );
+    readMailboxWindow(query, pageCount) {
+      return driver.read(async (tx) => {
+        const search = await searchSupport(tx);
+        return withIndexedCoverage(
+          await readMailboxWindowFromSql(tx, query, pageCount, search),
+          search,
+        );
+      });
     },
     async readConversation(key, page) {
       return driver.read(async (tx) => {
@@ -1290,7 +1266,7 @@ export async function createSqliteMailStore(
                   accountId: String(row.account_id),
                   messageId: String(row.message_id),
                 },
-                metadata: metadataFromEffective(row),
+                metadata: metadataFromRow(row),
                 content: content ?? { status: "not_requested" as const },
                 pendingOperationIds: JSON.parse(
                   String(row.pending_operation_ids_json),
@@ -1870,7 +1846,7 @@ export async function createSqliteMailStore(
           "SELECT message_id FROM operation_targets WHERE account_id = ? AND command_id = ?",
           [key.accountId, key.operationId],
         );
-        await recomputeTargets(
+        await refreshMessages(
           tx,
           targets.map((row) => ({
             accountId: key.accountId,
@@ -1906,7 +1882,7 @@ export async function createSqliteMailStore(
           "SELECT message_id FROM operation_targets WHERE account_id = ? AND command_id = ?",
           [input.accountId, input.commandId],
         );
-        await recomputeTargets(
+        await refreshMessages(
           tx,
           targets.map((row) => ({
             accountId: input.accountId,
@@ -2049,7 +2025,7 @@ async function admitExact(
       [input.accountId, input.commandId, target.messageId],
     );
   }
-  await recomputeTargets(tx, input.targets);
+  await refreshMessages(tx, input.targets);
   return {
     status: "queued",
     operation: { accountId: input.accountId, operationId: input.commandId },
@@ -2168,7 +2144,7 @@ async function admitConversations(
       ],
     );
   }
-  await recomputeTargets(tx, knownTargets);
+  await refreshMessages(tx, knownTargets);
   return {
     status: "preparing",
     operation: { accountId: input.accountId, operationId: input.commandId },
@@ -2271,7 +2247,7 @@ async function inspectState(
         confirmed,
         effective: effective
           ? {
-              ...metadataFromEffective(effective),
+              ...metadataFromRow(effective),
               pendingOperationIds: JSON.parse(
                 String(effective.pending_operation_ids_json),
               ) as string[],
@@ -2403,9 +2379,7 @@ async function applyPageFacts(
     bodyCodec: MessageBodyCodec;
   },
 ) {
-  for (const change of input.changes) {
-    await applyChange(tx, change);
-  }
+  await refreshMessages(tx, input.changes);
   for (const body of input.bodies) {
     if (await isStaleMessageVersion(tx, body.key, body.version)) continue;
     await insertMessageContent(tx, body, input.bodyCodec);
@@ -2548,285 +2522,14 @@ async function clearStaleBootstrapScopeMembership(
        AND seen.message_id IS NULL`,
     [accountId, scopeId],
   );
-  for (const row of missing) {
-    const key = { accountId, messageId: String(row.message_id) };
-    const confirmed = await loadConfirmed(tx, key);
-    if (!confirmed || confirmed.deleted || confirmed.folderId !== folderId) {
-      continue;
-    }
-    const next: ConfirmedMessage = {
-      ...confirmed,
-      folderId: null,
-      labelIds: confirmed.labelIds.filter(
-        (labelId) =>
-          labelId !== folderId &&
-          !(folderId === "inbox" && labelId.toUpperCase() === "INBOX"),
-      ),
-      roles: confirmed.roles.filter((role) => role !== "inbox"),
-    };
-    await upsertConfirmed(tx, next);
-    await recomputeTargets(tx, [key]);
-  }
-}
-
-async function applyChange(tx: SqlTransaction, change: ProviderChange) {
-  if (change.kind === "message_patch") {
-    const current = await loadConfirmed(tx, change.key);
-    const base: MessageMetadata = current ?? {
-      subject: "",
-      preview: "",
-      from: "",
-      to: [],
-      cc: [],
-      receivedAtMs: 0,
-      read: true,
-      starred: false,
-      folderId: null,
-      labelIds: [],
-      categoryIds: [],
-      roles: [],
-      hasAttachments: false,
-    };
-    const metadata = applyMetadataPatch(base, change.fields);
-    await upsertConfirmed(tx, {
-      ...metadata,
-      accountId: change.key.accountId,
-      messageId: change.key.messageId,
-      conversationId: change.reference.conversationId,
-      version: change.reference.version,
-      deleted: false,
-    });
-    await recomputeTargets(tx, [change.key]);
-    return;
-  }
-  if (change.kind === "message_deleted") {
-    await tx.execute(
-      "UPDATE messages SET deleted = 1 WHERE account_id = ? AND message_id = ?",
-      [change.key.accountId, change.key.messageId],
-    );
-    await tx.execute(
-      "DELETE FROM effective_messages WHERE account_id = ? AND message_id = ?",
-      [change.key.accountId, change.key.messageId],
-    );
-    await indexContactMessage(tx, change.key);
-  }
-
-  if (change.kind === "removed_from_scope") {
-    const current = await loadConfirmed(tx, change.key);
-    if (!current) return;
-    const scopeFolderId = folderIdForBootstrapScope(change.scopeId);
-    const namedInbox =
-      change.scopeId === "inbox" || change.scopeId.endsWith(":inbox");
-    const leftItsFolder =
-      current.folderId != null &&
-      (current.folderId === scopeFolderId ||
-        current.folderId === change.scopeId);
-    if (!namedInbox && !(leftItsFolder && current.roles.includes("inbox"))) {
-      return;
-    }
-    const next = applyMetadataChange(current, { kind: "archive" });
-    await upsertConfirmed(tx, {
-      ...current,
-      ...next,
-      folderId: leftItsFolder ? null : current.folderId,
-    });
-    await recomputeTargets(tx, [change.key]);
-  }
-}
-
-async function upsertConfirmed(tx: SqlTransaction, message: ConfirmedMessage) {
-  const flags = roleFlags(message.roles);
-  const [previous] = await tx.query(
-    "SELECT subject, preview, from_address FROM messages WHERE account_id = ? AND message_id = ?",
-    [message.accountId, message.messageId],
+  await refreshMessages(
+    tx,
+    missing.map((row) => ({
+      kind: "left_folder" as const,
+      key: { accountId, messageId: String(row.message_id) },
+      folderId,
+    })),
   );
-  await tx.execute(
-    `INSERT INTO messages(
-       account_id, message_id, conversation_id, provider, version, subject, preview, external_url,
-       from_address, to_json, cc_json, bcc_json, received_at_ms, read, starred, folder_id, inbox_section, label_ids_json, category_ids_json,
-       roles_json, in_inbox, in_sent, in_draft, in_trash, in_spam, has_attachments, snoozed_until_ms, deleted
-     ) VALUES (?, ?, ?, COALESCE((SELECT provider FROM accounts WHERE account_id = ?), 'google'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(account_id, message_id) DO UPDATE SET
-       conversation_id = excluded.conversation_id,
-       version = excluded.version,
-       subject = excluded.subject,
-       preview = excluded.preview,
-       external_url = excluded.external_url,
-       from_address = excluded.from_address,
-       to_json = excluded.to_json,
-       cc_json = excluded.cc_json,
-       bcc_json = excluded.bcc_json,
-       received_at_ms = excluded.received_at_ms,
-       read = excluded.read,
-       starred = excluded.starred,
-       folder_id = excluded.folder_id,
-       inbox_section = excluded.inbox_section,
-       label_ids_json = excluded.label_ids_json,
-       category_ids_json = excluded.category_ids_json,
-       roles_json = excluded.roles_json,
-       in_inbox = excluded.in_inbox,
-       in_sent = excluded.in_sent,
-       in_draft = excluded.in_draft,
-       in_trash = excluded.in_trash,
-       in_spam = excluded.in_spam,
-       has_attachments = excluded.has_attachments,
-       snoozed_until_ms = excluded.snoozed_until_ms,
-       deleted = excluded.deleted`,
-    [
-      message.accountId,
-      message.messageId,
-      message.conversationId,
-      message.accountId,
-      message.version,
-      message.subject,
-      message.preview,
-      message.externalUrl ?? null,
-      message.from,
-      JSON.stringify(message.to),
-      JSON.stringify(message.cc),
-      JSON.stringify(message.bcc ?? []),
-      message.receivedAtMs,
-      message.read ? 1 : 0,
-      message.starred ? 1 : 0,
-      message.folderId,
-      message.inboxSection ?? null,
-      JSON.stringify(message.labelIds),
-      JSON.stringify(message.categoryIds),
-      JSON.stringify(message.roles),
-      flags.inbox,
-      flags.sent,
-      flags.draft,
-      flags.trash,
-      flags.spam,
-      message.hasAttachments ? 1 : 0,
-      message.snoozedUntilMs ?? null,
-      message.deleted ? 1 : 0,
-    ],
-  );
-  await indexContactMessage(tx, message);
-  if (
-    previous?.subject !== message.subject ||
-    previous?.preview !== message.preview ||
-    previous?.from_address !== message.from
-  ) {
-    await indexMessageMetadata(tx, {
-      accountId: message.accountId,
-      messageId: message.messageId,
-    });
-  }
-}
-
-async function recomputeTargets(tx: SqlTransaction, targets: MessageKey[]) {
-  for (const target of targets) {
-    const confirmed = await loadConfirmed(tx, target);
-    if (!confirmed || confirmed.deleted) {
-      await tx.execute(
-        "DELETE FROM effective_messages WHERE account_id = ? AND message_id = ?",
-        [target.accountId, target.messageId],
-      );
-      continue;
-    }
-    const pendingRows = await tx.query(
-      `SELECT o.command_id, o.executable_payload_json, o.payload_json, o.status, t.outcome
-       FROM operations o
-       JOIN operation_targets t
-         ON t.account_id = o.account_id AND t.command_id = o.command_id
-       WHERE t.account_id = ? AND t.message_id = ?
-         AND (o.executable_hash IS NOT NULL OR o.status = 'preparing')`,
-      [target.accountId, target.messageId],
-    );
-    const pending = pendingRows
-      .filter((row) => {
-        const outcome = row.outcome == null ? null : String(row.outcome);
-        if (outcome === "applied" || outcome === "rejected") return false;
-        const status = String(row.status) as OperationState["status"];
-        return status === "preparing" || isPendingEffectStatus(status);
-      })
-      .map((row) => {
-        const payload = JSON.parse(
-          String(row.executable_payload_json ?? row.payload_json),
-        ) as {
-          change: SubmitMetadataCommand["change"];
-          targets?: MessageKey[];
-        };
-        return {
-          operationId: String(row.command_id),
-          change: payload.change,
-          // Preparing payloads name conversations; the join scopes the row.
-          targets: payload.targets ?? [target],
-        };
-      });
-    const effective = deriveEffectiveMessage(confirmed, pending);
-    const flags = roleFlags(effective.roles);
-    await tx.execute(
-      `INSERT INTO effective_messages(
-         account_id, message_id, conversation_id, subject, preview, external_url, from_address, to_json, cc_json, bcc_json,
-         received_at_ms, read, starred, folder_id, inbox_section, label_ids_json, category_ids_json, roles_json,
-         in_inbox, in_sent, in_draft, in_trash, in_spam, has_attachments, snoozed_until_ms, pending_operation_ids_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(account_id, message_id) DO UPDATE SET
-         conversation_id = excluded.conversation_id,
-         subject = excluded.subject,
-         preview = excluded.preview,
-         external_url = excluded.external_url,
-         from_address = excluded.from_address,
-         to_json = excluded.to_json,
-         cc_json = excluded.cc_json,
-         bcc_json = excluded.bcc_json,
-         received_at_ms = excluded.received_at_ms,
-         read = excluded.read,
-         starred = excluded.starred,
-         folder_id = excluded.folder_id,
-         inbox_section = excluded.inbox_section,
-         label_ids_json = excluded.label_ids_json,
-         category_ids_json = excluded.category_ids_json,
-         roles_json = excluded.roles_json,
-         in_inbox = excluded.in_inbox,
-         in_sent = excluded.in_sent,
-         in_draft = excluded.in_draft,
-         in_trash = excluded.in_trash,
-         in_spam = excluded.in_spam,
-         has_attachments = excluded.has_attachments,
-         snoozed_until_ms = excluded.snoozed_until_ms,
-         pending_operation_ids_json = excluded.pending_operation_ids_json`,
-      [
-        effective.accountId,
-        effective.messageId,
-        effective.conversationId,
-        effective.subject,
-        effective.preview,
-        effective.externalUrl ?? null,
-        effective.from,
-        JSON.stringify(effective.to),
-        JSON.stringify(effective.cc),
-        JSON.stringify(effective.bcc ?? []),
-        effective.receivedAtMs,
-        effective.read ? 1 : 0,
-        effective.starred ? 1 : 0,
-        effective.folderId,
-        effective.inboxSection ?? null,
-        JSON.stringify(effective.labelIds),
-        JSON.stringify(effective.categoryIds),
-        JSON.stringify(effective.roles),
-        flags.inbox,
-        flags.sent,
-        flags.draft,
-        flags.trash,
-        flags.spam,
-        effective.hasAttachments ? 1 : 0,
-        effective.snoozedUntilMs ?? null,
-        JSON.stringify(effective.pendingOperationIds),
-      ],
-    );
-  }
-}
-
-async function loadConfirmed(tx: SqlTransaction, key: MessageKey) {
-  const rows = await tx.query(
-    "SELECT * FROM messages WHERE account_id = ? AND message_id = ?",
-    [key.accountId, key.messageId],
-  );
-  return rows[0] ? confirmedFromRow(rows[0]) : null;
 }
 
 async function hydrationAttemptMatches(
@@ -2946,56 +2649,12 @@ function scopeAllowsMissingDeletion(scopeId: string) {
   return scopeId === "account:all" || scopeId === "all";
 }
 
-function folderIdForBootstrapScope(scopeId: string) {
-  return scopeId.startsWith("folder:")
-    ? scopeId.slice("folder:".length)
-    : scopeId;
-}
-
-function inboxSection(value: string): MessageMetadata["inboxSection"] {
-  return value === "focused" || value === "other" ? value : null;
-}
-
 function parseJsonValue(value: import("./driver").SqlValue): unknown {
   try {
     return JSON.parse(String(value));
   } catch {
     return null;
   }
-}
-
-function confirmedFromRow(
-  row: Record<string, import("./driver").SqlValue>,
-): ConfirmedMessage {
-  return {
-    accountId: String(row.account_id),
-    messageId: String(row.message_id),
-    conversationId: String(row.conversation_id),
-    version: row.version === null ? null : String(row.version),
-    deleted: Number(row.deleted) === 1,
-    subject: String(row.subject),
-    preview: String(row.preview),
-    externalUrl:
-      row.external_url == null ? undefined : String(row.external_url),
-    from: String(row.from_address),
-    to: JSON.parse(String(row.to_json)) as string[],
-    cc: JSON.parse(String(row.cc_json)) as string[],
-    bcc: JSON.parse(String(row.bcc_json)) as string[],
-    receivedAtMs: Number(row.received_at_ms),
-    read: Number(row.read) === 1,
-    starred: Number(row.starred) === 1,
-    folderId: row.folder_id === null ? null : String(row.folder_id),
-    inboxSection:
-      row.inbox_section == null
-        ? null
-        : inboxSection(String(row.inbox_section)),
-    labelIds: JSON.parse(String(row.label_ids_json)) as string[],
-    categoryIds: JSON.parse(String(row.category_ids_json)) as string[],
-    roles: JSON.parse(String(row.roles_json)) as MessageMetadata["roles"],
-    hasAttachments: Number(row.has_attachments) === 1,
-    snoozedUntilMs:
-      row.snoozed_until_ms == null ? null : Number(row.snoozed_until_ms),
-  };
 }
 
 function toOperationState(
@@ -3017,16 +2676,6 @@ function toOperationState(
           retryable: Number(row.error_retryable) === 1,
         }
       : null,
-  };
-}
-
-function roleFlags(roles: MessageMetadata["roles"]) {
-  return {
-    inbox: roles.includes("inbox") ? 1 : 0,
-    sent: roles.includes("sent") ? 1 : 0,
-    draft: roles.includes("draft") ? 1 : 0,
-    trash: roles.includes("trash") ? 1 : 0,
-    spam: roles.includes("spam") ? 1 : 0,
   };
 }
 
@@ -3097,9 +2746,15 @@ async function isStaleMessageVersion(
   incomingVersion: string | null,
 ) {
   if (!incomingVersion) return false;
-  const current = await loadConfirmed(tx, key);
+  const [current] = await tx.query(
+    "SELECT version FROM messages WHERE account_id=? AND message_id=?",
+    [key.accountId, key.messageId],
+  );
   if (!current?.version) return false;
-  const comparison = compareProviderVersions(incomingVersion, current.version);
+  const comparison = compareProviderVersions(
+    incomingVersion,
+    String(current.version),
+  );
   return comparison === "older" || comparison === "unknown";
 }
 
@@ -3119,6 +2774,10 @@ function isDecimalVersion(value: string) {
   return /^\d+$/.test(value);
 }
 
+function messageIdentity(key: MessageKey) {
+  return JSON.stringify([key.accountId, key.messageId]);
+}
+
 function resolveTargetOutcomes(
   operation: PreparedOperation,
   reported: TargetOutcome[],
@@ -3129,14 +2788,11 @@ function resolveTargetOutcomes(
     operation.intent.kind === "metadata" ? operation.intent.targets : [];
   if (keys.length === 0) return reported;
   const byId = new Map(
-    reported.map((target) => [
-      `${target.key.accountId}:${target.key.messageId}`,
-      target,
-    ]),
+    reported.map((target) => [messageIdentity(target.key), target]),
   );
   return keys.map(
     (key) =>
-      byId.get(`${key.accountId}:${key.messageId}`) ?? {
+      byId.get(messageIdentity(key)) ?? {
         key,
         outcome: fallback,
         code: fallbackCode,
@@ -3149,20 +2805,18 @@ async function persistTargetOutcomes(
   key: { accountId: string; operationId: string },
   targets: TargetOutcome[],
 ) {
-  for (const target of targets) {
-    await tx.execute(
-      `UPDATE operation_targets
-       SET outcome = ?, code = ?
-       WHERE account_id = ? AND command_id = ? AND message_id = ?`,
-      [
-        target.outcome,
-        target.code,
-        key.accountId,
-        key.operationId,
-        target.key.messageId,
-      ],
-    );
-  }
+  if (!targets.length) return;
+  await tx.execute(
+    `UPDATE operation_targets AS target SET outcome=row.value->>1,code=row.value->>2
+    FROM json_each(?) AS row WHERE target.account_id=? AND target.command_id=? AND target.message_id=row.value->>0`,
+    [
+      JSON.stringify(
+        targets.map(({ key, outcome, code }) => [key.messageId, outcome, code]),
+      ),
+      key.accountId,
+      key.operationId,
+    ],
+  );
 }
 
 function operationStatusFromTargets(

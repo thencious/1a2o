@@ -2,7 +2,7 @@ import { withThreadPageBufferDeletion } from "@/utils/redis/thread-page-buffer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
 import { createTestLogger } from "@/__tests__/helpers";
-import prisma from "@/utils/__mocks__/prisma";
+import prisma, { runBatch } from "@/utils/__mocks__/prisma";
 import { deleteUser } from "@/utils/user/delete";
 import { deleteTinybirdEmailData } from "@inboxzero/tinybird";
 import { publishConversationChange } from "@/utils/team-comments/events";
@@ -47,9 +47,7 @@ describe("deleteUser", () => {
     vi.clearAllMocks();
     prisma.member.findMany.mockResolvedValue([]);
     prisma.conversation.findMany.mockResolvedValue([]);
-    prisma.$transaction.mockImplementation((operations) =>
-      Promise.all(operations as unknown as Promise<unknown>[]),
-    );
+    prisma.$transaction.mockImplementation(runBatch);
   });
 
   it("does not delete a user when their email accounts own an organization with remaining members", async () => {
@@ -62,10 +60,8 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
@@ -75,7 +71,7 @@ describe("deleteUser", () => {
           { emailAccountId: "email-account-2", role: "member" },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
 
     await expect(deleteUser({ userId: "user-1", logger })).rejects.toThrow(
       "Transfer organization ownership before deleting your account.",
@@ -95,7 +91,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockRejectedValue(new Error("database unavailable"));
 
@@ -115,22 +111,18 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
-    prisma.member.findMany.mockResolvedValue([
-      { organizationId: "org-1" },
-    ] as Awaited<ReturnType<typeof prisma.member.findMany>>);
+    ]);
+    prisma.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
     prisma.organization.findMany.mockResolvedValue([
       {
         id: "org-1",
         name: "Org",
         members: [{ emailAccountId: "email-account-1", role: "owner" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockResolvedValue({ count: 1 } as any);
-    prisma.conversation.findMany.mockResolvedValue([
-      { id: "shared-1" },
-    ] as Awaited<ReturnType<typeof prisma.conversation.findMany>>);
+    prisma.conversation.findMany.mockResolvedValue([{ id: "shared-1" }]);
 
     await deleteUser({ userId: "user-1", logger });
     expect(deleteTinybirdEmailData).toHaveBeenCalledWith(["owner@example.com"]);
@@ -194,7 +186,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockResolvedValue({ count: 1 } as any);
 
@@ -221,7 +213,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: "subscription-2",
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockResolvedValue({ count: 1 } as any);
     let finishSecondRelease = () => {};
@@ -257,7 +249,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     vi.mocked(releaseAccountRecordings).mockRejectedValueOnce(
       new Error("provider unavailable"),
     );
@@ -279,7 +271,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.member.findMany.mockImplementation(async (args) => {
       const roleFilter = (
         args as Parameters<typeof prisma.member.findMany>[0] | undefined
@@ -295,7 +287,7 @@ describe("deleteUser", () => {
         name: "Org",
         members: [{ emailAccountId: "email-account-1", role: "admin" }],
       },
-    ] as Awaited<ReturnType<typeof prisma.organization.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockResolvedValue({ count: 1 } as any);
 
@@ -326,7 +318,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockRejectedValue(
       new Error("organization_must_have_owner"),
@@ -347,7 +339,7 @@ describe("deleteUser", () => {
           watchEmailsSubscriptionId: null,
         },
       },
-    ] as Awaited<ReturnType<typeof prisma.account.findMany>>);
+    ]);
     prisma.executedRule.findMany.mockResolvedValue([]);
     prisma.user.deleteMany.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError(

@@ -1,7 +1,7 @@
 import { clearRecentSearchHistory } from "@/store/mail-search-history";
 import { clearStoredSenderQueues } from "@/store/sender-queue";
 import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
-import { wipeOpfsMailEngine } from "@/utils/mail-engine/wasm-sqlite";
+import { wipeOpfsMailEngine } from "@/utils/mail-engine/opfs";
 import { clearMailboxPreviews } from "@/utils/mail-engine/mailbox-preview-cache";
 
 export async function wipeLocalMailbox() {

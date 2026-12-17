@@ -132,6 +132,7 @@ describe("scheduler", () => {
         emailAccountId: "account-123",
         scheduledFor: new Date("2026-05-02T10:00:00.000Z"),
         actionItem: {
+          id: "action-1",
           type: ActionType.MOVE_FOLDER,
           delayInMinutes: 60,
           label: "Receipts",
@@ -162,6 +163,7 @@ describe("scheduler", () => {
         emailAccountId: "account-123",
         scheduledFor: new Date("2026-05-02T10:00:00.000Z"),
         actionItem: {
+          id: "action-1",
           type: ActionType.REPLY,
           delayInMinutes: 15,
           content: "Follow up",

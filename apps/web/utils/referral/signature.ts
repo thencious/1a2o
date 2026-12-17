@@ -7,15 +7,18 @@ const REFERRAL_SIGNATURE_PATTERN = createSignaturePatterns(
   REFERRAL_SIGNATURE_PREFIX,
   REFERRAL_SIGNATURE_PRODUCT,
 );
-const SENT_WITH_SIGNATURE_PATTERN = createSignaturePatterns(
-  "Sent with",
-  BRAND_NAME,
+// Historic messages keep the sender branding used when they were written.
+// Changing the current name must not make those replies look edited.
+const sentPatterns = Array.from(
+  new Set([REFERRAL_SIGNATURE_PRODUCT, BRAND_NAME]),
+  (product) => createSignaturePatterns("Sent with", product),
 );
 
 export function stripBrandingSignatures(value: string) {
-  return stripReferralSignature(value)
-    .replace(getSignaturePattern(value, SENT_WITH_SIGNATURE_PATTERN), "")
-    .trim();
+  let text = stripReferralSignature(value);
+  for (const pattern of sentPatterns)
+    text = text.replace(getSignaturePattern(text, pattern), "");
+  return text.trim();
 }
 
 export function renderReferralSignatureHtml(referralLink: string) {

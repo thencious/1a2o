@@ -1,7 +1,4 @@
-import {
-  captureException as sentryCaptureException,
-  setUser,
-} from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { APICallError, NoObjectGeneratedError, RetryError } from "ai";
 import type { FlattenedValidationErrors } from "next-safe-action";
 import {
@@ -113,6 +110,13 @@ export function captureException(
   error: unknown,
   context: CaptureExceptionContext = {},
 ) {
+  // Browser builds without a collector have nothing to report. Keep the
+  // provider-specific exception classifiers off their boot path.
+  if (
+    typeof window !== "undefined" &&
+    process.env.NEXT_PUBLIC_SENTRY_DSN === ""
+  )
+    return;
   if (isKnownApiError(error) || isHandledUserKeyError(error)) {
     const logger = createScopedLogger("captureException");
     logger.warn("Known API error", { error, context });
@@ -128,7 +132,8 @@ export function captureException(
     return;
   }
 
-  if (userEmail) setUser({ email: userEmail });
+  if (!monitoring) return;
+  if (userEmail) monitoring.setUser({ email: userEmail });
 
   const llmRepair = getLlmRepairMetadata(error);
   const sentryExtra = {
@@ -138,7 +143,7 @@ export function captureException(
     ...(userId && { userId }),
   };
 
-  sentryCaptureException(error, {
+  monitoring.captureException(error, {
     extra: Object.keys(sentryExtra).length > 0 ? sentryExtra : undefined,
     ...(context.tags && { tags: context.tags }),
   });

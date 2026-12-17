@@ -1,18 +1,12 @@
 /** @vitest-environment jsdom */
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SuggestionInput } from "./SuggestionInput";
 
 vi.stubGlobal("React", React);
-vi.stubGlobal(
-  "ResizeObserver",
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-);
+stubResizeObserver();
 afterEach(cleanup);
 const models = [
   { id: "test/fast", name: "Quick model" },

@@ -1,293 +1,141 @@
-import type { DriveConnection } from "@/generated/prisma/client";
+import { z } from "zod";
+import { env } from "@/env";
+import type { DriveAccess } from "@/utils/drive/connection";
+import { MICROSOFT_DRIVE_SCOPES } from "@/utils/drive/scopes";
+import type { DriveProvider, DriveProviderType } from "@/utils/drive/types";
 import {
   isGoogleProvider,
   isMicrosoftProvider,
 } from "@/utils/email/provider-types";
-import type { DriveProvider } from "@/utils/drive/types";
-import type { Logger } from "@/utils/logger";
-import { OneDriveProvider } from "@/utils/drive/providers/microsoft";
-import { GoogleDriveProvider } from "@/utils/drive/providers/google";
-import { MICROSOFT_DRIVE_SCOPES } from "@/utils/drive/scopes";
 import { SafeError } from "@/utils/error";
-import { env } from "@/env";
 import { getGoogleOauthTokenUrl } from "@/utils/gmail/oauth";
+import type { Logger } from "@/utils/logger";
 import { requestMicrosoftToken } from "@/utils/outlook/oauth";
 import prisma from "@/utils/prisma";
+import { shareInFlight } from "@/utils/storage/operations";
 
-type OAuthTokenResponse = {
-  access_token?: string;
-  refresh_token?: string;
-  expires_in?: number;
-  error?: string;
-  error_description?: string;
-};
+// Draft and rule code is shared by every workspace. Only load a Drive SDK
+// when an operation actually needs files from that provider.
+const loadGoogle = () => import("@/utils/drive/providers/google");
+const loadMicrosoft = () => import("@/utils/drive/providers/microsoft");
 
-/**
- * Internal factory function to create the appropriate DriveProvider based on connection type.
- * External code should use createDriveProviderWithRefresh to handle token expiration.
- */
-function createDriveProvider(
-  connection: Pick<DriveConnection, "provider" | "accessToken">,
-  logger: Logger,
-): DriveProvider {
-  const { provider, accessToken } = connection;
+const refreshBufferMs = 5 * 60 * 1000;
+const reconnect =
+  "Unable to access your drive. Please reconnect your drive and try again.";
+const tokenResponse = z.object({
+  access_token: z.string().min(1).optional(),
+  refresh_token: z.string().nullish(),
+  expires_in: z.coerce.number().finite().nullish(),
+  error: z.string().optional(),
+});
 
-  if (!accessToken) {
-    throw new Error("No access token available for drive connection");
-  }
-
-  if (isMicrosoftProvider(provider)) {
-    return new OneDriveProvider(accessToken, logger);
-  }
-
-  if (isGoogleProvider(provider)) {
-    return new GoogleDriveProvider(accessToken, logger);
-  }
-
-  throw new Error(`Unsupported drive provider: ${provider}`);
-}
-
-/**
- * Factory function that handles token refresh for drive connections.
- * Similar to getCalendarClientWithRefresh.
- */
 export async function createDriveProviderWithRefresh(
-  connection: Pick<
-    DriveConnection,
-    "id" | "provider" | "accessToken" | "refreshToken" | "expiresAt"
-  >,
+  connection: DriveAccess,
   logger: Logger,
 ): Promise<DriveProvider> {
   const { provider, accessToken, refreshToken, expiresAt } = connection;
-
-  if (!refreshToken) {
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
+  if (!refreshToken) throw new SafeError(reconnect);
+  if (!isGoogleProvider(provider) && !isMicrosoftProvider(provider)) {
+    throw new Error(`Unsupported drive provider: ${provider}`);
   }
 
-  // Check if token is still valid (with 5 min buffer)
-  const bufferMs = 5 * 60 * 1000;
-  const expiresAtMs = expiresAt ? expiresAt.getTime() : 0;
-  if (accessToken && expiresAtMs > Date.now() + bufferMs) {
-    return createDriveProvider({ provider, accessToken }, logger);
-  }
-
-  // Token is expired or missing, need to refresh
-  if (isMicrosoftProvider(provider)) {
-    const newAccessToken = await refreshMicrosoftDriveToken(connection, logger);
-    return new OneDriveProvider(newAccessToken, logger);
-  }
-
+  const valid =
+    accessToken &&
+    expiresAt &&
+    expiresAt.getTime() > Date.now() + refreshBufferMs;
+  const token = valid
+    ? accessToken
+    : await refreshDriveToken(connection, provider, refreshToken, logger);
   if (isGoogleProvider(provider)) {
-    const newAccessToken = await refreshGoogleDriveToken(connection, logger);
-    return new GoogleDriveProvider(newAccessToken, logger);
+    const { GoogleDriveProvider } = await loadGoogle();
+    return new GoogleDriveProvider(token, logger);
   }
-
-  throw new Error(`Unsupported drive provider: ${provider}`);
+  const { OneDriveProvider } = await loadMicrosoft();
+  return new OneDriveProvider(token, logger);
 }
 
-async function refreshMicrosoftDriveToken(
-  connection: Pick<DriveConnection, "id" | "refreshToken">,
+const refreshDriveToken = shareInFlight(
+  exchangeDriveToken,
+  ({ id, emailAccountId, provider, updatedAt }) =>
+    JSON.stringify([emailAccountId, id, provider, updatedAt]),
+);
+
+async function exchangeDriveToken(
+  { id, emailAccountId, updatedAt }: DriveAccess,
+  provider: DriveProviderType,
+  refreshToken: string,
   logger: Logger,
-): Promise<string> {
-  const { id: connectionId, refreshToken } = connection;
-
-  if (!refreshToken) {
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  if (!env.MICROSOFT_CLIENT_ID || !env.MICROSOFT_CLIENT_SECRET) {
-    throw new Error("Microsoft login not enabled - missing credentials");
-  }
-
-  const response = await requestMicrosoftToken({
-    client_id: env.MICROSOFT_CLIENT_ID,
-    client_secret: env.MICROSOFT_CLIENT_SECRET,
-    refresh_token: refreshToken,
-    grant_type: "refresh_token",
-    scope: MICROSOFT_DRIVE_SCOPES.join(" "),
-  });
-
-  let tokens: OAuthTokenResponse;
-  try {
-    tokens = await response.json();
-  } catch {
-    logger.warn("Microsoft drive token refresh returned non-JSON response", {
-      connectionId,
+) {
+  const response = await requestToken(provider, refreshToken);
+  const parsed = tokenResponse.safeParse(
+    await response.json().catch(() => null),
+  );
+  const tokens = parsed.data;
+  // A reconnect may have changed which Drive account this row represents.
+  const where = { id, emailAccountId, provider, updatedAt };
+  if (!response.ok || !tokens?.access_token) {
+    const rejected =
+      (response.status === 400 || response.status === 401) &&
+      (tokens?.error === "invalid_grant" ||
+        tokens?.error === "interaction_required");
+    logger.warn("Drive token refresh failed", {
+      connectionId: id,
+      provider,
       status: response.status,
+      rejected,
     });
-    await markDriveConnectionAsDisconnected(connectionId);
+    if (rejected) {
+      const result = await prisma.driveConnection.updateMany({
+        where,
+        data: { isConnected: false },
+      });
+      if (result.count) throw new SafeError(reconnect);
+    }
     throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
+      "Unable to refresh your drive. Please try again shortly.",
     );
   }
 
-  if (!response.ok) {
-    const errorMessage = tokens.error_description || "Failed to refresh token";
-    logger.warn("Microsoft drive token refresh failed", {
-      connectionId,
-      error: errorMessage,
-    });
-    await markDriveConnectionAsDisconnected(connectionId);
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  if (!tokens.access_token) {
-    logger.warn("Microsoft token refresh did not return access_token", {
-      connectionId,
-    });
-    await markDriveConnectionAsDisconnected(connectionId);
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  // Save new tokens
-  const expiresIn = Number(tokens.expires_in);
-  await saveDriveTokens({
-    tokens: {
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
-      expires_at: Number.isFinite(expiresIn)
-        ? Math.floor(Date.now() / 1000 + expiresIn)
-        : undefined,
+  const result = await prisma.driveConnection.updateMany({
+    where,
+    data: {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token || undefined,
+      expiresAt:
+        tokens.expires_in == null
+          ? null
+          : new Date(Date.now() + tokens.expires_in * 1000),
+      isConnected: true,
     },
-    connectionId,
-    logger,
   });
-
+  if (!result.count)
+    throw new SafeError("The drive connection changed. Please try again.");
   return tokens.access_token;
 }
 
-async function refreshGoogleDriveToken(
-  connection: Pick<DriveConnection, "id" | "refreshToken">,
-  logger: Logger,
-): Promise<string> {
-  const { id: connectionId, refreshToken } = connection;
-
-  if (!refreshToken) {
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
+function requestToken(provider: DriveProviderType, refreshToken: string) {
+  const grant = { refresh_token: refreshToken, grant_type: "refresh_token" };
+  if (isMicrosoftProvider(provider)) {
+    if (!env.MICROSOFT_CLIENT_ID || !env.MICROSOFT_CLIENT_SECRET) {
+      throw new Error("Microsoft login not enabled - missing credentials");
+    }
+    return requestMicrosoftToken({
+      ...grant,
+      client_id: env.MICROSOFT_CLIENT_ID,
+      client_secret: env.MICROSOFT_CLIENT_SECRET,
+      scope: MICROSOFT_DRIVE_SCOPES.join(" "),
+    });
   }
-
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     throw new Error("Google login not enabled - missing credentials");
   }
-
-  const response = await fetch(getGoogleOauthTokenUrl(), {
+  return fetch(getGoogleOauthTokenUrl(), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
+      ...grant,
       client_id: env.GOOGLE_CLIENT_ID,
       client_secret: env.GOOGLE_CLIENT_SECRET,
-      refresh_token: refreshToken,
-      grant_type: "refresh_token",
     }),
-  });
-
-  let tokens: OAuthTokenResponse;
-  try {
-    tokens = await response.json();
-  } catch {
-    logger.warn("Google drive token refresh returned non-JSON response", {
-      connectionId,
-      status: response.status,
-    });
-    await markDriveConnectionAsDisconnected(connectionId);
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  if (!response.ok) {
-    const errorMessage = tokens.error_description || "Failed to refresh token";
-    logger.warn("Google drive token refresh failed", {
-      connectionId,
-      error: errorMessage,
-    });
-    await markDriveConnectionAsDisconnected(connectionId);
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  if (!tokens.access_token) {
-    logger.warn("Google token refresh did not return access_token", {
-      connectionId,
-    });
-    await markDriveConnectionAsDisconnected(connectionId);
-    throw new SafeError(
-      "Unable to access your drive. Please reconnect your drive and try again.",
-    );
-  }
-
-  // Save new tokens (Google doesn't return a new refresh_token)
-  const expiresIn = Number(tokens.expires_in);
-  await saveDriveTokens({
-    tokens: {
-      access_token: tokens.access_token,
-      expires_at: Number.isFinite(expiresIn)
-        ? Math.floor(Date.now() / 1000 + expiresIn)
-        : undefined,
-    },
-    connectionId,
-    logger,
-  });
-
-  return tokens.access_token;
-}
-
-async function saveDriveTokens({
-  tokens,
-  connectionId,
-  logger,
-}: {
-  tokens: {
-    access_token?: string;
-    refresh_token?: string;
-    expires_at?: number; // seconds
-  };
-  connectionId: string;
-  logger: Logger;
-}) {
-  if (!tokens.access_token) {
-    logger.warn("No access token to save for drive connection", {
-      connectionId,
-    });
-    return;
-  }
-
-  try {
-    await prisma.driveConnection.update({
-      where: { id: connectionId },
-      data: {
-        accessToken: tokens.access_token,
-        ...(tokens.refresh_token && { refreshToken: tokens.refresh_token }),
-        expiresAt: tokens.expires_at
-          ? new Date(tokens.expires_at * 1000)
-          : null,
-        isConnected: true,
-      },
-    });
-
-    logger.info("Drive tokens saved successfully", { connectionId });
-  } catch (error) {
-    logger.error("Failed to save drive tokens", { error, connectionId });
-    throw error;
-  }
-}
-
-async function markDriveConnectionAsDisconnected(connectionId: string) {
-  await prisma.driveConnection.update({
-    where: { id: connectionId },
-    data: { isConnected: false },
   });
 }

@@ -504,9 +504,7 @@ test("does not add a line break for the send shortcut", async ({
     .frameLocator('iframe[title="Email content preview"]')
     .locator("body");
   await expect(sentBody).toHaveText("Draft body");
-  expect(await sentBody.evaluate((element) => element.innerText)).toBe(
-    "Draft body",
-  );
+  expect(await sentBody.innerText()).toBe("Draft body");
 });
 
 test("attaches files and discards a compose draft with shortcuts", async ({

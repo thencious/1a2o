@@ -10,20 +10,15 @@ import {
   groupConversations,
   type ConversationGroup,
 } from "@/utils/messages/conversation-groups";
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem,
-} from "@/components/ui/context-menu";
+import { CombineMenu } from "@/components/workspace/CombineMenu";
 import { FilterTabs } from "@/components/workspace/FilterTabs";
-import { LabelChip } from "@/components/workspace/LabelChip";
+import { ConversationSummary } from "./ConversationSummary";
 import { useEffect, useMemo, useRef, useState } from "react";
-import useSWR, { mutate as mutateCache } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { useRouter, useSearchParams } from "next/navigation";
 import { networkName, networkColor } from "@/utils/beeper/network";
 import useSWRInfinite from "swr/infinite";
-import { Mail, MessageSquare, Search, Settings, Users } from "lucide-react";
+import { Mail, MessageSquare, Search, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MailListToolbarSurface } from "@inboxzero/mail-ui/MailListToolbarSurface";
 import {
@@ -45,23 +40,23 @@ import { useMessageDrafts } from "@/hooks/useMessageDrafts";
 import { conversationsWithDrafts } from "@/utils/beeper/message-drafts";
 import { uniqueConversations } from "@/utils/beeper/conversations";
 import type {
-  BeeperStatus,
   ChatMessage,
   Conversation,
   ConversationPage,
 } from "@/utils/beeper/types";
 import { ForwardMessageDialog } from "./ForwardMessageDialog";
 import { conversationHistoryScope } from "@/utils/messages/conversation-groups";
-import { readMessages } from "./read-messages";
-import { messageDisplayTime } from "@/utils/messages/display-time";
-import { ConversationThread } from "./ConversationThread";
 import {
-  ConversationPresence,
-  useVisiblePresence,
-} from "./ConversationPresence";
+  readMessages,
+  useMessagingStatus,
+  conversationListUrl,
+} from "@/hooks/useMessagingStatus";
+import { ConversationThread } from "./ConversationThread";
+import { useVisiblePresence } from "./ConversationPresence";
 import { presenceRooms } from "@/utils/messages/presence";
 
 export function MessagesWorkspace() {
+  const { mutate: mutateCache } = useSWRConfig();
   const searchParams = useSearchParams();
   const notificationChatId = searchParams.get("chatId");
   const notificationKey = `${notificationChatId ?? ""}:${searchParams.get("notification") ?? ""}`;
@@ -82,17 +77,14 @@ export function MessagesWorkspace() {
     data: status,
     error: statusError,
     mutate: refreshStatus,
-  } = useSWR<BeeperStatus>("/api/user/messages/status", readMessages, {
-    refreshInterval: 15_000,
-  });
+  } = useMessagingStatus();
   const [selected, setSelected] = useState<Conversation | null>(null);
   const { data: conversationGroups, mutate: refreshGroups } = useSWR<
     ConversationGroup[]
   >("/api/user/messages/groups", readMessages);
   const {
     selectedIds,
-    selectRow,
-    selectContextRow,
+    rowProps,
     clearSelection: clearSelectedRows,
   } = useListSelection();
   const [combining, setCombining] = useState(false);
@@ -116,7 +108,7 @@ export function MessagesWorkspace() {
       (index, previous) =>
         !status?.running || (previous && !previous.hasMore)
           ? null
-          : `/api/user/messages/conversations${index ? `?cursor=${encodeURIComponent(previous!.cursor!)}` : ""}`,
+          : `${conversationListUrl}${index ? `?cursor=${encodeURIComponent(previous!.cursor!)}` : ""}`,
       readMessages,
       {
         refreshInterval: 5000,
@@ -216,17 +208,15 @@ export function MessagesWorkspace() {
       if (focus) setNetwork(null);
     }
   };
-  const items = useMemo(() => {
+  const visible = useMemo(() => {
     const text = query.toLowerCase();
-    return index
-      .filter(
-        ({ item, networks, searchText }) =>
-          (!unreadOnly || item.unread > 0) &&
-          (!tag || item.ruleLabel === tag) &&
-          (!network || networks.has(network)) &&
-          searchText.includes(text),
-      )
-      .map(({ item }) => item);
+    return index.filter(
+      ({ item, networks, searchText }) =>
+        (!unreadOnly || item.unread > 0) &&
+        (!tag || item.ruleLabel === tag) &&
+        (!network || networks.has(network)) &&
+        searchText.includes(text),
+    );
   }, [index, network, query, tag, unreadOnly]);
   useEffect(() => {
     if (
@@ -286,25 +276,24 @@ export function MessagesWorkspace() {
       return;
     event.preventDefault();
     event.stopPropagation();
-    const index = items.findIndex((item) => item.id === selected?.id);
+    const index = visible.findIndex(({ item }) => item.id === selected?.id);
     const next =
       index < 0
         ? 0
         : Math.max(
             0,
             Math.min(
-              items.length - 1,
+              visible.length - 1,
               index + (event.key === "ArrowDown" ? 1 : -1),
             ),
           );
-    if (items[next]) open(items[next]);
+    if (visible[next]) open(visible[next].item);
   };
   const activeConversation =
     selected && (all.find((item) => item.id === selected.id) ?? selected);
-  const { container, statuses } = useVisiblePresence(items, activeConversation);
+  const { observe, statuses } = useVisiblePresence(activeConversation);
   return (
     <section
-      ref={container}
       aria-label="Unified messages"
       onKeyDown={keyboard}
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
@@ -495,126 +484,77 @@ export function MessagesWorkspace() {
                         </Button>
                       </div>
                     )}
-                  {!items.length && (
+                  {!visible.length && (
                     <p className="p-6 text-center text-sm text-muted-foreground">
                       {query || unreadOnly || tag || network
                         ? "No matching conversations."
                         : "No conversations yet. Add an account in Messages settings."}
                     </p>
                   )}
-                  {items.map((item) => (
-                    <ContextMenu key={item.id}>
-                      <ContextMenuTrigger asChild>
-                        <div
-                          role="listitem"
-                          onContextMenu={() => selectContextRow(item.id)}
-                        >
+                  <CombineMenu
+                    label="Combine conversations"
+                    disabled={selectedIds.size < 2}
+                    onCombine={() => {
+                      setCombineFailure("");
+                      setCombining(true);
+                    }}
+                  >
+                    {visible.map(({ item, networks }) => {
+                      const rooms = presenceRooms(item);
+                      const roomIds = rooms.length
+                        ? JSON.stringify(rooms.map((room) => room.id))
+                        : undefined;
+                      return (
+                        <div role="listitem" key={item.id + (roomIds ?? "")}>
                           <button
                             type="button"
-                            aria-label={`${item.title}: ${item.preview}`}
-                            data-presence-rooms={JSON.stringify(
-                              presenceRooms(item).map((room) => room.id),
+                            {...rowProps(item.id, selected?.id, () =>
+                              open(item),
                             )}
-                            aria-current={
-                              selected?.id === item.id ? "true" : undefined
+                            aria-label={`${item.title}: ${item.preview}`}
+                            ref={roomIds ? observe : undefined}
+                            data-presence-rooms={roomIds}
+                            className="relative block w-full border-b border-l-[3px] px-3 py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-muted/60 aria-[current=true]:bg-muted/60"
+                            style={
+                              item.members
+                                ? {
+                                    borderLeftWidth: 0,
+                                    paddingLeft: 12 + 3 * networks.size,
+                                  }
+                                : {
+                                    borderLeftColor: networkColor(
+                                      item.network,
+                                      50,
+                                      52,
+                                    ),
+                                  }
                             }
-                            aria-pressed={selectedIds.has(item.id)}
-                            onClick={(event) => {
-                              selectRow(item.id, selected?.id, event);
-                              open(item);
-                            }}
-                            className={`relative block w-full border-b border-l-[3px] px-3 py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selectedIds.has(item.id) || selected?.id === item.id ? "bg-muted/60" : ""}`}
-                            style={{
-                              borderLeftWidth: item.members ? 0 : undefined,
-                              borderLeftColor: item.members
-                                ? "transparent"
-                                : networkColor(item.network, 50, 52),
-                              paddingLeft: item.members
-                                ? 12 +
-                                  3 *
-                                    new Set(
-                                      item.members.map((member) =>
-                                        networkName(member.network),
-                                      ),
-                                    ).size
-                                : undefined,
-                            }}
                           >
                             {item.members && (
                               <span
                                 aria-hidden="true"
                                 className="absolute inset-y-0 left-0 flex"
                               >
-                                {[
-                                  ...new Set(
-                                    item.members.map((member) =>
-                                      networkName(member.network),
-                                    ),
-                                  ),
-                                ].map((network) => (
+                                {[...networks].map((name) => (
                                   <span
-                                    key={network}
+                                    key={name}
                                     style={{
                                       width: 3,
-                                      background: networkColor(network, 50, 52),
+                                      background: networkColor(name, 50, 52),
                                     }}
                                   />
                                 ))}
                               </span>
                             )}
-                            <div className="flex items-center gap-1.5">
-                              {item.group && (
-                                <Users className="size-3 shrink-0 text-muted-foreground" />
-                              )}
-                              {item.ruleLabel && (
-                                <LabelChip
-                                  name={item.ruleLabel}
-                                  tone={messageTagTone(item.ruleLabel)}
-                                  className="shrink-0 text-[10px]"
-                                />
-                              )}
-                              <ConversationPresence
-                                conversation={item}
-                                statuses={statuses}
-                              />
-                              <span
-                                className={`min-w-0 flex-1 truncate text-sm ${item.unread ? "font-semibold" : "font-medium"}`}
-                              >
-                                {item.title}
-                              </span>
-                              <time className="shrink-0 text-[10px] text-muted-foreground">
-                                {messageDisplayTime(item.time)}
-                              </time>
-                              {item.unread > 0 && (
-                                <span className="rounded-full bg-muted px-1.5 text-[10px]">
-                                  {item.unread}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                              {item.draft && (
-                                <span className="mr-1 text-rose-400">
-                                  [Draft]
-                                </span>
-                              )}
-                              {item.preview}
-                            </p>
+                            <ConversationSummary
+                              item={item}
+                              statuses={statuses}
+                            />
                           </button>
                         </div>
-                      </ContextMenuTrigger>
-                      <ContextMenuContent>
-                        <ContextMenuItem
-                          disabled={selectedIds.size < 2}
-                          onSelect={() => {
-                            setCombineFailure("");
-                            setCombining(true);
-                          }}
-                        >
-                          Combine conversations
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    </ContextMenu>
-                  ))}
+                      );
+                    })}
+                  </CombineMenu>
                 </LoadingContent>
                 {data?.at(-1)?.hasMore && (
                   <Button
@@ -677,15 +617,4 @@ export function MessagesWorkspace() {
       )}
     </section>
   );
-}
-
-function messageTagTone(label: string) {
-  switch (label.trim().toLowerCase()) {
-    case "business":
-      return "blue" as const;
-    case "casual":
-      return "green" as const;
-    default:
-      return "gray" as const;
-  }
 }

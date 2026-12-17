@@ -16,7 +16,8 @@ const envFile = isE2E ? "./.env.e2e" : "./.env.test";
 const env = existsSync(envFile) ? config({ path: envFile }).parsed : undefined;
 
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  // Automatic discovery also walks every local build and retained release.
+  plugins: [tsconfigPaths({ projects: ["./tsconfig.json"] })],
   // Vitest runs outside Next, so it must compile JSX instead of inheriting
   // Next's tsconfig `jsx: "preserve"` setting.
   esbuild: {
@@ -34,6 +35,7 @@ export default defineConfig({
     setupFiles: ["./__tests__/setup.ts"],
     exclude: [
       ...configDefaults.exclude,
+      ".next*/**",
       "__tests__/playwright/**",
       "vendor/obsidian-editor/**",
     ],

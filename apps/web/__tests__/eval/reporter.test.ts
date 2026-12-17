@@ -101,7 +101,13 @@ describe("eval reporter", () => {
       model: "~deepseek/deepseek-v4-flash-latest",
       usage: {
         inputTokens: 1000,
+        inputTokenDetails: {
+          noCacheTokens: 1000,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
         outputTokens: 500,
+        outputTokenDetails: { textTokens: 500, reasoningTokens: 0 },
         totalTokens: 1500,
       },
       label: "eval-test",

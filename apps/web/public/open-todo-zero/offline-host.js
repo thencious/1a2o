@@ -1,22 +1,4 @@
 (() => {
-  window.WorkspaceEditor = function WorkspaceEditor(options) {
-    if (window.WorkspaceMarkdownEditor) {
-      try {
-        return new window.WorkspaceMarkdownEditor(options);
-      } catch (error) {
-        options.el.replaceChildren();
-        window.dispatchEvent(
-          new CustomEvent("onea2o-editor-fallback", {
-            detail: {
-              message:
-                error instanceof Error ? error.message : "Editor unavailable",
-            },
-          }),
-        );
-      }
-    }
-    return new window.toastui.Editor(options);
-  };
   if (!crypto.randomUUID)
     crypto.randomUUID = () => {
       const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -31,8 +13,12 @@
   const workspace = location.pathname.endsWith("/notes.html")
     ? "notes"
     : "tasks";
-  const { key, dirty: dirtyKey, revision: revisionKey, baseline: baselineKey } =
-    window.WorkspaceRuntime.storage[workspace];
+  const {
+    key,
+    dirty: dirtyKey,
+    revision: revisionKey,
+    baseline: baselineKey,
+  } = window.WorkspaceRuntime.storage[workspace];
   if (!localStorage.getItem(key)) localStorage.setItem(key, "[]");
   if (!localStorage.getItem(baselineKey))
     localStorage.setItem(baselineKey, "[]");

@@ -89,6 +89,7 @@ import { queryMessagesWithFilters } from "@/utils/outlook/message";
 import { resolveMicrosoftGraphNextLink } from "@/utils/outlook/page-token";
 import type {
   EmailProvider,
+  MessagePageOptions,
   EmailThread,
   EmailLabel,
   EmailFilter,
@@ -115,7 +116,7 @@ import type { SendEmailBody } from "@/utils/types/mail";
 import { getOutlookCategoryPreset } from "@/utils/outlook/category-colors";
 import { unwatchOutlook, watchOutlook } from "@/utils/outlook/watch";
 import { escapeODataString } from "@/utils/outlook/odata-escape";
-import { OutlookLabel } from "@/utils/outlook/constants";
+import { OutlookLabel, WELL_KNOWN_FOLDERS } from "@/utils/outlook/constants";
 import { resolveOutlookCategoryName } from "@/utils/outlook/search-scope";
 import {
   extractEmailAddress,
@@ -1334,30 +1335,10 @@ export class OutlookProvider implements EmailProvider {
     return deleteFilter({ client: this.client, id, logger: this.logger });
   }
 
-  async getMessagesWithPagination(options: {
-    query?: string;
-    maxResults?: number;
-    pageToken?: string;
-    folderId?: string;
-    before?: Date;
-    after?: Date;
-    inboxOnly?: boolean;
-    unreadOnly?: boolean;
-    includeDrafts?: boolean;
-  }): Promise<{
+  async getMessagesWithPagination(options: MessagePageOptions): Promise<{
     messages: ParsedMessage[];
     nextPageToken?: string;
   }> {
-    this.logger.info("getMessagesWithPagination called", {
-      maxResults: options.maxResults,
-      pageToken: options.pageToken,
-      before: options.before?.toISOString(),
-      after: options.after?.toISOString(),
-    });
-    this.logger.trace("getMessagesWithPagination query", {
-      query: options.query,
-    });
-
     // IMPORTANT: This is intentionally lossy!
     // Gmail-style prefixes like "subject:" can't be translated to Microsoft Graph because:
     // 1. $filter with contains(subject, ...) can't be combined with $search or date filters
@@ -1383,13 +1364,10 @@ export class OutlookProvider implements EmailProvider {
 
     const searchQuery = stripGmailPrefixes(options.query || "");
 
-    let folderId = options.folderId;
-    if (options.inboxOnly) {
-      const folderIds = await getFolderIds(this.client, this.logger, {
-        includeDrafts: Boolean(options.includeDrafts),
-      });
-      folderId = folderIds.inbox;
-    }
+    // Graph accepts well-known folder names directly, even on a cold client.
+    const folderId = options.inboxOnly
+      ? WELL_KNOWN_FOLDERS.inbox
+      : options.folderId;
 
     // Build date filter for Outlook (no quotes for DateTimeOffset comparison)
     const dateFilters: string[] = [];
@@ -1400,20 +1378,12 @@ export class OutlookProvider implements EmailProvider {
       dateFilters.push(`receivedDateTime gt ${options.after.toISOString()}`);
     }
 
-    this.logger.info("Calling queryBatchMessages", {
-      dateFilters,
-      maxResults: options.maxResults || 20,
-      pageToken: options.pageToken,
-    });
-    this.logger.trace("Search query", {
-      searchQuery: searchQuery || undefined,
-    });
-
     const response = await queryBatchMessages(
       this.client,
       {
         searchQuery: searchQuery || undefined,
         dateFilters,
+        format: options.format,
         maxResults: options.maxResults || 20,
         pageToken: options.pageToken,
         folderId,

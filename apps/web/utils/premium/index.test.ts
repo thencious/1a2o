@@ -82,7 +82,7 @@ describe("unsubscribe credits", () => {
   });
 
   it("always allows a paid tier regardless of credits", () => {
-    expect(hasUnsubscribeAccess("BUSINESS_MONTHLY", 0)).toBe(true);
+    expect(hasUnsubscribeAccess("PROFESSIONAL_MONTHLY", 0)).toBe(true);
   });
 });
 
@@ -124,11 +124,13 @@ describe("Apple premium helpers", () => {
   });
 
   it("preserves the tier for active Apple subscriptions", () => {
-    const expiredDate = new Date(Date.now() - 60_000).toISOString();
+    const expiredDate = new Date(Date.now() - 60_000);
 
     expect(
       getUserTier({
         tier: "STARTER_MONTHLY",
+        adminGrantTier: null,
+        adminGrantExpiresAt: null,
         appleExpiresAt: expiredDate,
         appleRevokedAt: null,
         appleSubscriptionStatus: "ACTIVE",
@@ -152,11 +154,14 @@ describe("Apple premium helpers", () => {
   });
 
   it("uses the active admin grant tier when it is higher than the processor tier", () => {
-    const futureDate = new Date(Date.now() + 60_000).toISOString();
+    const futureDate = new Date(Date.now() + 60_000);
 
     expect(
       getUserTier({
         tier: "STARTER_MONTHLY",
+        appleSubscriptionStatus: null,
+        appleExpiresAt: null,
+        appleRevokedAt: null,
         stripeSubscriptionStatus: "trialing",
         adminGrantExpiresAt: futureDate,
         adminGrantTier: "PROFESSIONAL_MONTHLY",
@@ -166,11 +171,14 @@ describe("Apple premium helpers", () => {
   });
 
   it("ignores expired admin grant tiers", () => {
-    const pastDate = new Date(Date.now() - 60_000).toISOString();
+    const pastDate = new Date(Date.now() - 60_000);
 
     expect(
       getUserTier({
         tier: "STARTER_MONTHLY",
+        appleSubscriptionStatus: null,
+        appleExpiresAt: null,
+        appleRevokedAt: null,
         stripeSubscriptionStatus: "active",
         adminGrantExpiresAt: pastDate,
         adminGrantTier: "PROFESSIONAL_MONTHLY",
@@ -233,7 +241,7 @@ describe("digest access", () => {
   });
 
   it("includes Apple subscribers that the app treats as active after their stored expiry", () => {
-    const appleBranch = getPremiumUserFilter().user.premium.OR.find((branch) =>
+    const appleBranch = getPremiumUserFilter().user?.premium.OR.find((branch) =>
       branch.AND.some((condition) => "appleRevokedAt" in condition),
     );
 
@@ -262,7 +270,7 @@ describe("digest access", () => {
   it("filters premium users by minimum tier when requested", () => {
     const filter = getPremiumUserFilter({ minimumTier: "PLUS_MONTHLY" });
 
-    expect(filter.user.premium.OR).toEqual(
+    expect(filter.user?.premium.OR).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           AND: expect.arrayContaining([
@@ -303,7 +311,7 @@ describe("digest access", () => {
   it("requires a non-null tier when filtering premium users without a minimum tier", () => {
     const filter = getPremiumUserFilter();
 
-    expect(filter.user.premium.OR).toEqual(
+    expect(filter.user?.premium.OR).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           AND: expect.arrayContaining([{ tier: { not: null } }]),

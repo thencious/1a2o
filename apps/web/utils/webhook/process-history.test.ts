@@ -37,6 +37,7 @@ describe("processProviderHistory", () => {
     vi.mocked(backfillRecentOutlookMessages).mockResolvedValue({
       processedCount: 2,
       candidateCount: 3,
+      rateLimited: false,
     });
 
     await processProviderHistory({

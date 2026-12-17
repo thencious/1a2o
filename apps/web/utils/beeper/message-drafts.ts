@@ -62,7 +62,7 @@ export function conversationsWithDrafts(
     text: string;
     at: number;
   }[] = [],
-) {
+): (Conversation & { draft?: MessageDraft })[] {
   const proposed = new Map<string, MessageDraft>();
   for (const row of suggestions) {
     if (row.domain !== "messages" || !row.text.trim()) continue;
@@ -72,17 +72,22 @@ export function conversationsWithDrafts(
   }
   return items
     .map((item) => {
-      const candidates = (item.members ?? [item])
-        .flatMap((c) => proposed.get(c.id) ?? [])
-        .sort((a, b) => b.updatedAt - a.updatedAt);
-      const draft = drafts[item.id] ?? candidates[0];
-      const messageTime = Date.parse(item.time) || 0;
+      let draft: MessageDraft | undefined = drafts[item.id];
+      if (!draft && proposed.size) {
+        for (const member of item.members ?? [item]) {
+          const suggestion = proposed.get(member.id);
+          if (suggestion && (!draft || suggestion.updatedAt > draft.updatedAt))
+            draft = suggestion;
+        }
+      }
+      // Preserve identity so editing a draft cannot invalidate every other row.
+      if (!draft) return item;
       return {
         ...item,
         draft,
-        preview: draft?.text.replace(/\s+/g, " ").trim() || item.preview,
+        preview: draft.text.replace(/\s+/g, " ").trim() || item.preview,
         time:
-          draft && draft.updatedAt > messageTime
+          draft.updatedAt > (Date.parse(item.time) || 0)
             ? new Date(draft.updatedAt).toISOString()
             : item.time,
       };

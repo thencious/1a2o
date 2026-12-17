@@ -13,7 +13,11 @@ const paths = {
   msedge: "Microsoft/Edge/Application/msedge.exe",
 };
 function preferenceFile() {
-  return join(/* turbopackIgnore: true */ process.env.LOCALAPPDATA, "1a2o", "browser.txt");
+  return join(
+    /* turbopackIgnore: true */ process.env.LOCALAPPDATA,
+    "1a2o",
+    "browser.txt",
+  );
 }
 export function browserExecutable(browser) {
   if (process.platform !== "win32" || !Object.hasOwn(paths, browser)) return;
@@ -38,7 +42,7 @@ export function selectedBrowser() {
 export function saveBrowser(browser) {
   if (!browserExecutable(browser)) throw new Error("Browser is unavailable");
   const file = preferenceFile(),
-    temp = file + "." + randomUUID();
+    temp = `${file}.${randomUUID()}`;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(temp, browser);
   renameSync(temp, file);
@@ -51,7 +55,9 @@ export async function openBrowserLink(value) {
   const executable = browserExecutable(selectedBrowser());
   if (!executable) throw new Error("Browser unavailable");
   await new Promise((resolve, reject) => {
-    const child = spawn(executable, [url.href], {
+    // This absolute path is resolved from installed Windows applications.
+    // The browser is never part of Next's deployment file list.
+    const child = spawn(/* turbopackIgnore: true */ executable, [url.href], {
       detached: true,
       stdio: "ignore",
     });

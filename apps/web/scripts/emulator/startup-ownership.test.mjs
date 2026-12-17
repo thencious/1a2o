@@ -173,7 +173,11 @@ test("down still terminates owned children and removes stale state when runDir i
       { stdio: "ignore" },
     );
     assert.deepEqual(await once(stopping, "exit"), [0, null]);
-    assert.deepEqual(await heldExit, [null, "SIGTERM"]);
+    // A PID terminated with SIGTERM on Windows exits with code 1.
+    assert.deepEqual(
+      await heldExit,
+      process.platform === "win32" ? [1, null] : [null, "SIGTERM"],
+    );
     assert.equal(existsSync(statePath), false);
   } finally {
     stopping?.kill("SIGKILL");

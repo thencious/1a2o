@@ -1,12 +1,30 @@
 import { vi } from "vitest";
 import type { EmailProvider } from "@/utils/email/types";
-import type { ParsedMessage } from "@/utils/types";
+import type { Attachment, ParsedMessage } from "@/utils/types";
+
+export function getMockAttachment(
+  file: Omit<Attachment, "headers">,
+  headers: Partial<Attachment["headers"]> = {},
+): Attachment {
+  return {
+    ...file,
+    headers: {
+      "content-description": "",
+      "content-id": "",
+      "content-transfer-encoding": "base64",
+      "content-type": file.mimeType,
+      ...headers,
+    },
+  };
+}
 
 /**
  * Creates a mock ParsedMessage for testing
  */
 export function getMockParsedMessage(
-  overrides: Partial<ParsedMessage> = {},
+  overrides: Partial<Omit<ParsedMessage, "headers">> & {
+    headers?: Partial<ParsedMessage["headers"]>;
+  } = {},
 ): ParsedMessage {
   const { headers: headerOverrides, ...rest } = overrides;
   return {
@@ -38,12 +56,32 @@ export function getMockParsedMessage(
  * All methods are vi.fn() mocks that can be customized via overrides.
  */
 export function createMockEmailProvider(
-  overrides: Partial<Record<keyof EmailProvider, unknown>> = {},
+  overrides: Partial<EmailProvider> = {},
 ): EmailProvider {
   const defaultMessage = getMockParsedMessage();
 
+  const requireStub = (name: keyof EmailProvider) =>
+    vi.fn((): never => {
+      throw new Error(`Set up an explicit email provider mock for ${name}`);
+    });
+
   const baseMock: EmailProvider = {
     name: "google",
+    localMailSyncStrategy: "account-history",
+    addDraftAttachment: requireStub("addDraftAttachment"),
+    bulkArchiveSenderOrThrow: requireStub("bulkArchiveSenderOrThrow"),
+    countMessages: requireStub("countMessages"),
+    deleteFolder: requireStub("deleteFolder"),
+    getAttachmentStream: requireStub("getAttachmentStream"),
+    getDraftAttachments: requireStub("getDraftAttachments"),
+    markMessagesStarredState: requireStub("markMessagesStarredState"),
+    markNotSpam: requireStub("markNotSpam"),
+    removeDraftAttachment: requireStub("removeDraftAttachment"),
+    renameFolder: requireStub("renameFolder"),
+    searchThreads: requireStub("searchThreads"),
+    startDraftAttachmentUpload: requireStub("startDraftAttachmentUpload"),
+    syncLocalMail: requireStub("syncLocalMail"),
+    untrashThread: requireStub("untrashThread"),
     toJSON: vi.fn(() => ({ name: "google", type: "mock" })),
 
     // Message operations
@@ -184,7 +222,6 @@ export function createMockEmailProvider(
     getInboxStats: vi.fn().mockResolvedValue({ total: 0, unread: 0 }),
 
     // Watch/webhooks
-    processHistory: vi.fn().mockResolvedValue(undefined),
     watchEmails: vi.fn().mockResolvedValue({
       expirationDate: new Date(),
       subscriptionId: "sub-123",
@@ -193,7 +230,7 @@ export function createMockEmailProvider(
   };
 
   // Apply overrides
-  return { ...baseMock, ...overrides } as EmailProvider;
+  return { ...baseMock, ...overrides };
 }
 
 /**

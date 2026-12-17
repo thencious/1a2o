@@ -10,6 +10,7 @@ export function groupConversations(
   items: Conversation[],
   groups: ConversationGroup[],
 ): Conversation[] {
+  if (!groups.length) return items;
   const byId = new Map(items.map((item) => [item.id, item]));
   const grouped = new Set(
     groups.flatMap((group) => group.members.map((member) => member.id)),

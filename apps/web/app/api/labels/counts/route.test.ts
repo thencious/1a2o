@@ -27,35 +27,27 @@ vi.mock("@/utils/redis", () => ({
 }));
 
 vi.mock("@/utils/middleware", async () => {
-  const { createScopedLogger } =
-    await vi.importActual<typeof import("@/utils/logger")>("@/utils/logger");
-  const logger = createScopedLogger("test/labels-counts");
-
-  return {
-    withEmailProvider:
-      (
-        _name: string,
-        handler: (
-          request: NextRequest & Record<string, unknown>,
-        ) => Promise<Response>,
-      ) =>
-      (request: NextRequest) =>
-        handler(
-          Object.assign(request, {
-            auth: { emailAccountId: "email-account-id" },
-            logger,
-            emailProvider: {
-              get name() {
-                return providerName.current;
-              },
-              getLabels: mockGetLabels,
-              getLabelById: mockGetLabelById,
-              getInboxStats: mockGetInboxStats,
-              getFolderCounts: mockGetFolderCounts,
-            },
-          }),
-        ),
-  };
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    {
+      get name() {
+        return providerName.current;
+      },
+      getLabels: mockGetLabels,
+      getLabelById: mockGetLabelById,
+      getInboxStats: mockGetInboxStats,
+      getFolderCounts: mockGetFolderCounts,
+    },
+    {
+      auth: {
+        emailAccountId: "email-account-id",
+        userId: "user-1",
+        email: "user@example.com",
+      },
+    },
+  );
 });
 
 import { GET } from "./route";

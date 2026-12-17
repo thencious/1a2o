@@ -879,7 +879,8 @@ describe.runIf(shouldRunEval)("Eval: Choose Rule", () => {
             const actualPrimaryRule =
               primaryRule?.rule.name ?? result.rules[0]?.rule.name ?? null;
             const unexpectedRuleNames = actualRuleNames.filter(
-              (ruleName) => !tc.allowedRuleNames.includes(ruleName),
+              (ruleName) =>
+                !tc.allowedRuleNames.some((name) => name === ruleName),
             );
             const pass =
               actualPrimaryRule === tc.expectedPrimaryRule &&
@@ -933,7 +934,8 @@ describe.runIf(shouldRunEval)("Eval: Choose Rule", () => {
             const actualPrimaryRule =
               primaryRule?.rule.name ?? result.rules[0]?.rule.name ?? null;
             const unexpectedRuleNames = actualRuleNames.filter(
-              (ruleName) => !tc.allowedRuleNames.includes(ruleName),
+              (ruleName) =>
+                !tc.allowedRuleNames.some((name) => name === ruleName),
             );
             const pass =
               actualPrimaryRule !== null &&

@@ -110,7 +110,6 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         pkce: true,
         scopes: ["openid", "email", "profile"],
         mapping: {
-          id: "sub",
           email: "email",
           emailVerified: "email_verified",
           name: "name",

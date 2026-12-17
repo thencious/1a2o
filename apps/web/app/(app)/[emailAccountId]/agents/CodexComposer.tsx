@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   useCallback,
+  useId,
   useEffect,
   useSyncExternalStore,
   useRef,
@@ -38,7 +39,7 @@ import { VoiceInput } from "@/components/voice/VoiceInput";
 import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
 import type { CodexItem } from "./CodexOutput";
 import { command as panelCommand } from "./agent-command";
-import { mutate } from "swr";
+import { useSWRConfig } from "swr";
 import type { ThreadComposer, Draft, Attachment } from "./thread-composer";
 import { CodexVoice } from "./CodexVoice";
 import { VisualAttachment } from "./VisualAttachment";
@@ -75,6 +76,22 @@ type Props = {
   clearQuote: () => void;
   onError: (message: string) => void;
 };
+// Retrieval is only needed for /speak or ArrowUp. Keep typing independent of history size.
+function latestMessageText(
+  turns: Props["turns"],
+  role: "userMessage" | "agentMessage",
+) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const item = turns[i].items.findLast(
+      (item) => item.type === role && (role === "userMessage" || item.text),
+    );
+    if (item)
+      return role === "agentMessage"
+        ? item.text
+        : item.content?.map((part) => part.text ?? "").join(" ");
+  }
+}
+
 const commands = [
   "model",
   "reasoning",
@@ -130,6 +147,8 @@ export function CodexComposer({
   clearQuote,
   onError,
 }: Props) {
+  const { mutate } = useSWRConfig();
+  const settingId = useId();
   const { draft, earlier, queue, paused, restored } = useSyncExternalStore(
     composer.subscribe,
     composer.snapshot,
@@ -204,26 +223,12 @@ export function CodexComposer({
   const choices = slash
     ? commands
         .filter((name) => name.startsWith(draft.text.slice(1)))
-        .map((name) => "/" + name)
+        .map((name) => `/${name}`)
     : resources.map((file) => file.name);
   const selection = Math.min(highlight, choices.length - 1);
-  const history = turns.flatMap((turn) =>
-    turn.items.flatMap((item) => {
-      if (item.type === "agentMessage" && item.text)
-        return [{ role: "assistant" as const, text: item.text }];
-      if (item.type === "userMessage")
-        return [
-          {
-            role: "user" as const,
-            text: item.content?.map((p) => p.text || "").join(" ") || "",
-          },
-        ];
-      return [] as { role: "assistant" | "user"; text: string }[];
-    }),
-  );
   useEffect(() => {
     if (active) field.current?.focus({ preventScroll: true });
-  }, [active]);
+  }, [active, field]);
   useEffect(() => {
     if (!connected || !active) return;
     let current = true;
@@ -278,7 +283,7 @@ export function CodexComposer({
                   name: f.path,
                   path: /^(?:[A-Za-z]:|\/)/.test(f.path)
                     ? f.path
-                    : f.root + "/" + f.path,
+                    : `${f.root}/${f.path}`,
                 }),
               ),
             );
@@ -330,24 +335,27 @@ export function CodexComposer({
       );
     });
   }
-  const addFiles = useCallback((files: File[]) => {
-    setDraft((old) => ({
-      ...old,
-      files: [
-        ...old.files,
-        ...files.map((file): Attachment => {
-          const path = getInboxZeroDesktopApp()?.getDroppedFilePath?.(file);
-          if (
-            path &&
-            !/^((image\/(png|jpeg|gif|webp))|audio\/.*)$/.test(file.type)
-          )
-            return { kind: "path", name: file.name, path };
-          return { kind: "file", name: file.name, file };
-        }),
-      ],
-    }));
-    setSection(null);
-  }, []);
+  const addFiles = useCallback(
+    (files: File[]) => {
+      setDraft((old) => ({
+        ...old,
+        files: [
+          ...old.files,
+          ...files.map((file): Attachment => {
+            const path = getInboxZeroDesktopApp()?.getDroppedFilePath?.(file);
+            if (
+              path &&
+              !/^((image\/(png|jpeg|gif|webp))|audio\/.*)$/.test(file.type)
+            )
+              return { kind: "path", name: file.name, path };
+            return { kind: "file", name: file.name, file };
+          }),
+        ],
+      }));
+      setSection(null);
+    },
+    [setDraft],
+  );
   useEffect(() => {
     if (!active || !restored || !dropVersion) return;
     const files = takeDroppedFiles?.();
@@ -355,7 +363,7 @@ export function CodexComposer({
       addFiles(files);
       field.current?.focus();
     }
-  }, [active, restored, dropVersion, takeDroppedFiles, addFiles]);
+  }, [active, restored, dropVersion, takeDroppedFiles, addFiles, field]);
   const deliver = useCallback(
     async (value: Draft, steerId?: string) => {
       if (lock.current || !connected) return false;
@@ -415,11 +423,21 @@ export function CodexComposer({
     }
     const first = queue[0];
     if (lock.current) return;
-    void deliver(first).then((ok) => {
+    deliver(first).then((ok) => {
       if (ok) setQueue((q) => q.filter((item) => item !== first));
       else setPaused(true);
     });
-  }, [queue, busy, sending, paused, connected, deliver, turnStatus]);
+  }, [
+    queue,
+    busy,
+    sending,
+    paused,
+    connected,
+    deliver,
+    turnStatus,
+    setQueue,
+    setPaused,
+  ]);
   function enqueue() {
     if (!draft.text.trim() && !draft.files.length) return;
     setQueue((q) => [...q, draft]);
@@ -457,7 +475,7 @@ export function CodexComposer({
               .map((a) => ({
                 kind: "mention",
                 name: a.name,
-                path: "app://" + a.id,
+                path: `app://${a.id}`,
               })),
           ),
         ),
@@ -478,7 +496,7 @@ export function CodexComposer({
               .map((p) => ({
                 kind: "mention",
                 name: p.name,
-                path: "plugin://" + p.id,
+                path: `plugin://${p.id}`,
               })),
           ),
         ),
@@ -519,7 +537,7 @@ export function CodexComposer({
       setNotice("Conversation renamed.");
     } else if (name === "fast") {
       const fast = catalog?.serviceTiers?.find((t) =>
-        /fast/i.test(t.id + " " + t.name),
+        /fast/i.test(`${t.id} ${t.name}`),
       );
       if (!fast) throw new Error("This model has no Fast service tier.");
       setTier(tier === fast.id ? "" : fast.id);
@@ -529,7 +547,7 @@ export function CodexComposer({
         goal?: { objective: string; status: string };
       }>(name);
       setNotice(
-        goal ? goal.status + " \u00b7 " + goal.objective : "No active goal.",
+        goal ? `${goal.status} \u00b7 ${goal.objective}` : "No active goal.",
       );
     } else if (name === "fork" || name === "side" || name === "new") {
       const thread =
@@ -586,10 +604,10 @@ export function CodexComposer({
       edit("/goal ");
       return;
     } else if (name === "speak") {
-      const reply = history.filter((m) => m.role === "assistant").at(-1);
+      const reply = latestMessageText(turns, "agentMessage");
       if (reply && window.speechSynthesis) {
         speechSynthesis.cancel();
-        speechSynthesis.speak(new SpeechSynthesisUtterance(reply.text));
+        speechSynthesis.speak(new SpeechSynthesisUtterance(reply));
       }
     } else if (name === "mcp") {
       const result = await rpc<{ data: { name: string }[] }>("mcp");
@@ -605,7 +623,7 @@ export function CodexComposer({
   }
   function choose(i: number) {
     if (slash) {
-      void command(choices[i].slice(1)).catch((e) => onError(e.message));
+      command(choices[i].slice(1)).catch((e) => onError(e.message));
       return;
     }
     const item = resources[i];
@@ -613,7 +631,7 @@ export function CodexComposer({
     if (item.kind === "chat") {
       setDismissed(true);
       const original = draft.text;
-      void rpc<{ text: string }>("quoteChat", { id: item.path })
+      rpc<{ text: string }>("quoteChat", { id: item.path })
         .then((result) => {
           setDraft((old) => ({
             ...old,
@@ -668,7 +686,7 @@ export function CodexComposer({
   );
   return (
     <div
-      className={styles.composer + " relative min-w-0 text-xs"}
+      className={`${styles.composer} relative min-w-0 text-xs`}
       onKeyDown={(e) => {
         const shortcut = chatControlShortcut(e.nativeEvent, {
           model: selectedModel,
@@ -770,10 +788,11 @@ export function CodexComposer({
       ))}
       {queue.length > 0 && paused && (
         <button
+          type="button"
           className={textButton}
           onClick={() => {
             if (!busy)
-              void deliver(queue[0]).then((ok) => {
+              deliver(queue[0]).then((ok) => {
                 if (ok) {
                   setQueue((q) => q.slice(1));
                   setPaused(false);
@@ -789,7 +808,7 @@ export function CodexComposer({
           type="button"
           className={textButton}
           onClick={() => {
-            insert("> " + quote.replaceAll("\n", "\n> ") + "\n\n");
+            insert(`> ${quote.replaceAll("\n", "\n> ")}\n\n`);
             clearQuote();
           }}
         >
@@ -800,8 +819,9 @@ export function CodexComposer({
         <div className="flex flex-wrap gap-1 px-2 pt-1">
           {draft.files.map((f, i) => (
             <button
+              type="button"
               key={i}
-              title={"Remove " + f.name}
+              title={`Remove ${f.name}`}
               className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5"
               onClick={() =>
                 setDraft((d) => ({
@@ -892,23 +912,32 @@ export function CodexComposer({
               text: [draft.text, text].filter(Boolean).join(" "),
             };
             setDraft(value);
-            void submit(value).catch((err) => onError(err.message));
+            submit(value).catch((err) => onError(err.message));
           }}
         />
-        <button className={textButton} onClick={() => picker.current?.click()}>
+        <button
+          type="button"
+          className={textButton}
+          onClick={() => picker.current?.click()}
+        >
           Files and images
         </button>
         <button
+          type="button"
           className={textButton}
           onClick={() => {
             setSection(null);
-            edit(draft.text + " @");
+            edit(`${draft.text} @`);
             field.current?.focus();
           }}
         >
           Workspace files and folders
         </button>
-        <button className={textButton} onClick={() => setSection("sketch")}>
+        <button
+          type="button"
+          className={textButton}
+          onClick={() => setSection("sketch")}
+        >
           Sketch or screenshot
         </button>
       </div>
@@ -955,6 +984,7 @@ export function CodexComposer({
       )}
       {predict && prediction && !draft.text && (
         <button
+          type="button"
           className="block w-full truncate px-2 text-left text-muted-foreground"
           title={prediction}
           onClick={() => edit(prediction)}
@@ -1023,8 +1053,7 @@ export function CodexComposer({
           }
           if (e.key === "ArrowUp" && !draft.text) {
             const last =
-              lastSubmission.current ||
-              history.filter((m) => m.role === "user").at(-1)?.text;
+              lastSubmission.current || latestMessageText(turns, "userMessage");
             if (last) {
               e.preventDefault();
               edit(last);
@@ -1034,7 +1063,7 @@ export function CodexComposer({
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             if (e.ctrlKey && busy) enqueue();
-            else void submit().catch((err) => onError(err.message));
+            else submit().catch((err) => onError(err.message));
           }
         }}
       />
@@ -1147,19 +1176,27 @@ export function CodexComposer({
                   </select>
                 </label>
               )}
-              <label className={styles.settingRow}>
+              <label
+                htmlFor={`${settingId}-Plan`}
+                className={styles.settingRow}
+              >
                 <span>Plan mode</span>
                 <Switch
                   size="sm"
+                  id={`${settingId}-Plan`}
                   aria-label="Plan mode"
                   checked={mode === "plan"}
                   onCheckedChange={(on) => setMode(on ? "plan" : "default")}
                 />
               </label>
-              <label className={styles.settingRow}>
+              <label
+                htmlFor={`${settingId}-Follow-up`}
+                className={styles.settingRow}
+              >
                 <span>Follow-up predictions</span>
                 <Switch
                   size="sm"
+                  id={`${settingId}-Follow-up`}
                   aria-label="Follow-up predictions"
                   checked={predict}
                   onCheckedChange={(on) => {
@@ -1188,7 +1225,7 @@ export function CodexComposer({
           {action(
             busy ? "Steer Codex" : "Send to Codex",
             <ArrowUp size={16} />,
-            () => void submit().catch((e) => onError(e.message)),
+            () => submit().catch((e) => onError(e.message)),
             !connected ||
               sending ||
               (!draft.text.trim() && !draft.files.length),
@@ -1203,7 +1240,7 @@ function fileData(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = () => reject(new Error("Could not read " + file.name));
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
     reader.readAsDataURL(file);
   });
 }

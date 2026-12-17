@@ -19,7 +19,7 @@ import {
   ACCOUNT_DISCONNECTED_ERROR_TYPE,
   CALENDAR_DISCONNECTED_ERROR_TYPE,
 } from "@/utils/config";
-import type { BeeperStatus } from "@/utils/beeper/types";
+import { useMessagingStatus } from "@/hooks/useMessagingStatus";
 import { messagingConnectionWarnings } from "@/utils/beeper/connection-warnings";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { prefixPath } from "@/utils/path";
@@ -100,10 +100,7 @@ export function ErrorMessages({
     affectedMailboxes,
     mutate,
   } = useUserErrors(true);
-  const { data: beeper } = useSWR<BeeperStatus>(
-    checkBeeper ? "/api/user/messages/status" : null,
-    { refreshInterval: 15_000, revalidateOnFocus: true },
-  );
+  const { data: beeper } = useMessagingStatus({ enabled: checkBeeper });
   const { data: linkedin } = useSWR<{ requiresReconnect: boolean }>(
     checkLinkedIn ? "/api/user/messages/contacts/linkedin" : null,
     { refreshInterval: 60_000, revalidateOnFocus: true },

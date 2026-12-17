@@ -1,3 +1,4 @@
+import type { Booking, BookingLink } from "@/generated/prisma/client";
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
@@ -938,8 +939,8 @@ describe("public booking", () => {
     vi.mocked(updateCalendarEvent).mockResolvedValue(undefined);
     vi.mocked(getUnifiedCalendarAvailability).mockResolvedValue([
       {
-        start: new Date("2026-05-04T09:00:00.000Z"),
-        end: new Date("2026-05-04T10:00:00.000Z"),
+        start: "2026-05-04T09:00:00.000Z",
+        end: "2026-05-04T10:00:00.000Z",
       },
     ]);
     mockBookingLinkConfig({
@@ -1133,13 +1134,14 @@ function mockBookingLinkConfig(
 }
 
 function bookingRecord(
-  overrides: Partial<ReturnType<typeof bookingRecordBase>> = {},
+  overrides: Partial<Booking> & { bookingLink?: Partial<BookingLink> } = {},
 ) {
+  const base = bookingRecordBase();
   return {
-    ...bookingRecordBase(),
+    ...base,
     ...overrides,
     bookingLink: {
-      ...bookingRecordBase().bookingLink,
+      ...base.bookingLink,
       ...overrides.bookingLink,
     },
   };

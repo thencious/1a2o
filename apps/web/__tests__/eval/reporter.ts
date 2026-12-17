@@ -682,11 +682,10 @@ function getGitFingerprint(): {
   untrackedHash: string | null;
 } {
   const repoRoot = findWorkspaceRoot(process.cwd());
+  const diff = readGitOutput(repoRoot, ["diff", "--no-ext-diff", "HEAD"]);
   return {
     head: readGitOutput(repoRoot, ["rev-parse", "HEAD"]),
-    diffHash: hashString(
-      readGitOutput(repoRoot, ["diff", "--no-ext-diff", "HEAD"]),
-    ),
+    diffHash: diff === null ? null : hashString(diff),
     untrackedHash: hashUntrackedFiles(repoRoot),
   };
 }
@@ -727,8 +726,7 @@ function hashJson(value: unknown): string {
   return hashString(stableStringify(value));
 }
 
-function hashString(value: string | null): string | null {
-  if (value == null) return null;
+function hashString(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 

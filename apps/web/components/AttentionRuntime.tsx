@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef } from "react";
+
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAttention } from "@/hooks/useAttention";
 import {
@@ -9,90 +10,74 @@ import {
 import { attentionTabs, type AttentionTab } from "@/utils/attention/types";
 
 export function AttentionRuntime() {
-  const { data, mutate } = useAttention();
+  const { data, mutate } = useAttention({ poll: true });
   const pathname = usePathname();
   const router = useRouter();
-  const claiming = useRef<string | undefined>(undefined);
+
+  useEffect(() => whenFocused(() => mutate(), false), [mutate]);
+
+  const activationId = data?.enabled ? data.activation?.id : undefined;
+  const activationPath = data?.activation?.path;
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible" && document.hasFocus())
-        mutate().catch(() => {});
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [mutate]);
-  useEffect(() => {
-    const activation = data?.activation;
-    if (!data?.enabled || !activation) return;
-    const navigate = async () => {
-      if (
-        document.visibilityState !== "visible" ||
-        !document.hasFocus() ||
-        claiming.current
-      )
-        return;
-      claiming.current = activation.id;
-      try {
-        const result = await acknowledgeDesktopActivationAction({
-          id: activation.id,
-        });
-        if (result?.data?.claimed) {
-          const current = window.location.pathname + window.location.search;
-          if (current !== activation.path) router.push(activation.path);
-          await mutate();
-        }
-      } catch {
-        /* Keep the request available until the focused window can claim it. */
-      } finally {
-        claiming.current = undefined;
+    if (!activationId || !activationPath) return;
+    return whenFocused(async () => {
+      const result = await acknowledgeDesktopActivationAction({
+        id: activationId,
+      });
+      if (result?.data?.claimed) {
+        const current = window.location.pathname + window.location.search;
+        if (current !== activationPath) router.push(activationPath);
       }
-    };
-    navigate();
-    window.addEventListener("focus", navigate);
-    document.addEventListener("visibilitychange", navigate);
-    return () => {
-      window.removeEventListener("focus", navigate);
-      document.removeEventListener("visibilitychange", navigate);
-    };
-  }, [data, router, mutate]);
-  const section = pathname.split("/")[2];
-  const tab = attentionTabs.includes(section as AttentionTab)
-    ? (section as AttentionTab)
-    : null;
+      await mutate();
+    });
+  }, [activationId, activationPath, router, mutate]);
+
+  const section = pathname.split("/")[2] as AttentionTab;
+  const pending =
+    data?.enabled && attentionTabs.includes(section) && data.counts[section];
+  const through = pending ? data.through : undefined;
   useEffect(() => {
-    if (!data?.enabled || !tab || !data.counts[tab]) return;
-    let pending = false;
-    const clear = async () => {
-      if (
-        pending ||
-        document.visibilityState !== "visible" ||
-        !document.hasFocus()
-      )
-        return;
-      pending = true;
-      try {
-        const result = await clearTabAttentionAction({
-          tab,
-          through: data.through,
-        });
-        if (result?.data) await mutate();
-      } catch {
-        /* Keep the dot until the acknowledgement can be saved. */
-      } finally {
-        pending = false;
-      }
-    };
-    clear();
-    window.addEventListener("focus", clear);
-    document.addEventListener("visibilitychange", clear);
-    return () => {
-      window.removeEventListener("focus", clear);
-      document.removeEventListener("visibilitychange", clear);
-    };
-  }, [data, tab, mutate]);
+    if (through === undefined) return;
+    return whenFocused(async () => {
+      await clearTabAttentionAction({ tab: section, through });
+      await mutate();
+    });
+  }, [section, through, mutate]);
   return null;
+}
+
+// Keep retrying pending acknowledgements even when the next snapshot is
+// identical. Idle windows only need the normal polling and focus refresh.
+function whenFocused(work: () => Promise<unknown>, pending = true) {
+  let busy = false;
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const run = async () => {
+    if (
+      disposed ||
+      busy ||
+      document.visibilityState !== "visible" ||
+      !document.hasFocus()
+    )
+      return;
+    clearTimeout(timer);
+    busy = true;
+    try {
+      await work();
+    } catch {
+      // A temporary service outage leaves the event available for retry.
+    } finally {
+      busy = false;
+      if (pending && !disposed) timer = setTimeout(run, 3000);
+    }
+  };
+  if (pending) run();
+  window.addEventListener("focus", run);
+  document.addEventListener("visibilitychange", run);
+  return () => {
+    disposed = true;
+    clearTimeout(timer);
+    window.removeEventListener("focus", run);
+    document.removeEventListener("visibilitychange", run);
+  };
 }

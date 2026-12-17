@@ -60,7 +60,10 @@ export const __testing__ = {
 };
 
 function buildQuery(spec: FieldSpec) {
-  const query: Record<string, Record<string, unknown>> = {};
+  const query: Record<
+    string,
+    { [Op in WriteOperation]: (params: QueryArgs<Op>) => Promise<unknown> }
+  > = {};
   for (const [model, fields] of Object.entries(spec)) {
     query[model] = {
       async create({ args, query }: QueryArgs<"create">) {
@@ -109,7 +112,8 @@ function isSetWrapper(value: unknown): value is { set: unknown } {
   return typeof value === "object" && value !== null && "set" in value;
 }
 
-type QueryArgs<Op extends "create" | "update" | "updateMany" | "upsert"> = {
+type WriteOperation = "create" | "update" | "updateMany" | "upsert";
+type QueryArgs<Op extends WriteOperation> = {
   args: Op extends "upsert"
     ? { create: MutableData; update: MutableData }
     : { data: MutableData };

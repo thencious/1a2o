@@ -34,7 +34,7 @@ import { extractEmailAddress, isSameEmailAddress } from "@/utils/email";
 import { LabelPickerDialog } from "@/app/(app)/[emailAccountId]/mail/LabelPickerDialog";
 import { InboxZeroCelebration } from "@/app/(app)/[emailAccountId]/mail/InboxZeroCelebration";
 import { ThreadList } from "@/app/(app)/[emailAccountId]/mail/ThreadList";
-import { useStableCallback } from "@/app/(app)/[emailAccountId]/mail/use-stable-callback";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useTranslateThread } from "@/app/(app)/[emailAccountId]/mail/use-thread-translation";
 import { GmailLabel } from "@/utils/gmail/label";
 import {
@@ -45,7 +45,7 @@ import {
   resolveThreadActionTargets,
 } from "@/app/(app)/[emailAccountId]/mail/thread-list-behavior";
 import {
-  getListThreadKey,
+  indexMailRows,
   getListThreadSelection,
   getThreadSelectionKey,
   type MailLayoutMode,
@@ -79,10 +79,10 @@ import { MailLayout, MailSplitFilterKind } from "@/generated/prisma/enums";
 import { useComposeModal } from "@/providers/ComposeModalProvider";
 import { useAtomValue, useSetAtom } from "jotai";
 import {
-  commandPaletteOpenAtom,
+  commandDialogOpenAtom,
+  commandDialogAtom,
   mailCommandContextAtom,
   senderCommandContextAtom,
-  shortcutsDialogOpenAtom,
 } from "@/store/command-palette";
 import {
   EmailAccountScopeProvider,
@@ -154,9 +154,8 @@ export function MailShell() {
   const { folders } = useFolders(provider);
   const { data: settings, mutate: mutateSettings } = useMailSettings();
   const { onOpen: onCompose } = useComposeModal();
-  const isPaletteOpen = useAtomValue(commandPaletteOpenAtom);
-  const isHelpOpen = useAtomValue(shortcutsDialogOpenAtom);
-  const setIsHelpOpen = useSetAtom(shortcutsDialogOpenAtom);
+  const commandDialogOpen = useAtomValue(commandDialogOpenAtom);
+  const setCommandDialog = useSetAtom(commandDialogAtom);
   const senderCommandContext = useAtomValue(senderCommandContextAtom);
   const setMailCommandContext = useSetAtom(mailCommandContextAtom);
   // The side panel viewer owns the triage keys while it's open, so this screen
@@ -492,7 +491,11 @@ export function MailShell() {
     isAllAccounts,
     searchQuery,
   ]);
-  const orderedIds = useStableOrderedIds(threads);
+  const rows = useMemo(
+    () => indexMailRows(threads, emailAccountId),
+    [threads, emailAccountId],
+  );
+  const orderedIds = useStableOrderedIds(rows);
   const previousSearchFocus = useRef<
     ReturnType<typeof getSearchFocus> | undefined
   >(undefined);
@@ -579,16 +582,20 @@ export function MailShell() {
         )
     : emailAccount;
   const clampedIndex = getActiveThreadIndex({
-    threadIds: orderedIds,
+    rows,
     focusedIndex,
     openThreadId: openThreadKey,
   });
   const focusedThread = threads[clampedIndex];
   const openThread = openThreadKey
-    ? threads.find((thread) => getListThreadKey(thread) === openThreadKey)
+    ? rows.get(openThreadKey)?.thread
     : undefined;
   const readAttemptedForOpenThread = useRef<string | null>(null);
-  useWarmNeighbourThreads({ threads, openThreadKey, emailAccountId });
+  useWarmNeighbourThreads({
+    threads,
+    openThreadIndex: openThreadKey ? clampedIndex : null,
+    emailAccountId,
+  });
 
   // Defer the pair as one value: rendering a new id with the previous account
   // would be worse than fetching eagerly when J/K moves between account rows.
@@ -715,11 +722,6 @@ export function MailShell() {
       !selection.hasSelection
     )
       return [];
-    const listTargets = threads.map((thread) => ({
-      key: getListThreadKey(thread),
-      messages: thread.messages,
-      selection: getListThreadSelection(thread, emailAccountId),
-    }));
     const openTarget =
       openThreadKey && openThreadSelection && (openThread || readerTarget)
         ? {
@@ -730,14 +732,14 @@ export function MailShell() {
         : undefined;
 
     return resolveThreadActionTargets({
-      focusedKey: focusedThread ? getListThreadKey(focusedThread) : undefined,
-      listTargets,
+      focusedKey: orderedIds[clampedIndex],
+      listTargets: rows,
       openTarget,
       selectedKeys: [...selection.selectedIds],
     });
   }, [
-    emailAccountId,
-    focusedThread,
+    orderedIds,
+    clampedIndex,
     openReaderThreadKey,
     visibleReaderThreadKey,
     selection.hasSelection,
@@ -747,7 +749,7 @@ export function MailShell() {
     openThreadSelection,
     readerTarget,
     selection.selectedIds,
-    threads,
+    rows,
   ]);
   const {
     archive,
@@ -761,7 +763,7 @@ export function MailShell() {
   } = useThreadActions({
     emailAccountId,
     readerTarget,
-    threads,
+    rows,
   });
   const markRead = useCallback(
     (threadKeys: string[]) => setReadState(threadKeys, true, false),
@@ -854,13 +856,9 @@ export function MailShell() {
         removedThreadIds: removedThreadKeys,
       });
       setFocusedIndex(nextThread?.index ?? 0);
-      const nextRow = threads.find(
-        (thread) => getListThreadKey(thread) === nextThread?.id,
-      );
-      setOpenThread(
-        nextRow ? getListThreadSelection(nextRow, emailAccountId) : null,
-      );
-      return nextRow ? getListThreadKey(nextRow) : null;
+      const nextRow = nextThread ? rows.get(nextThread.id) : undefined;
+      setOpenThread(nextRow?.selection ?? null);
+      return nextRow?.key ?? null;
     },
   );
   const runOn = useStableCallback(
@@ -910,7 +908,7 @@ export function MailShell() {
         const queued = new Set(queuedThreadKeys);
         for (const id of ids) {
           if (queued.has(id)) continue;
-          const index = orderedIds.indexOf(id);
+          const index = rows.get(id)?.index ?? -1;
           if (index >= 0) selection.toggle(index);
         }
       }
@@ -1070,9 +1068,7 @@ export function MailShell() {
       return;
     }
 
-    const targetIndex = threads.findIndex(
-      (thread) => getListThreadKey(thread) === singleActionTarget.key,
-    );
+    const targetIndex = rows.get(singleActionTarget.key)?.index ?? -1;
     const targetThreadKey = getThreadSelectionKey(singleActionTarget.selection);
     if (!targetThreadKey) return;
     pendingComposeRequest.current = {
@@ -1173,8 +1169,7 @@ export function MailShell() {
     return () => setMailCommandContext(null);
   }, [mailCommandContext, setMailCommandContext]);
   const isMailOverlayOpen =
-    isHelpOpen ||
-    isPaletteOpen ||
+    commandDialogOpen ||
     Boolean(labelPicker) ||
     (isMenuOpen && Boolean(openThreadId));
 
@@ -1332,7 +1327,7 @@ export function MailShell() {
       },
       toggleLayout,
       togglePreview,
-      help: () => setIsHelpOpen(true),
+      help: () => setCommandDialog("shortcuts"),
       search: isMailOverlayOpen
         ? undefined
         : () => {
@@ -1828,18 +1823,18 @@ function getMailSearchVariant({
   return "gmail";
 }
 
-function useStableOrderedIds(threads: ListThread[]) {
+function useStableOrderedIds(rows: ReturnType<typeof indexMailRows>) {
   const previous = useRef<string[]>([]);
   // Selection callbacks close over the ids; keeping them while the order is
   // unchanged means a snapshot that edits one row doesn't re-render every row.
   return useMemo(() => {
-    const ids = threads.map(getListThreadKey);
+    const ids = [...rows.keys()];
     const unchanged =
       ids.length === previous.current.length &&
       ids.every((id, index) => id === previous.current[index]);
     if (!unchanged) previous.current = ids;
     return previous.current;
-  }, [threads]);
+  }, [rows]);
 }
 
 function OfflineMailboxWarning({

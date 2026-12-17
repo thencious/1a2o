@@ -1,3 +1,4 @@
+import { assistantAccount } from "./assistant-account";
 import type { ModelMessage } from "ai";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -143,22 +144,7 @@ const mockIsActivePremium = vi.mocked(isActivePremium);
 const mockGetUserPremium = vi.mocked(getUserPremium);
 
 const baseAccountSnapshot = {
-  id: "email-account-1",
-  email: "user@test.com",
-  timezone: "America/Los_Angeles",
-  about: "Keep replies concise.",
-  multiRuleSelectionEnabled: false,
-  meetingBriefingsEnabled: true,
-  meetingBriefingsMinutesBefore: 240,
-  meetingBriefsSendEmail: true,
-  filingEnabled: false,
-  filingPrompt: null,
-  writingStyle: "Friendly",
-  signature: "Best,\nUser",
-  includeReferralSignature: false,
-  followUpAwaitingReplyDays: 3,
-  followUpNeedsReplyDays: 2,
-  followUpAutoDraftEnabled: true,
+  ...assistantAccount(),
   digestSchedule: {
     id: "digest-1",
     intervalDays: 1,
@@ -183,7 +169,7 @@ const baseAccountSnapshot = {
   messagingChannels: [
     {
       id: "channel-1",
-      provider: "SLACK",
+      provider: "SLACK" as const,
       channelName: "inbox-updates",
       teamName: "Acme",
       isConnected: true,
@@ -208,14 +194,17 @@ describe.runIf(shouldRunEval)(
     beforeEach(() => {
       vi.clearAllMocks();
 
-      mockGetUserPremium.mockResolvedValue({});
+      mockGetUserPremium.mockResolvedValue({
+        lemonSqueezyRenewsAt: null,
+        stripeSubscriptionStatus: "active",
+      });
       mockIsActivePremium.mockReturnValue(true);
 
       prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
       prisma.emailAccount.update.mockResolvedValue({});
       prisma.calendarConnection.findMany.mockResolvedValue([
         { provider: "google", refreshToken: "refresh-token" },
-      ] as Awaited<ReturnType<typeof prisma.calendarConnection.findMany>>);
+      ]);
       prisma.automationJob.findUnique.mockResolvedValue(
         baseAccountSnapshot.automationJob,
       );

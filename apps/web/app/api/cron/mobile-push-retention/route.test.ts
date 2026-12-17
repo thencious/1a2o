@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { captureExceptionMock, deleteExpiredMock } = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ describe("mobile push retention cron route", () => {
 
   it("rejects requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/mobile-push-retention"),
+      new NextRequest("http://localhost:3000/api/cron/mobile-push-retention"),
     );
 
     expect(response.status).toBe(401);
@@ -42,7 +43,7 @@ describe("mobile push retention cron route", () => {
 
   it("deletes expired claims for an authorized request", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/mobile-push-retention", {
+      new NextRequest("http://localhost:3000/api/cron/mobile-push-retention", {
         headers: { authorization: "Bearer cron-secret" },
       }),
     );
@@ -54,7 +55,7 @@ describe("mobile push retention cron route", () => {
 
   it("rejects POST requests without the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/mobile-push-retention", {
+      new NextRequest("http://localhost:3000/api/cron/mobile-push-retention", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "wrong-secret" }),
       }),
@@ -68,7 +69,7 @@ describe("mobile push retention cron route", () => {
 
   it("deletes expired claims for an authorized POST request", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/mobile-push-retention", {
+      new NextRequest("http://localhost:3000/api/cron/mobile-push-retention", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "cron-secret" }),
       }),

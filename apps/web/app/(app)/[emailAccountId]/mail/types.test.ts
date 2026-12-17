@@ -31,6 +31,7 @@ function createThread(id: string): ListThread {
   return {
     id,
     messageIds: [],
+    participantMessages: undefined,
     messages: [],
     plan: undefined,
     plans: [],

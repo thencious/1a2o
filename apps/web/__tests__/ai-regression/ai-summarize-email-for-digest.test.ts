@@ -21,6 +21,7 @@ function getEmailAccount(overrides = {}): EmailAccountForDigest {
     timezone: null,
     calendarBookingLink: null,
     multiRuleSelectionEnabled: false,
+    sensitiveDataPolicy: "ALLOW",
     account: {
       provider: "gmail",
     },

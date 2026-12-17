@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -82,7 +83,7 @@ describe("meeting briefs cron route", () => {
     );
 
     const response = await GET(
-      new Request("http://localhost:3000/api/meeting-briefs", {
+      new NextRequest("http://localhost:3000/api/meeting-briefs", {
         headers: { authorization: "Bearer cron-secret" },
       }),
     );

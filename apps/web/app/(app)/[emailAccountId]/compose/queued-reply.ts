@@ -32,8 +32,10 @@ export type ReaderEmailOutcome =
 const UNDONE_SEND_LOOKUP_TIMEOUT_MS = 2000;
 const MAX_RESEND_ATTEMPTS = 20;
 
+type OperationReader = Pick<MailClient, "observeOperation">;
+
 type QueueReaderEmailOptions = {
-  client: MailClient;
+  client: Pick<MailClient, "observeOperation" | "submitSend" | "saveDraft">;
   email: SendEmailBody;
   emailAccountId: string;
   messageIds: string[];
@@ -164,7 +166,7 @@ async function queueReaderEmailOnce(
 }
 
 export function waitForReaderEmailSettlement(options: {
-  client: MailClient;
+  client: OperationReader;
   accountId: string;
   mutationId: string;
   settlementTimeoutMs?: number;
@@ -189,7 +191,7 @@ class ConflictingSendError extends Error {
 }
 
 function wasSendUndone(
-  client: MailClient,
+  client: OperationReader,
   accountId: string,
   operationId: string,
 ) {
@@ -220,7 +222,7 @@ function wasSendUndone(
 }
 
 async function saveSendableDraft(
-  client: MailClient,
+  client: Pick<MailClient, "saveDraft">,
   input: {
     accountId: string;
     draftId: string;
@@ -256,7 +258,7 @@ async function waitForSettlement({
   settlementTimeoutMs,
   threadId,
 }: {
-  client: MailClient;
+  client: OperationReader;
   accountId: string;
   operationId: string;
   settlementTimeoutMs: number;

@@ -54,7 +54,7 @@ describe("sendEmailWithHtml", () => {
       async () =>
         ({ id: "reply-1", conversationId: "conversation-1" }) as Message,
     );
-    const patchDraft = vi.fn(async () => ({}));
+    const patchDraft = vi.fn(async (_payload: unknown) => ({}));
     const sendPost = vi.fn(async () => ({}));
 
     const client = createMockOutlookClient((path) => {
@@ -116,7 +116,7 @@ describe("sendEmailWithHtml", () => {
       async () =>
         ({ id: "reply-1", conversationId: "conversation-1" }) as Message,
     );
-    const patchDraft = vi.fn(async () => ({}));
+    const patchDraft = vi.fn(async (_payload: unknown) => ({}));
 
     const client = createMockOutlookClient((path) => {
       if (path === "/me/messages/message-1/createReply")
@@ -486,7 +486,7 @@ describe("sendEmailWithHtml", () => {
       async () =>
         ({ id: "forward-1", conversationId: "conversation-1" }) as Message,
     );
-    const patchDraft = vi.fn(async () => ({}));
+    const patchDraft = vi.fn(async (_payload: unknown) => ({}));
     const sendPost = vi.fn(async () => ({}));
 
     const client = createMockOutlookClient((path) => {
@@ -802,6 +802,7 @@ describe("draftEmail", () => {
       {
         id: "message-1",
         threadId: "conversation-1",
+        snippet: "",
         headers: {
           from: "Owner Name <owner@example.com>",
           to: "Recipient Name <recipient@example.com>",
@@ -873,6 +874,7 @@ describe("draftEmail", () => {
       {
         id: "message-1",
         threadId: "conversation-1",
+        snippet: "",
         headers: {
           from: "Website Forms <forms@site.com>",
           "reply-to": "Jane Customer <jane@customer.com>",
@@ -932,6 +934,7 @@ describe("draftEmail", () => {
       {
         id: "message-1",
         threadId: "conversation-1",
+        snippet: "",
         headers: {
           from: "Helpdesk <noreply@help.example>",
           "reply-to":
@@ -994,6 +997,7 @@ describe("draftEmail", () => {
       {
         id: "message-1",
         threadId: "conversation-1",
+        snippet: "",
         headers: {
           from: "Sender Name <sender@example.com>",
           to: "user@example.com",

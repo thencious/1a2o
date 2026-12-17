@@ -73,5 +73,71 @@ window.WorkspaceRuntime = (() => {
     }
   }
 
-  return { storage, connectFrame, showStatus, stampChangedItems };
+  // Keep the stored format lossless even if the rich editor bundle is unavailable.
+  function plainEditor({ el, label, placeholder, sourceToggle }) {
+    const frame = document.createElement("div");
+    const toolbar = document.createElement("div");
+    const input = document.createElement("textarea");
+    frame.className = "workspace-markdown";
+    toolbar.className = "editor-toolbar";
+    input.className = "editor-plain";
+    input.setAttribute("aria-label", label);
+    input.placeholder = placeholder || "Title";
+    sourceToggle.hidden = true;
+    frame.append(toolbar, input);
+    el.replaceChildren(frame);
+    return {
+      toolbar,
+      on(event, listener) {
+        if (event === "change") input.addEventListener("input", listener);
+      },
+      getMarkdown: () => input.value,
+      setMarkdown(value) {
+        input.value = value;
+        input.setSelectionRange(0, 0);
+      },
+      focus: () => input.focus({ preventScroll: true }),
+      getSelection: () => [input.selectionStart, input.selectionEnd],
+      setSelection: (from, to) => input.setSelectionRange(from, to),
+      moveCursorToStart: () => input.setSelectionRange(0, 0),
+    };
+  }
+
+  function createEditor(options) {
+    const { actions, sourceToggle } = options;
+    const originalTitle = sourceToggle.title;
+    let editor;
+    try {
+      editor = new window.WorkspaceMarkdownEditor(options);
+      editor.toolbar.append(actions);
+    } catch (error) {
+      editor = plainEditor(options);
+      editor.toolbar.append(actions);
+      window.dispatchEvent(
+        new CustomEvent("onea2o-editor-fallback", {
+          detail: {
+            message:
+              error instanceof Error ? error.message : "Editor unavailable",
+          },
+        }),
+      );
+      return editor;
+    }
+    function setSourceMode(source) {
+      editor.changeMode(source ? "markdown" : "wysiwyg");
+      sourceToggle.setAttribute("aria-pressed", String(source));
+      sourceToggle.title = source ? "Formatted editor" : originalTitle;
+      sourceToggle.setAttribute(
+        "aria-label",
+        source ? "Formatted editor" : "Markdown",
+      );
+    }
+    sourceToggle.addEventListener("click", () =>
+      setSourceMode(!editor.isMarkdownMode()),
+    );
+    editor.resetMode = () => setSourceMode(false);
+    return editor;
+  }
+
+  return { storage, connectFrame, showStatus, stampChangedItems, createEditor };
 })();

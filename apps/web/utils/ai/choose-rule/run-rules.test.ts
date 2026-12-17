@@ -18,12 +18,14 @@ import {
   saveLearnedPattern,
 } from "@/utils/rule/learned-patterns";
 import { shouldLearnAiSenderPatterns } from "@/utils/rule/ai-sender-pattern-learning";
-import type { Action } from "@/generated/prisma/client";
+import { analyzeSenderPattern } from "@/utils/ai/choose-rule/analyze-sender-pattern";
+import type { Action, Prisma } from "@/generated/prisma/client";
 import { ConditionType } from "@/utils/config";
 import prisma from "@/utils/__mocks__/prisma";
 import type { RuleWithActions } from "@/utils/types";
 import {
   getAction,
+  getRule,
   getEmail,
   getEmailAccount,
   createTestLogger,
@@ -37,6 +39,9 @@ import { isDraftReplyActionType } from "@/utils/actions/draft-reply";
 const logger = createTestLogger();
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/ai/choose-rule/analyze-sender-pattern", () => ({
+  analyzeSenderPattern: vi.fn(),
+}));
 vi.mock("@/utils/ai/choose-rule/match-rules", () => ({
   findMatchingRules: vi.fn(),
 }));
@@ -74,25 +79,10 @@ const createRule = (
   systemType: SystemType | null = null,
   actions: Action[] = [],
 ): RuleWithActions => ({
+  ...getRule(`Instructions for ${id}`, actions, `Rule ${id}`),
   id,
-  name: `Rule ${id}`,
-  instructions: `Instructions for ${id}`,
-  enabled: true,
   emailAccountId,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  actions,
-  runOnThreads: false,
-  from: null,
-  to: null,
-  subject: null,
-  body: null,
-  groupId: null,
-  conditionalOperator: "AND" as const,
   systemType,
-  automate: true,
-  promptText: null,
-  categoryFilterType: null,
 });
 
 const conversationMetaRule = createRule(CONVERSATION_TRACKING_META_RULE_ID);
@@ -740,33 +730,16 @@ describe("runRules draft attribution persistence", () => {
       string | null,
       Array<string | null | undefined>
     >();
-    (prisma.executedRule.create as any).mockImplementation(
-      async (args: any) => {
-        const actionItems = args.data.actionItems?.createMany?.data || [];
-        const ruleId = args.data.rule?.connect?.id ?? null;
-        createdActionsByRule.set(
-          ruleId,
-          actionItems.map((action: any) => action.type),
-        );
-        createdMessagingChannelsByRule.set(
-          ruleId,
-          actionItems.map((action: any) => action.messagingChannelId),
-        );
-
-        return {
-          id: `exec-${createdActionsByRule.size}`,
-          status: ExecutedRuleStatus.APPLYING,
-          ruleId,
-          threadId,
-          messageId: "message-1",
-          actionItems: actionItems.map((action: any, index: number) => ({
-            ...action,
-            id: action.id || `action-${createdActionsByRule.size}-${index}`,
-            executedRuleId: `exec-${createdActionsByRule.size}`,
-          })),
-        };
-      },
-    );
+    recordExecutedRuleCreates((ruleId, actions) => {
+      createdActionsByRule.set(
+        ruleId,
+        actions.map((action) => action.type),
+      );
+      createdMessagingChannelsByRule.set(
+        ruleId,
+        actions.map((action) => action.messagingChannelId),
+      );
+    });
 
     await runRulesWithDefaults({
       rules: [emailOnlyRule, channelRule],
@@ -835,12 +808,10 @@ describe("runRules outbound guardrails", () => {
       from: "Team *",
     };
 
-    vi.mocked(findMatchingRules).mockResolvedValue({
-      matches: [
-        { rule: forwardRule, matchReasons: [{ type: ConditionType.STATIC }] },
-      ],
-      reasoning: "Matched forward rule",
-    } as any);
+    mockMatchingRules(
+      [{ rule: forwardRule, matchReasons: [{ type: ConditionType.STATIC }] }],
+      "Matched forward rule",
+    );
 
     const createSpy = mockExecutedRuleCreate({
       id: "exec-guard-1",
@@ -881,6 +852,26 @@ describe("runRules selection metadata", () => {
     vi.clearAllMocks();
   });
 
+  it("queues one sender analysis for multiple AI matches from the same mailbox", async () => {
+    const rules = [regularRule, createRule("second-rule")];
+    mockMatchingRules(
+      rules.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.AI }],
+      })),
+    );
+    vi.mocked(shouldLearnAiSenderPatterns).mockReturnValue(true);
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.executedRule.findFirst.mockResolvedValue(null);
+    vi.mocked(getActionItemsWithAiArgs).mockResolvedValue([]);
+    mockExecutedRuleCreate({ rule: regularRule });
+    await runRulesWithDefaults({ rules });
+    expect(analyzeSenderPattern).toHaveBeenCalledExactlyOnceWith(
+      { emailAccountId: getEmailAccount().id, from: "sender@example.com" },
+      expect.anything(),
+    );
+  });
+
   it("preserves skipped-thread metadata on no-match results", async () => {
     vi.mocked(findMatchingRules).mockResolvedValue({
       matches: [],
@@ -894,7 +885,7 @@ describe("runRules selection metadata", () => {
         conversationFilterReason: undefined,
         remainingAiRuleNames: [],
       },
-    } as any);
+    });
 
     const result = await runRulesWithDefaults({
       message: getRunRulesMessage({
@@ -1340,15 +1331,15 @@ describe("runRules - double draft prevention", () => {
       }),
     ]);
 
-    vi.mocked(findMatchingRules).mockResolvedValue({
-      matches: [
+    mockMatchingRules(
+      [
         {
           rule: calendarRule,
           matchReasons: [{ type: ConditionType.AI }],
         },
       ],
-      reasoning: "Scheduling conversation",
-    });
+      "Scheduling conversation",
+    );
 
     vi.mocked(determineConversationStatus).mockResolvedValue({
       rule: toReplyWithDraft,
@@ -1365,25 +1356,7 @@ describe("runRules - double draft prevention", () => {
 
     prisma.executedRule.findFirst.mockResolvedValue(null);
 
-    const createdActionTypes: ActionType[][] = [];
-    (prisma.executedRule.create as any).mockImplementation(
-      async (args: any) => {
-        const actionItems = args.data.actionItems?.createMany?.data || [];
-        createdActionTypes.push(actionItems.map((action: any) => action.type));
-        return {
-          id: `exec-${createdActionTypes.length}`,
-          status: ExecutedRuleStatus.APPLYING,
-          ruleId: args.data.rule?.connect?.id ?? null,
-          threadId: args.data.threadId,
-          messageId: args.data.messageId,
-          actionItems: actionItems.map((action: any, index: number) => ({
-            ...action,
-            id: action.id || `action-${createdActionTypes.length}-${index}`,
-            executedRuleId: `exec-${createdActionTypes.length}`,
-          })),
-        };
-      },
-    );
+    const createdActionTypes = recordExecutedRuleCreates();
 
     await runRulesWithDefaults({
       message: getRunRulesMessage({
@@ -1422,8 +1395,8 @@ describe("runRules - double draft prevention", () => {
       }),
     ]);
 
-    vi.mocked(findMatchingRules).mockResolvedValue({
-      matches: [
+    mockMatchingRules(
+      [
         {
           rule: calendarRule,
           matchReasons: [
@@ -1432,8 +1405,8 @@ describe("runRules - double draft prevention", () => {
           ],
         },
       ],
-      reasoning: "Calendar invite",
-    });
+      "Calendar invite",
+    );
 
     vi.mocked(getActionItemsWithAiArgs).mockImplementation(
       async ({ selectedRule }) =>
@@ -1445,25 +1418,7 @@ describe("runRules - double draft prevention", () => {
 
     prisma.executedRule.findFirst.mockResolvedValue(null);
 
-    const createdActionTypes: ActionType[][] = [];
-    (prisma.executedRule.create as any).mockImplementation(
-      async (args: any) => {
-        const actionItems = args.data.actionItems?.createMany?.data || [];
-        createdActionTypes.push(actionItems.map((action: any) => action.type));
-        return {
-          id: `exec-${createdActionTypes.length}`,
-          status: ExecutedRuleStatus.APPLYING,
-          ruleId: args.data.rule?.connect?.id ?? null,
-          threadId: args.data.threadId,
-          messageId: args.data.messageId,
-          actionItems: actionItems.map((action: any, index: number) => ({
-            ...action,
-            id: action.id || `action-${createdActionTypes.length}-${index}`,
-            executedRuleId: `exec-${createdActionTypes.length}`,
-          })),
-        };
-      },
-    );
+    const createdActionTypes = recordExecutedRuleCreates();
 
     await runRulesWithDefaults({
       message: getRunRulesMessage({
@@ -1515,10 +1470,10 @@ describe("runRules - double draft prevention", () => {
       }),
     ]);
 
-    vi.mocked(findMatchingRules).mockResolvedValue({
-      matches: [{ rule: guestsRule }, { rule: metaRule }],
-      reasoning: "Both rules matched",
-    });
+    mockMatchingRules(
+      [{ rule: guestsRule }, { rule: metaRule }],
+      "Both rules matched",
+    );
 
     vi.mocked(determineConversationStatus).mockResolvedValue({
       rule: toReplyWithDraft,
@@ -1537,29 +1492,12 @@ describe("runRules - double draft prevention", () => {
           executedDraftContents.push(action.content);
         }
       }
+      return ExecutedRuleStatus.APPLIED;
     });
 
     prisma.executedRule.findFirst.mockResolvedValue(null);
 
-    let createCallCount = 0;
-    (prisma.executedRule.create as any).mockImplementation(
-      async (args: any) => {
-        const actionItems = args.data.actionItems?.createMany?.data || [];
-        createCallCount++;
-        return {
-          id: `exec-${createCallCount}`,
-          status: ExecutedRuleStatus.APPLYING,
-          ruleId: args.data.rule?.connect?.id ?? null,
-          threadId: args.data.threadId,
-          messageId: args.data.messageId,
-          actionItems: actionItems.map((a: any, idx: number) => ({
-            ...a,
-            id: a.id || `action-${createCallCount}-${idx}`,
-            executedRuleId: `exec-${createCallCount}`,
-          })),
-        };
-      },
-    );
+    recordExecutedRuleCreates();
 
     const message = {
       ...getEmail(),
@@ -1574,7 +1512,7 @@ describe("runRules - double draft prevention", () => {
     await runRulesWithDefaults({
       message,
       rules: [guestsRule, toReplyWithDraft],
-      modelType: "actionable",
+      modelType: "default",
     });
 
     expect(executedDraftContents).toHaveLength(1);
@@ -1680,16 +1618,54 @@ describe("runRules cold email pattern learning", () => {
 });
 
 function mockMatchingRules(
-  matches: {
-    rule: RuleWithActions;
-    matchReasons?: { type: ConditionType }[];
-  }[],
+  matches: Awaited<ReturnType<typeof findMatchingRules>>["matches"],
   reasoning = "Matched draft rule",
 ) {
   vi.mocked(findMatchingRules).mockResolvedValue({
     matches,
     reasoning,
-  } as any);
+    selectionMetadata: {
+      isThread: false,
+      skippedThreadRuleNames: [],
+      continuedThreadRuleNames: [],
+      learnedPatternExcludedRules: [],
+      filteredConversationRuleNames: [],
+      remainingAiRuleNames: [],
+    },
+  });
+}
+
+type ActionInput = Prisma.ExecutedActionCreateManyExecutedRuleInput;
+function asList<T>(value: T | T[] | undefined): T[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}
+
+function recordExecutedRuleCreates(
+  onCreate?: (ruleId: string | null, actions: ActionInput[]) => void,
+) {
+  const types: ActionType[][] = [];
+  prisma.executedRule.create.mockImplementation(async ({ data }) => {
+    const actions = asList<ActionInput>(data.actionItems?.createMany?.data);
+    const ruleId = data.rule?.connect?.id ?? data.ruleId ?? null;
+    onCreate?.(ruleId, actions);
+    types.push(actions.map((action) => action.type));
+    const id = `exec-${types.length}`;
+    return {
+      id,
+      status: ExecutedRuleStatus.APPLYING,
+      ruleId,
+      threadId: data.threadId,
+      messageId: data.messageId,
+      actionItems: actions.map((action, index) => ({
+        id: action.id || `action-${types.length}-${index}`,
+        executedRuleId: id,
+        type: action.type,
+        content: action.content,
+        messagingChannelId: action.messagingChannelId,
+      })),
+    };
+  });
+  return types;
 }
 
 function mockExecutedRuleCreate({
@@ -1716,7 +1692,9 @@ function mockExecutedRuleCreate({
 function getCreatedActionItems(
   createSpy: ReturnType<typeof mockExecutedRuleCreate>,
 ) {
-  return createSpy.mock.calls[0]?.[0]?.data?.actionItems?.createMany?.data;
+  return asList<ActionInput>(
+    createSpy.mock.calls[0]?.[0]?.data?.actionItems?.createMany?.data,
+  );
 }
 
 function runRulesWithDefaults(

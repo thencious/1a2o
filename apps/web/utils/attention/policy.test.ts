@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   attentionCounts,
+  attentionSnapshot,
   clearAttentionTab,
   enqueueAttention,
   eventId,
@@ -14,6 +15,33 @@ function state(): AttentionState {
   return { startedAt: 1, checkpoints: {}, events: {}, agents: {} };
 }
 describe("attention events", () => {
+  it("keeps an unchanged poll stable and never clears a later arrival", () => {
+    const value = state();
+    const event = {
+      id: "first",
+      at: 100,
+      tab: "mail" as const,
+      path: "/a/mail",
+      title: "First",
+      body: "First",
+    };
+    enqueueAttention(value, event);
+    const first = attentionSnapshot(value);
+    expect(first.through).toBe(100);
+    expect(attentionSnapshot(value)).toEqual(first);
+    enqueueAttention(value, { ...event, id: "second", at: 101 });
+    clearAttentionTab(value, "mail", first.through, 105);
+    expect(attentionSnapshot(value)).toMatchObject({
+      through: 101,
+      counts: { mail: 1 },
+    });
+    clearAttentionTab(value, "mail", 101, 106);
+    expect(attentionSnapshot(value)).toMatchObject({
+      through: 0,
+      counts: { mail: 0 },
+    });
+  });
+
   it("silences only the focused conversation and never replays seen messages after leaving", () => {
     const value = state();
     for (const [id, tab, path] of [

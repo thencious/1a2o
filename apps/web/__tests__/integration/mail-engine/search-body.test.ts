@@ -1,3 +1,4 @@
+import "../mail-redis";
 import { NextRequest } from "next/server";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -75,7 +76,7 @@ import {
   PUT as putOperation,
 } from "@/app/api/mail/v1/accounts/[accountId]/operations/[commandId]/route";
 
-const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS;
+const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS === "true";
 const inboxQuery = (accountId: string) => ({
   accountIds: [accountId],
   predicate: { kind: "role" as const, role: "inbox" as const },

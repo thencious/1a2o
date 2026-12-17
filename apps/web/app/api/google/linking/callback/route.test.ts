@@ -161,10 +161,10 @@ describe("google linking callback route", () => {
     prisma.emailAccount.findFirst.mockResolvedValue(null);
     prisma.account.create.mockResolvedValue({
       id: "account-123",
-    } as Awaited<ReturnType<typeof prisma.account.create>>);
+    });
     prisma.account.update.mockResolvedValue({
       id: "account-123",
-    } as Awaited<ReturnType<typeof prisma.account.update>>);
+    });
   });
 
   it("retries with consent only if the browser session did not yield an offline grant", async () => {
@@ -201,7 +201,9 @@ describe("google linking callback route", () => {
         access_type: "offline",
       }),
     );
-    expect(response.cookies.get("google_linking_state")).toBeDefined();
+    expect(response.headers.get("set-cookie")).toContain(
+      "google_linking_state=",
+    );
     expect(prisma.account.update).not.toHaveBeenCalled();
   });
 
@@ -218,7 +220,7 @@ describe("google linking callback route", () => {
     });
     prisma.emailAccount.findFirst.mockResolvedValue({
       accountId: "existing-account-123",
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findFirst>>);
+    });
 
     const response = await GET(
       createRequest("http://localhost:3000/api/google/linking/callback"),

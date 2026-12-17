@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { testRedis } from "./mail-redis";
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -20,9 +19,6 @@ import {
   type OutlookTestHarness,
 } from "./helpers";
 
-const execute = promisify(execFile);
-const REDIS_URL = "redis://127.0.0.1:36379";
-const CONTAINER = "mailbox-change-push-redis";
 const DEVICE_A = "a".repeat(64);
 const DEVICE_B = "b".repeat(64);
 const ANDROID_DEVICE = `dK3x9Q:APA91b${"Fz_x-9".repeat(24)}`;
@@ -32,15 +28,11 @@ const OUTLOOK_MOVED_ACCOUNT = "account-outlook-moved";
 const GMAIL_EMAIL = "gmail-push@example.com";
 const OUTLOOK_EMAIL = "outlook-push@example.com";
 
-const redisState = vi.hoisted(() => {
-  process.env.REDIS_URL = "redis://127.0.0.1:36379";
+vi.hoisted(() => {
   process.env.APNS_TRANSPORT = "fake";
   process.env.FCM_TRANSPORT = "fake";
   process.env.GOOGLE_PUBSUB_VERIFICATION_TOKEN = "test-google-webhook-token";
   process.env.MICROSOFT_WEBHOOK_CLIENT_STATE = "mailbox-push-state";
-  return {
-    client: null as import("ioredis").default | null,
-  };
 });
 
 const accountLookup = vi.hoisted(() => ({
@@ -63,28 +55,6 @@ vi.mock("next/server", async () => {
     },
   };
 });
-
-vi.mock("@/utils/redis", () => ({
-  redis: {
-    exists: (key: string) => redisState.client!.exists(key),
-    get: (key: string) => redisState.client!.get(key),
-    del: (key: string) => redisState.client!.del(key),
-    publish: (channel: string, message: string) =>
-      redisState.client!.publish(channel, message),
-    set: (
-      key: string,
-      value: string,
-      options?: { nx?: boolean; ex?: number },
-    ) => {
-      const client = redisState.client!;
-      if (options?.nx) {
-        return client.set(key, value, "EX", options.ex ?? 1, "NX");
-      }
-      if (options?.ex) return client.set(key, value, "EX", options.ex);
-      return client.set(key, value);
-    },
-  },
-}));
 
 vi.mock("@/utils/prisma", () => ({
   default: {
@@ -132,7 +102,7 @@ import { POST as postGoogleWebhook } from "@/app/api/google/webhook/route";
 import { POST as postOutlookWebhook } from "@/app/api/outlook/webhook/route";
 import { GET as getMailStream } from "@/app/api/mail-stream/route";
 
-describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
+describe.runIf(process.env.RUN_INTEGRATION_TESTS === "true")(
   "mailbox change push",
   { timeout: 60_000 },
   () => {
@@ -142,27 +112,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     let movedMessageId = "";
 
     beforeAll(async () => {
-      await execute("docker", ["rm", "--force", CONTAINER]).catch(
-        () => undefined,
-      );
-      await execute("docker", [
-        "run",
-        "--detach",
-        "--name",
-        CONTAINER,
-        "--publish",
-        "36379:6379",
-        "redis:7",
-        "redis-server",
-        "--save",
-        "",
-        "--appendonly",
-        "no",
-      ]);
-      const Redis = (await import("ioredis")).default;
-      redisState.client = new Redis(REDIS_URL, { maxRetriesPerRequest: 2 });
-      await vi.waitFor(() => redisState.client!.ping());
-
       gmail = await createGmailTestHarness({
         email: GMAIL_EMAIL,
         messages: [
@@ -222,10 +171,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     });
 
     afterAll(async () => {
-      await redisState.client?.quit();
-      await execute("docker", ["rm", "--force", CONTAINER]).catch(
-        () => undefined,
-      );
       outlook?.restoreFetch();
       await outlook?.emulator.close();
       await gmail?.emulator.close();
@@ -235,7 +180,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       takeRecordedApnsSends();
       takeRecordedFcmSends();
       pendingAfter.tasks.length = 0;
-      await redisState.client?.flushdb();
+      await testRedis().flushdb();
       accountLookup.getWebhookEmailAccount.mockImplementation(
         async (query: {
           email?: string;
@@ -266,9 +211,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       expect(response.status).toBe(200);
       await flushAfter();
       expect(
-        await redisState.client!.exists(
-          `mailbox-push-cooldown:${GMAIL_ACCOUNT}`,
-        ),
+        await testRedis().exists(`mailbox-push-cooldown:${GMAIL_ACCOUNT}`),
       ).toBe(1);
 
       expect(silentSends(GMAIL_ACCOUNT)).toEqual([
@@ -292,9 +235,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       expect(repeat.status).toBe(200);
       await flushAfter();
       expect(
-        await redisState.client!.exists(
-          `mailbox-push-cooldown:${GMAIL_ACCOUNT}`,
-        ),
+        await testRedis().exists(`mailbox-push-cooldown:${GMAIL_ACCOUNT}`),
       ).toBe(1);
       expect(takeRecordedApnsSends()).toEqual([]);
       expect(takeRecordedFcmSends()).toEqual([]);
@@ -320,10 +261,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     });
 
     it("delivers mailbox-change to the desktop client after a webhook", async () => {
-      await redisState.client!.set(
-        `account:user-1:${GMAIL_ACCOUNT}`,
-        GMAIL_EMAIL,
-      );
+      await testRedis().set(`account:user-1:${GMAIL_ACCOUNT}`, GMAIL_EMAIL);
       const changes: string[] = [];
       const abort = new AbortController();
       const following = followMailboxSignal({
@@ -346,9 +284,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       try {
         await vi.waitFor(async () => {
           expect(
-            await redisState.client!.exists(
-              `local-mail-interest:${GMAIL_ACCOUNT}`,
-            ),
+            await testRedis().exists(`local-mail-interest:${GMAIL_ACCOUNT}`),
           ).toBe(1);
           // Connecting triggers a catch-up of its own.
           expect(changes).toEqual([GMAIL_ACCOUNT]);

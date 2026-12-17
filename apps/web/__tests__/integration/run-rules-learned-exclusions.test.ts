@@ -106,7 +106,14 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         .mockReturnValue(false);
 
       vi.mocked(aiChooseRule).mockResolvedValue({
-        rules: [{ rule: marketingRule }],
+        rules: [
+          {
+            rule: {
+              ...marketingRule,
+              instructions: marketingRule.instructions ?? "",
+            },
+          },
+        ],
         reason: "Marketing is the remaining eligible rule.",
       });
 

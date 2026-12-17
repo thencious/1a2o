@@ -1,31 +1,29 @@
 import "server-only";
-import {
-  cachedBeeperContacts,
-  syncBeeperContacts,
-} from "@/utils/beeper/contacts";
+import { cachedBeeperContacts } from "@/utils/beeper/contacts";
 import { linkedInContactsStatus } from "@/utils/linkedin/contacts";
-import { emailContacts, syncEmailContacts } from "./email-store";
-import type { ContactsSnapshot } from "@/utils/beeper/contact-types";
+import { readEmailContactSnapshot } from "./email-store";
+import type {
+  ContactAccount,
+  ContactsSnapshot,
+} from "@/utils/beeper/contact-types";
 import { savedContacts } from "./local-store";
 import { localContactAccount } from "./conversation-extraction";
 import { normalizeContactIdentities } from "./identities";
 
 export async function contactDirectory(
   userId: string,
-  initializeBeeper = false,
+  sources?: {
+    beeper: Promise<ContactsSnapshot | null>;
+    email: Promise<ContactAccount[]>;
+  },
 ): Promise<ContactsSnapshot> {
   const [beeper, linkedIn, email, saved] = await Promise.all([
-    cachedBeeperContacts(userId)
-      .then(
-        (data) =>
-          data ??
-          (initializeBeeper
-            ? syncBeeperContacts(userId).catch(() => null)
-            : null),
-      )
-      .catch(() => null),
+    (sources?.beeper ?? cachedBeeperContacts(userId)).catch(() => null),
     linkedInContactsStatus(userId),
-    initializeBeeper ? syncEmailContacts(userId) : emailContacts(userId),
+    sources?.email ??
+      readEmailContactSnapshot(userId).then(
+        (snapshot) => snapshot?.accounts ?? [],
+      ),
     savedContacts(userId),
   ]);
   return {

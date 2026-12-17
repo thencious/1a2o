@@ -41,7 +41,7 @@ import { getEnabledLoginProviders } from "@/utils/oauth/login-providers";
 import prisma from "@/utils/prisma";
 import { GET } from "./route";
 
-const mockBetterAuthConfig = vi.mocked(betterAuthConfig);
+const mockSignIn = vi.mocked(betterAuthConfig.api.signInSSO);
 const mockGetEnabledLoginProviders = vi.mocked(getEnabledLoginProviders);
 
 describe("SSO Signin Route", () => {
@@ -74,10 +74,10 @@ describe("SSO Signin Route", () => {
     vi.mocked(prisma.ssoProvider.findFirst).mockResolvedValue({
       providerId: "provider-1",
     } as never);
-    mockBetterAuthConfig.api.signInSSO.mockResolvedValue({
+    mockSignIn.mockResolvedValue({
       url: "https://sso.example/login",
       redirect: true,
-    } as never);
+    });
     const request = createMockRequest({
       email: "user@example.com",
       organizationSlug: "test-org",
@@ -85,7 +85,7 @@ describe("SSO Signin Route", () => {
     request.nextUrl.searchParams.set("next", next);
     const response = await GET(new NextRequest(request.nextUrl), mockContext);
     expect(response.status).toBe(200);
-    expect(mockBetterAuthConfig.api.signInSSO).toHaveBeenCalledWith({
+    expect(mockSignIn).toHaveBeenCalledWith({
       body: expect.objectContaining({ callbackURL: expected }),
     });
   });
@@ -136,14 +136,15 @@ describe("SSO Signin Route", () => {
         isKnownError: true,
       });
       expect(prisma.ssoProvider.findFirst).not.toHaveBeenCalled();
-      expect(mockBetterAuthConfig.api.signInSSO).not.toHaveBeenCalled();
+      expect(mockSignIn).not.toHaveBeenCalled();
     });
 
     test("should find provider by organization slug", async () => {
-      const mockSignInSSOResponse = { url: "https://sso.example.com/signin" };
-      mockBetterAuthConfig.api.signInSSO.mockResolvedValue(
-        mockSignInSSOResponse,
-      );
+      const mockSignInSSOResponse = {
+        url: "https://sso.example.com/signin",
+        redirect: true,
+      };
+      mockSignIn.mockResolvedValue(mockSignInSSOResponse);
 
       // Mock the Prisma call to return a provider
       vi.mocked(prisma.ssoProvider.findFirst).mockResolvedValue({
@@ -170,7 +171,7 @@ describe("SSO Signin Route", () => {
         },
       });
 
-      expect(mockBetterAuthConfig.api.signInSSO).toHaveBeenCalledWith({
+      expect(mockSignIn).toHaveBeenCalledWith({
         body: {
           providerId: "test-provider-id",
           callbackURL: "/accounts",
@@ -231,9 +232,7 @@ describe("SSO Signin Route", () => {
       } as any);
 
       // Mock betterAuth to throw an error
-      mockBetterAuthConfig.api.signInSSO.mockRejectedValue(
-        new Error("SSO service unavailable"),
-      );
+      mockSignIn.mockRejectedValue(new Error("SSO service unavailable"));
 
       const response = await GET(request, mockContext);
       const responseBody = await response.json();

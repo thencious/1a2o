@@ -39,7 +39,7 @@ import { prefixPath } from "@/utils/path";
 import type { RulesResponse } from "@/app/api/user/rules/route";
 import { RuleDialog } from "./RuleDialog";
 import { useDialogState } from "@/hooks/useDialogState";
-import { useChat } from "@/providers/ChatProvider";
+import { useChatCommands } from "@/providers/ChatProvider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useLabels } from "@/hooks/useLabels";
 import { conditionsToString } from "@/utils/condition";
@@ -64,7 +64,7 @@ export function Rules({
 }) {
   const { data, isLoading, error, mutate } = useRules();
   const { setOpen } = useSidebar();
-  const { setInput } = useChat();
+  const { setInput } = useChatCommands();
 
   const { userLabels } = useLabels();
   const ruleDialog = useDialogState<{

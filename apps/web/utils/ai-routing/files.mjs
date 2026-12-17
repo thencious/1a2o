@@ -1,16 +1,12 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import {
-  atomicWrite,
-  readJson,
-  withFileLock,
-} from "../todo/cloud-sync-core.mjs";
+import { atomicWrite, readJson, withFileLock } from "../storage/files.mjs";
 
 export async function storedRoute(root, userId, action) {
   const directory = routesDirectory(root, userId);
   const routes = await readJson(resolve(directory, "routes.json"), {});
   if (Object.hasOwn(routes, action)) return routes[action];
-  const legacy = await readJson(resolve(directory, hash(action) + ".json"));
+  const legacy = await readJson(resolve(directory, `${hash(action)}.json`));
   return legacy?.provider === "default" ? undefined : (legacy ?? undefined);
 }
 

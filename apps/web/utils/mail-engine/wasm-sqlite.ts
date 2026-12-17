@@ -1,12 +1,13 @@
 import { MailEngineStartupError } from "./startup-error";
 import initSqlite, { type Database } from "@sqlite.org/sqlite-wasm";
-import type {
-  SqlTransaction,
-  SqlValue,
-  SqliteDriver,
+import {
+  createQueuedSqliteDriver,
+  type SqlRow,
+  type SqlValue,
+  type SqliteDriver,
 } from "@inboxzero/mail-sqlite/driver";
 
-export const MAIL_ENGINE_OPFS_DIRECTORY = ".mail-engine";
+import { MAIL_ENGINE_OPFS_DIRECTORY } from "./opfs";
 
 export async function createWasmSqliteDriver(input?: {
   name?: string;
@@ -17,7 +18,7 @@ export async function createWasmSqliteDriver(input?: {
   });
   const persist = input?.persist !== false && typeof navigator !== "undefined";
   let database: Database;
-  let release: (() => Promise<void>) | undefined;
+  let release: () => Promise<void>;
   if (
     persist &&
     "storage" in navigator &&
@@ -45,104 +46,41 @@ export async function createWasmSqliteDriver(input?: {
     };
   }
   database.exec("PRAGMA foreign_keys=ON");
-  let chain = Promise.resolve();
-  let closed = false;
-
-  function runExclusive<T>(
-    work: (tx: SqlTransaction) => Promise<T>,
-    write: boolean,
-  ) {
-    if (closed) return Promise.reject(new Error("sqlite driver is closed"));
-    const run = chain.then(async () => {
-      database.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
-      const tx = createTransaction(database);
-      try {
-        const result = await work(tx);
-        database.exec("COMMIT");
-        return result;
-      } catch (error) {
-        try {
-          database.exec("ROLLBACK");
-        } catch {
-          // already rolled back
-        }
-        throw error;
-      }
-    });
-    chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  }
-
-  return {
-    read: (work) => runExclusive(work, false),
-    write: (work) => runExclusive(work, true),
-    async close() {
-      closed = true;
-      await chain;
-      await release?.();
-    },
-  };
-}
-
-function createTransaction(database: Database): SqlTransaction {
-  return {
-    async exec(sql) {
+  return createQueuedSqliteDriver({
+    close: release,
+    exec: (sql) => {
       database.exec(sql);
     },
-    async query(sql, bindings = []) {
-      const rows = database.exec({
-        sql,
-        bind: bindings as never,
-        rowMode: "object",
-        returnValue: "resultRows",
-      }) as Array<Record<string, SqlValue>>;
-      return rows ?? [];
+    prepare(sql) {
+      const stmt = database.prepare(sql);
+      return {
+        query(bindings) {
+          const rows: SqlRow[] = [];
+          if (bindings.length) stmt.bind(bindings);
+          // Looking up column names crosses the Wasm boundary. Do it once
+          // per result set after the first step, when SQLite knows its schema.
+          let columns: string[] | undefined;
+          while (stmt.step()) {
+            columns ??= stmt.getColumnNames([]);
+            const values = stmt.get([]) as SqlValue[];
+            const row: SqlRow = Object.create(null);
+            for (let i = 0; i < columns.length; i++)
+              row[columns[i]] = values[i];
+            rows.push(row);
+          }
+          stmt.reset(true);
+          return rows;
+        },
+        execute(bindings) {
+          if (bindings.length) stmt.bind(bindings);
+          stmt.step();
+          stmt.reset(true);
+          return database.changes();
+        },
+        close() {
+          stmt.finalize();
+        },
+      };
     },
-    async execute(sql, bindings = []) {
-      database.exec({
-        sql,
-        bind: bindings as never,
-      });
-      const changed = Number(database.selectValue("SELECT changes()") ?? 0);
-      return { changedRows: changed };
-    },
-  };
-}
-
-export async function wipeOpfsMailEngine() {
-  if (
-    typeof navigator === "undefined" ||
-    !("storage" in navigator) ||
-    !("getDirectory" in navigator.storage)
-  ) {
-    return;
-  }
-  let root: FileSystemDirectoryHandle;
-  try {
-    root = await navigator.storage.getDirectory();
-  } catch {
-    return;
-  }
-  for (let attempt = 0; attempt < 8; attempt++) {
-    try {
-      await root.removeEntry(MAIL_ENGINE_OPFS_DIRECTORY, { recursive: true });
-      return;
-    } catch (error) {
-      if (isMissingOpfsEntry(error)) return;
-      if (attempt === 7) return;
-      await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt));
-    }
-  }
-}
-
-function isMissingOpfsEntry(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "name" in error &&
-    error.name === "NotFoundError"
-  );
+  });
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import * as Sentry from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { createClientLogger } from "@/utils/logger-client";
 
 export class ErrorBoundary extends Component<
@@ -34,7 +34,10 @@ export class ErrorBoundary extends Component<
       logger.flush().catch(() => undefined);
     }
 
-    Sentry.captureException(error, { ...errorInfo, extra: this.props.extra });
+    monitoring?.captureException(error, {
+      ...errorInfo,
+      extra: this.props.extra,
+    });
   }
   render() {
     if (this.state.hasError)

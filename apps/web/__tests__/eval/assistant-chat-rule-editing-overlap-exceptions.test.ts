@@ -560,16 +560,17 @@ function getMatchingLearnedPatternsUpdate(
     if (toolCall.toolName !== "updateLearnedPatterns") continue;
     if (!isUpdateLearnedPatternsInput(toolCall.input)) continue;
     if (toolCall.input.ruleName !== ruleName) continue;
+    const { learnedPatterns } = toolCall.input;
     if (
       !includes.every((expectedFrom) =>
-        hasIncludedFrom(toolCall.input.learnedPatterns, expectedFrom),
+        hasIncludedFrom(learnedPatterns, expectedFrom),
       )
     ) {
       continue;
     }
     if (
       !excludes.every((expectedFrom) =>
-        hasExcludedFrom(toolCall.input.learnedPatterns, expectedFrom),
+        hasExcludedFrom(learnedPatterns, expectedFrom),
       )
     ) {
       continue;

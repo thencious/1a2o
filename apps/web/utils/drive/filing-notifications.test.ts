@@ -389,7 +389,7 @@ describe("filing-notifications", () => {
               return { count: 2 };
             }
 
-            if (where.notificationBatchId !== activeClaimId) {
+            if (where?.notificationBatchId !== activeClaimId) {
               return { count: 0 };
             }
 

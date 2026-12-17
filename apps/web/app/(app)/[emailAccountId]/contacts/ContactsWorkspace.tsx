@@ -3,16 +3,11 @@
 import { indexContactDirectory } from "@/utils/contacts/directory-index";
 import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import { useListSelection } from "@/hooks/useListSelection";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowLeft, ContactRound, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem,
-} from "@/components/ui/context-menu";
+import { CombineMenu } from "@/components/workspace/CombineMenu";
 import {
   Dialog,
   DialogContent,
@@ -35,6 +30,7 @@ import { getAccountLinkingUrl } from "@/utils/account-linking";
 import { redirectToSafeUrl } from "@/utils/redirect";
 import { networkName, networkColor } from "@/utils/beeper/network";
 import {
+  type UnifiedContact,
   mergeContacts,
   contactValues,
   contactNetworkKey,
@@ -55,8 +51,7 @@ export function ContactsWorkspace() {
   const [selected, setSelected] = useState<string | null>(null);
   const {
     selectedIds,
-    selectRow,
-    selectContextRow,
+    rowProps,
     clearSelection: clearSelectedRows,
   } = useListSelection();
   const [combining, setCombining] = useState(false);
@@ -137,7 +132,10 @@ export function ContactsWorkspace() {
     setNetwork(value === "all" ? null : value);
     setLimit(200);
   };
-  const selectedPeople = rows.filter((person) => selectedIds.has(person.key));
+  const selectedPeople = useMemo(
+    () => rows.filter((person) => selectedIds.has(person.key)),
+    [rows, selectedIds],
+  );
   const combineSelected = async () => {
     if (combineBusy || selectedPeople.length < 2) return;
     setCombineBusy(true);
@@ -175,7 +173,7 @@ export function ContactsWorkspace() {
                 ...contactValues(current, "company"),
               ]
                 .join("\n")
-                .slice(0, 16000),
+                .slice(0, 16_000),
             }
           : {},
       )}
@@ -322,80 +320,38 @@ export function ContactsWorkspace() {
               aria-label="Contacts"
               className="min-h-0 flex-1 overflow-auto"
             >
-              {matches.slice(0, limit).map((person) => (
-                <ContextMenu key={person.key}>
-                  <ContextMenuTrigger asChild>
-                    <div
-                      role="listitem"
-                      onContextMenu={() => selectContextRow(person.key)}
-                    >
-                      <button
-                        type="button"
-                        aria-label={`${person.name} on ${person.profiles.map((profile) => profile.network).join(", ")}`}
-                        aria-pressed={selectedIds.has(person.key)}
-                        aria-current={
-                          current?.key === person.key ? "true" : undefined
-                        }
-                        onClick={(event) => {
-                          selectRow(person.key, current?.key, event);
-                          setSelected(person.profiles[0].sources[0].key);
-                        }}
-                        className={`flex w-full items-center gap-2 border-b border-l-2 px-3 py-2 text-left hover:bg-muted/50 ${selectedIds.has(person.key) || current?.key === person.key ? "bg-muted" : ""}`}
-                        style={{
-                          borderLeftColor: networkColor(
-                            network ?? person.profiles[0].network,
-                            50,
-                            52,
-                          ),
-                        }}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm">{person.name}</div>
-                          <div className="truncate text-xs text-muted-foreground">
-                            {contactValues(person, "email")[0] ||
-                              contactValues(person, "phoneNumber")[0] ||
-                              contactValues(person, "username")[0] ||
-                              person.profiles
-                                .map((profile) => profile.network)
-                                .join(" · ")}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                          {person.profiles.map((profile) => (
-                            <span
-                              key={profile.key}
-                              className="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
-                              style={{
-                                backgroundColor: networkColor(
-                                  profile.network,
-                                  22,
-                                  22,
-                                ),
-                                color: networkColor(profile.network, 50, 78),
-                              }}
-                            >
-                              {profile.network}
-                            </span>
-                          ))}
-                        </div>
-                      </button>
-                    </div>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    <ContextMenuItem
-                      disabled={
-                        selectedPeople.length < 2 || selectedPeople.length > 20
-                      }
-                      onSelect={() => {
-                        setCombineFailure("");
-                        setCombining(true);
+              <CombineMenu
+                label="Combine contacts"
+                disabled={
+                  selectedPeople.length < 2 || selectedPeople.length > 20
+                }
+                onCombine={() => {
+                  setCombineFailure("");
+                  setCombining(true);
+                }}
+              >
+                {matches.slice(0, limit).map((person) => (
+                  <div key={person.key} role="listitem">
+                    <button
+                      type="button"
+                      {...rowProps(person.key, current?.key, () =>
+                        setSelected(person.profiles[0].sources[0].key),
+                      )}
+                      aria-label={`${person.name} on ${person.profiles.map((profile) => profile.network).join(", ")}`}
+                      className="flex w-full items-center gap-2 border-b border-l-2 px-3 py-2 text-left hover:bg-muted/50 aria-pressed:bg-muted aria-[current=true]:bg-muted"
+                      style={{
+                        borderLeftColor: networkColor(
+                          network ?? person.profiles[0].network,
+                          50,
+                          52,
+                        ),
                       }}
                     >
-                      Combine contacts
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              ))}
+                      <ContactSummary person={person} />
+                    </button>
+                  </div>
+                ))}
+              </CombineMenu>
               {matches.length > limit && (
                 <Button
                   variant="ghost"
@@ -537,3 +493,37 @@ export function ContactsWorkspace() {
     </section>
   );
 }
+
+const ContactSummary = memo(function ContactSummary({
+  person,
+}: {
+  person: UnifiedContact;
+}) {
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{person.name}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {contactValues(person, "email")[0] ||
+            contactValues(person, "phoneNumber")[0] ||
+            contactValues(person, "username")[0] ||
+            person.profiles.map((profile) => profile.network).join(" · ")}
+        </div>
+      </div>
+      <div className="flex shrink-0 flex-wrap justify-end gap-1">
+        {person.profiles.map((profile) => (
+          <span
+            key={profile.key}
+            className="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
+            style={{
+              backgroundColor: networkColor(profile.network, 22, 22),
+              color: networkColor(profile.network, 50, 78),
+            }}
+          >
+            {profile.network}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+});

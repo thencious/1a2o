@@ -23,11 +23,14 @@ import {
   type PendingReplyEmailToolOutput,
   type PendingSendEmailToolOutput,
 } from "./assistant-chat.validation";
-import {
-  buildCreateRuleSchemaFromChatToolInput,
-  type ChatCreateRuleToolInvocation,
-} from "@/utils/ai/assistant/tools/rules/shared";
-import { createRule } from "@/utils/rule/rule";
+import type { ChatCreateRuleToolInvocation } from "@/utils/ai/assistant/tools/rules/shared";
+import type { createRule } from "@/utils/rule/rule";
+
+const loadRuleConfirmation = () =>
+  Promise.all([
+    import("@/utils/rule/rule"),
+    import("@/utils/ai/assistant/tools/rules/shared"),
+  ]);
 
 const CONFIRMATION_IN_PROGRESS_ERROR =
   "Email action confirmation already in progress";
@@ -234,6 +237,8 @@ export async function confirmAssistantCreateRuleForAccount({
 
   let rule: Awaited<ReturnType<typeof createRule>>;
   try {
+    const [{ createRule }, { buildCreateRuleSchemaFromChatToolInput }] =
+      await loadRuleConfirmation();
     rule = await createRule({
       result: buildCreateRuleSchemaFromChatToolInput(
         toolInput as ChatCreateRuleToolInvocation,

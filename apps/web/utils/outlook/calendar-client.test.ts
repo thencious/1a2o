@@ -44,6 +44,46 @@ describe("getCalendarClientWithRefresh", () => {
     prisma.calendarConnection.updateMany.mockResolvedValue({ count: 1 });
   });
 
+  it("saves a rotated refresh token only to the matching Microsoft connection", async () => {
+    prisma.calendarConnection.findMany.mockResolvedValue([
+      calendarConnection({ id: "unrelated", refreshToken: "other" }),
+      calendarConnection({ id: "requested" }),
+    ]);
+    vi.mocked(requestMicrosoftToken).mockResolvedValue(
+      Response.json({
+        access_token: "new",
+        refresh_token: "rotated",
+        expires_in: 3600,
+      }),
+    );
+    await refreshExpiredCalendarClient();
+    expect(
+      prisma.calendarConnection.updateMany,
+    ).toHaveBeenCalledExactlyOnceWith({
+      where: expect.objectContaining({
+        id: "requested",
+        emailAccountId: "email-account-id",
+        provider: "microsoft",
+      }),
+      data: expect.objectContaining({
+        accessToken: "new",
+        refreshToken: "rotated",
+      }),
+    });
+  });
+
+  it("does not guess a connection when credentials are ambiguous", async () => {
+    prisma.calendarConnection.findMany.mockResolvedValue([
+      calendarConnection({ id: "first" }),
+      calendarConnection({ id: "second" }),
+    ]);
+    vi.mocked(requestMicrosoftToken).mockResolvedValue(
+      Response.json({ access_token: "new", expires_in: 3600 }),
+    );
+    await refreshExpiredCalendarClient();
+    expect(prisma.calendarConnection.updateMany).not.toHaveBeenCalled();
+  });
+
   it("marks Microsoft calendar disconnected and throws a reconnect SafeError for invalid_grant", async () => {
     vi.mocked(requestMicrosoftToken).mockResolvedValue(
       tokenErrorResponse("invalid_grant: refresh token revoked"),

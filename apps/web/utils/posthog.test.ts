@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/utils/prisma";
+import prisma from "@/utils/__mocks__/prisma";
 
 const mockEnv = vi.hoisted(() => ({
   NEXT_PUBLIC_POSTHOG_KEY: "phc_test_key",
@@ -62,7 +62,7 @@ describe("trackFirstTimeEvent", () => {
 
     prisma.emailAccount.findUnique.mockResolvedValue({
       user: { email: "person@example.com" },
-    } as any);
+    });
 
     await trackFirstTimeEvent({
       emailAccountId: "acct-1",
@@ -106,7 +106,7 @@ describe("trackFirstTimeEvent", () => {
 
     prisma.emailAccount.findUnique.mockResolvedValue({
       user: { email: "repeat@example.com" },
-    } as any);
+    });
 
     await trackFirstTimeEvent({
       emailAccountId: "acct-3",
@@ -153,8 +153,8 @@ describe("trackFirstTimeEvent", () => {
     vi.mocked(redis.set).mockResolvedValue("OK");
 
     prisma.emailAccount.findUnique.mockResolvedValue({
-      user: { email: null },
-    } as any);
+      user: { email: "" },
+    });
 
     await trackFirstTimeEvent({
       emailAccountId: "orphan-acct",

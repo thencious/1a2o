@@ -7,7 +7,10 @@ import {
   sendAutomationMessageToSlack,
 } from "@/utils/automation-jobs/slack";
 import type { Logger } from "@/utils/logger";
-import { getMessagingAdapterRegistry } from "@/utils/messaging/chat-sdk/adapters";
+import {
+  getMessagingAdapterRegistry,
+  type MessagingAdapters,
+} from "@/utils/messaging/chat-sdk/adapters";
 
 export async function sendAutomationMessage({
   channel,
@@ -85,11 +88,9 @@ async function sendAutomationMessageToTeams({
     );
   }
 
-  let teamsAdapter: ReturnType<
-    typeof getMessagingAdapterRegistry
-  >["typedAdapters"]["teams"];
+  let teamsAdapter: MessagingAdapters["teams"];
   try {
-    teamsAdapter = getMessagingAdapterRegistry().typedAdapters.teams;
+    teamsAdapter = (await getMessagingAdapterRegistry()).typedAdapters.teams;
   } catch {
     throw new AutomationJobConfigurationError(
       "Teams adapter is not configured",
@@ -139,11 +140,10 @@ async function sendAutomationMessageToTelegram({
     );
   }
 
-  let telegramAdapter: ReturnType<
-    typeof getMessagingAdapterRegistry
-  >["typedAdapters"]["telegram"];
+  let telegramAdapter: MessagingAdapters["telegram"];
   try {
-    telegramAdapter = getMessagingAdapterRegistry().typedAdapters.telegram;
+    telegramAdapter = (await getMessagingAdapterRegistry()).typedAdapters
+      .telegram;
   } catch {
     throw new AutomationJobConfigurationError(
       "Telegram adapter is not configured",

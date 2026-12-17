@@ -45,7 +45,7 @@ for (const format of ["plain", "html", "styled-html"] as const) {
           message.evaluate((element) => {
             let overflow = 0;
             for (
-              let ancestor: HTMLElement | null = element;
+              let ancestor: Element | null = element;
               ancestor;
               ancestor = ancestor.parentElement
             ) {

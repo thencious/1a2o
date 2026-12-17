@@ -173,47 +173,33 @@ body.todo-section-resizing * {
   margin: 0;
   line-height: 20px;
 }
-.toastui-editor-defaultUI-toolbar {
-  box-sizing: border-box;
+.editor-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
   align-items: center;
-  height: auto;
   min-height: 40px;
   padding: 0 8px;
-  overflow: visible;
+  background: #1e1e1e;
+  border-bottom: 1px solid #303030;
+  border-radius: 4px 4px 0 0;
 }
-.toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-group {
+.editor-group,
+.editor-toolbar .notes-editor-actions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  padding: 0;
-  margin: 0;
 }
-.toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-icons {
-  box-sizing: border-box;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  margin: 0;
-}
-.toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-divider {
-  flex-shrink: 0;
+.editor-divider {
+  flex: 0 0 1px;
   height: 18px;
   margin: 0 6px;
+  background: #3a3a3a;
 }
-.toastui-editor-defaultUI-toolbar .notes-editor-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 0;
-  align-items: center;
-  order: 1;
-  padding: 0 0 0 8px;
-  margin: 0 0 0 auto;
+.editor-toolbar .notes-editor-actions {
+  padding-left: 8px;
+  margin-left: auto;
 }
-.toastui-editor-defaultUI-toolbar .notes-editor-actions button {
+.editor-toolbar button:not([hidden]) {
   box-sizing: border-box;
   display: inline-flex;
   flex: 0 0 32px;
@@ -224,27 +210,31 @@ body.todo-section-resizing * {
   padding: 0;
   margin: 0;
   line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
 }
-.toastui-editor-defaultUI-toolbar .notes-editor-actions svg {
+.editor-toolbar button:hover:not(:disabled),
+.editor-toolbar button[aria-pressed="true"] {
+  background-color: #383838;
+}
+.editor-toolbar button:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+.editor-toolbar button:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+.editor-toolbar svg {
   display: block;
   flex: none;
   width: 16px;
   height: 16px;
 }
-
-:is(.zenro-notes, .zenro-tasks)
-  .toastui-editor-defaultUI-toolbar
-  .toastui-editor-toolbar-icons {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-  background-image: none !important;
-  border: 0 !important;
-  box-shadow: none;
-  filter: none;
-}
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons::before {
+.editor-tool::before {
   display: block;
   flex: none;
   width: 16px;
@@ -256,51 +246,32 @@ body.todo-section-resizing * {
   mask-position: center;
   mask-size: contain;
 }
-:is(.zenro-notes, .zenro-tasks)
-  .toastui-editor-defaultUI-toolbar
-  :is(.toastui-editor-toolbar-icons, .notes-editor-actions button):hover {
-  background-color: #383838 !important;
-  border: 0 !important;
-  box-shadow: none;
-}
-:is(.zenro-notes, .zenro-tasks)
-  .toastui-editor-defaultUI-toolbar
-  :is(
-    .toastui-editor-toolbar-icons,
-    .notes-editor-actions button
-  ):focus-visible {
-  outline: 1px solid var(--muted);
-  outline-offset: -1px;
-}
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.heading {
+.editor-tool.heading {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%204v16M19%204v16M5%2012h14%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.bold {
+.editor-tool.bold {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2012h8a4%204%200%200%201%200%208H6V4h7a4%204%200%200%201%200%208%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.italic {
+.editor-tool.italic {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M19%204h-9M14%2020H5M15%204%209%2020%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.bullet-list {
+.editor-tool.ul {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%206h12M9%2012h12M9%2018h12%22%2F%3E%3Ccircle%20cx%3D%224%22%20cy%3D%226%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%224%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%224%22%20cy%3D%2218%22%20r%3D%221%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.ordered-list {
+.editor-tool.ol {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M10%206h11M10%2012h11M10%2018h11M3%204h2v5M3%209h4M3%2014c0-3%204-3%204-1%200%202-4%203-4%206h4%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.task-list {
+.editor-tool.task {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%2218%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22m7%2012%203%203%207-7%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.link {
+.editor-tool.link {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m10%2013%204-4M8%2016l-1%201a4%204%200%200%201-6-6l4-4a4%204%200%200%201%206%200m2%2010a4%204%200%200%200%206%200l4-4a4%204%200%200%200-6-6l-1%201%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.code {
+.editor-tool.code {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m8%206-6%206%206%206m8-12%206%206-6%206m-3-14-2%2016%22%2F%3E%3C%2Fsvg%3E");
 }
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.quote {
+.editor-tool.quote {
   --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M10%206H4v7h6v5H6m14-12h-6v7h6v5h-4%22%2F%3E%3C%2Fsvg%3E");
-}
-:is(.zenro-notes, .zenro-tasks) .toastui-editor-toolbar-icons.more {
-  --note-tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%224%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3C%2Fsvg%3E");
 }
 
 .zenro-tasks .priority-heading {
@@ -402,8 +373,8 @@ body.todo-section-resizing * {
 
 /* Task editor sizing follows the draggable pane, independent of the window. */
 .zenro-tasks .detail-pane {
-  container: task / inline-size;
   padding: 16px clamp(12px, 1.6vw, 24px) 10px;
+  container: task / inline-size;
 }
 .zenro-tasks #detail-content {
   flex: 1 0 auto;
@@ -415,12 +386,12 @@ body.todo-section-resizing * {
 .task-properties {
   display: flex;
   flex: none;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
 .detail-topline {
-  align-items: flex-start;
   gap: 4px;
+  align-items: flex-start;
   margin-bottom: 10px;
 }
 .detail-complete {
@@ -566,7 +537,7 @@ body.todo-section-resizing * {
   font-size: 11px;
   color: #a2a2a2;
 }
-.zenro-tasks .toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-icons {
+.zenro-tasks .editor-toolbar .editor-tool {
   border-radius: 8px;
 }
 #task-editor-actions #source-toggle {
@@ -591,8 +562,8 @@ body.todo-section-resizing * {
 }
 @container task (max-width: 475px) {
   .detail-title {
-    font-size: 18px;
     padding-block: 4px;
+    font-size: 18px;
   }
   #add-to-notes span,
   #update-ai span,
@@ -621,18 +592,16 @@ body.todo-section-resizing * {
     padding-left: 9px;
   }
   .task-estimate {
-    padding: 0;
     gap: 4px;
+    padding: 0;
   }
-  .zenro-tasks .toastui-editor-defaultUI-toolbar {
+  .zenro-tasks .editor-toolbar {
     padding-inline: 4px;
   }
-  .zenro-tasks
-    .toastui-editor-defaultUI-toolbar
-    .toastui-editor-toolbar-divider {
+  .zenro-tasks .editor-toolbar .editor-divider {
     margin-inline: 3px;
   }
-  .zenro-tasks .toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-icons {
+  .zenro-tasks .editor-toolbar .editor-tool {
     flex-basis: clamp(23px, 8.5cqi, 32px);
     width: clamp(23px, 8.5cqi, 32px);
   }
@@ -657,7 +626,7 @@ body.todo-section-resizing * {
   .task-properties > * {
     font-size: 11px;
   }
-  .zenro-tasks .toastui-editor-toolbar-divider {
+  .zenro-tasks .editor-divider {
     display: none;
   }
 }

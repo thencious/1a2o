@@ -8,7 +8,6 @@ import {
   NO_REFRESH_TOKEN_ERROR_CODE,
 } from "@/utils/config";
 import { useAccounts } from "@/hooks/useAccounts";
-import { resetEmailAccountsInflight } from "@/utils/fetch-email-accounts";
 import { SWRProvider } from "./SWRProvider";
 import { resetSwrPersistenceBlocksForTesting } from "@/utils/swr-persistence";
 
@@ -16,6 +15,8 @@ const accountState = { emailAccountId: "account-a" };
 
 vi.mock("@/providers/EmailAccountProvider", () => ({
   useAccount: () => accountState,
+  EmailAccountProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
 }));
 
 vi.mock("@/utils/error", () => ({
@@ -39,13 +40,11 @@ describe("SWRProvider persisted cache", () => {
     resetSwrPersistenceBlocksForTesting();
     accountState.emailAccountId = "account-a";
     scopedCache = undefined;
-    resetEmailAccountsInflight();
   });
 
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    resetEmailAccountsInflight();
   });
 
   it("hydrates whitelisted entries into the live cache after mount", async () => {

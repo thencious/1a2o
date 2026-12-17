@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { MailStore } from "@inboxzero/mail-core/ports/mail-store";
+import type { MessageMetadata } from "@inboxzero/mail-core/messages";
 import type { ProviderChange } from "@inboxzero/mail-core/sync";
 import { createNodeSqliteDriver } from "./node-sqlite";
 import { createSqliteMailStore } from "./store";
@@ -226,6 +227,42 @@ describe("local contact suggestions", () => {
     }
   });
 
+  it("rebuilds shared names and counts once per batch when old contacts are replaced together", async () => {
+    const { store, driver } = await setup();
+    const old = "Old Shared <shared@example.com>";
+    const next = "New Shared <shared@example.com>";
+    await write(store, [
+      message("first", old, [], 1),
+      message("second", old, [], 2),
+      message("third", old, [], 3),
+    ]);
+    await write(store, [
+      message("second", next, [], 4),
+      message("third", next, [], 5),
+    ]);
+    const stats = () =>
+      driver.read((tx) =>
+        tx.query(
+          "SELECT name,count,last_at FROM contact_stats WHERE email='shared@example.com' ORDER BY name",
+        ),
+      );
+    expect(await stats()).toEqual([
+      { name: "New Shared", count: 2, last_at: 5 },
+      { name: "Old Shared", count: 1, last_at: 1 },
+    ]);
+    expect(await search(store, "old")).toHaveLength(1);
+    await write(store, [
+      message("first", next, [], 1),
+      message("second", next, [], 4),
+      message("third", next, [], 5, ["spam"]),
+    ]);
+    expect(await stats()).toEqual([
+      { name: "New Shared", count: 2, last_at: 4 },
+    ]);
+    expect(await search(store, "old")).toEqual([]);
+    expect(await search(store, "new")).toHaveLength(1);
+  });
+
   it("learns self aliases from Sent, indexes cc, and clears contacts on generation changes", async () => {
     const { store } = await setup();
     const sent = message(
@@ -352,7 +389,7 @@ function message(
   from: string,
   to: string[] = ["me@example.com"],
   receivedAtMs = 1_800_000_000_000,
-  roles: ("sent" | "inbox")[] = [],
+  roles: MessageMetadata["roles"] = [],
   accountId = "a",
 ): ProviderChange {
   return {

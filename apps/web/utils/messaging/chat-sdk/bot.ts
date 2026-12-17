@@ -245,11 +245,10 @@ declare global {
 
 const messagingRequestLoggerStore = new AsyncLocalStorage<Logger>();
 
-export function getMessagingChatSdkBot(): MessagingChatSdkContext {
-  if (!global.inboxZeroMessagingChatSdk) {
-    global.inboxZeroMessagingChatSdk = createMessagingChatSdkBot();
-  }
-
+export async function getMessagingChatSdkBot(): Promise<MessagingChatSdkContext> {
+  if (global.inboxZeroMessagingChatSdk) return global.inboxZeroMessagingChatSdk;
+  const registry = await getMessagingAdapterRegistry();
+  global.inboxZeroMessagingChatSdk ??= createMessagingChatSdkBot(registry);
   return global.inboxZeroMessagingChatSdk;
 }
 
@@ -261,11 +260,6 @@ export function withMessagingRequestLogger<T>({
   fn: () => Promise<T>;
 }): Promise<T> {
   return messagingRequestLoggerStore.run(logger, fn);
-}
-
-export function hasMessagingAdapter(platform: SupportedPlatform): boolean {
-  const context = getMessagingChatSdkBot();
-  return Boolean(context.adapters[platform]);
 }
 
 export function extractSlackTeamIdFromWebhook(
@@ -316,7 +310,7 @@ export async function ensureSlackTeamInstallation(
   teamId: string,
   logger: Logger,
 ): Promise<void> {
-  const { bot, adapters } = getMessagingChatSdkBot();
+  const { bot, adapters } = await getMessagingChatSdkBot();
   const slackAdapter = adapters.slack;
   if (!slackAdapter) return;
 
@@ -368,7 +362,7 @@ export async function syncSlackInstallation({
   logger: Logger;
 }): Promise<void> {
   try {
-    const { bot, adapters } = getMessagingChatSdkBot();
+    const { bot, adapters } = await getMessagingChatSdkBot();
     const slackAdapter = adapters.slack;
     if (!slackAdapter) return;
 
@@ -387,9 +381,12 @@ export async function syncSlackInstallation({
   }
 }
 
-function createMessagingChatSdkBot(): MessagingChatSdkContext {
-  const { adapters, typedAdapters } = getMessagingAdapterRegistry();
-
+function createMessagingChatSdkBot({
+  adapters,
+  typedAdapters,
+}: Awaited<
+  ReturnType<typeof getMessagingAdapterRegistry>
+>): MessagingChatSdkContext {
   const bot = new Chat<Record<string, Adapter>>({
     userName: "inboxzero",
     adapters,
@@ -860,7 +857,7 @@ async function handlePendingEmailConfirmAction({
   if (!provider) return;
 
   const parsedAction = parsePendingEmailActionValue(event.value);
-  const chatId = getMessagingChatIdForThread({
+  const chatId = await getMessagingChatIdForThread({
     provider,
     thread,
   });
@@ -909,7 +906,7 @@ async function handlePendingEmailConfirmAction({
     return;
   }
 
-  const teamId = getTeamIdFromActionEvent({ provider, event });
+  const teamId = await getTeamIdFromActionEvent({ provider, event });
   const authorizedChannel = await prisma.messagingChannel.findFirst({
     where: {
       provider: toMessagingProvider(provider),
@@ -1530,15 +1527,15 @@ function getSupportedPlatform(adapterName: string): SupportedPlatform | null {
   return null;
 }
 
-function getMessagingChatIdForThread({
+async function getMessagingChatIdForThread({
   provider,
   thread,
 }: {
   provider: SupportedPlatform;
   thread: { id: string; channelId?: string | null };
-}): string | null {
+}): Promise<string | null> {
   if (provider === "slack") {
-    const slackAdapter = getMessagingChatSdkBot().adapters.slack;
+    const slackAdapter = (await getMessagingChatSdkBot()).adapters.slack;
     if (!slackAdapter) return null;
     const { channel, threadTs } = slackAdapter.decodeThreadId(thread.id);
     return getSlackChatId({ channel, threadTs: threadTs || undefined });
@@ -1593,13 +1590,13 @@ function decodeLegacyPendingEmailActionPayload(
   }
 }
 
-function getTeamIdFromActionEvent({
+async function getTeamIdFromActionEvent({
   provider,
   event,
 }: {
   provider: SupportedPlatform;
   event: ActionEvent;
-}): string | null {
+}): Promise<string | null> {
   if (provider === "slack") return getSlackTeamId(event.raw);
 
   if (provider === "teams") {
@@ -1617,7 +1614,7 @@ function getTeamIdFromActionEvent({
       ?.chat?.id ?? null;
   if (chatId !== null) return String(chatId);
 
-  const telegramAdapter = getMessagingChatSdkBot().adapters.telegram;
+  const telegramAdapter = (await getMessagingChatSdkBot()).adapters.telegram;
   if (!telegramAdapter) return null;
   if (!event.thread) return null;
 
@@ -1964,7 +1961,7 @@ async function handleSwitchCommand({
     return true;
   }
 
-  const chatId = getMessagingChatIdForThread({ provider, thread });
+  const chatId = await getMessagingChatIdForThread({ provider, thread });
   if (!chatId) return false;
 
   const existingChat = await prisma.chat.findUnique({

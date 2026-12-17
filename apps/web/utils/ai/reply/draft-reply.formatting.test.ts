@@ -1,3 +1,4 @@
+import type { createGenerateObject } from "@/utils/llms";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEmail, getEmailAccount } from "@/__tests__/helpers";
 import {
@@ -10,7 +11,10 @@ import { DraftReplyConfidence } from "@/generated/prisma/enums";
 
 const { mockCreateGenerateObject, mockGenerateObject } = vi.hoisted(() => {
   const mockGenerateObject = vi.fn();
-  const mockCreateGenerateObject = vi.fn(() => mockGenerateObject);
+  const mockCreateGenerateObject = vi.fn(
+    (_options: Parameters<typeof createGenerateObject>[0]) =>
+      mockGenerateObject,
+  );
   return { mockCreateGenerateObject, mockGenerateObject };
 });
 

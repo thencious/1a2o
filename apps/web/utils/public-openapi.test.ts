@@ -80,8 +80,8 @@ describe("createPublicOpenApiDocument", () => {
       { ApiKeyAuth: ["SENDERS_UNSUBSCRIBE"] },
     ]);
     expect(
-      docs.paths?.["/senders/unsubscribe"]?.post?.requestBody?.required,
-    ).toBe(true);
+      docs.paths?.["/senders/unsubscribe"]?.post?.requestBody,
+    ).toMatchObject({ required: true });
     expect(JSON.stringify(docs)).not.toContain('"nullable"');
   });
 

@@ -6,15 +6,15 @@ import { useState } from "react";
 import { networkName } from "@/utils/beeper/network";
 import useSWRInfinite from "swr/infinite";
 import { Button } from "@/components/ui/button";
-import useSWR, { useSWRConfig } from "swr";
 import { useSearchParams } from "next/navigation";
 import { setBeeperGroupAction } from "@/utils/actions/beeper";
 import { getActionErrorMessage } from "@/utils/error";
-import type {
-  BeeperStatus,
-  MessagingConnectionTarget,
-} from "@/utils/beeper/types";
-import { readMessages } from "./read-messages";
+import type { MessagingConnectionTarget } from "@/utils/beeper/types";
+import {
+  readMessages,
+  useMessagingStatus,
+  useRefreshMessages,
+} from "@/hooks/useMessagingStatus";
 
 export function ConversationSettings() {
   const params = useSearchParams();
@@ -25,20 +25,8 @@ export function ConversationSettings() {
       : source === "beeper"
         ? { source }
         : undefined;
-  const {
-    data: status,
-    error,
-    mutate: refresh,
-  } = useSWR<BeeperStatus>("/api/user/messages/status", readMessages);
-  const { mutate } = useSWRConfig();
-  function onConnected() {
-    void refresh();
-    void mutate(
-      (key) =>
-        typeof key === "string" &&
-        key.startsWith("/api/user/messages/conversations"),
-    );
-  }
+  const { data: status, error, mutate: refresh } = useMessagingStatus();
+  const onConnected = useRefreshMessages();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [groupsOpen, setGroupsOpen] = useState(false);
@@ -62,7 +50,10 @@ export function ConversationSettings() {
   );
   const groups = groupPages?.flatMap((page) => page.items);
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-4" aria-label="Messaging accounts">
+    <section
+      className="space-y-4 rounded-lg border bg-card p-4"
+      aria-label="Messaging accounts"
+    >
       {error && (
         <p role="alert" className="text-sm text-destructive">
           Could not load messaging account status.{" "}
@@ -78,7 +69,6 @@ export function ConversationSettings() {
             : target?.source
         }
         target={target}
-        onUpdated={onConnected}
       >
         <BeeperRecoverySettings open onUpdated={onConnected} />
       </MessagingConnections>
@@ -132,6 +122,7 @@ export function ConversationSettings() {
                   <input
                     type="checkbox"
                     checked={item.approved}
+                    disabled={busy}
                     onChange={async (event) => {
                       const include = event.target.checked;
                       setBusy(true);
@@ -142,8 +133,7 @@ export function ConversationSettings() {
                           include,
                         });
                         actionError(result);
-                        refreshGroups();
-                        onConnected();
+                        await Promise.all([refreshGroups(), onConnected()]);
                       } catch (error) {
                         setFailure((error as Error).message);
                       } finally {

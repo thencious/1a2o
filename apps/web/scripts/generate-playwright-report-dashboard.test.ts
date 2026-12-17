@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PNG } from "pngjs";
+import { validPng } from "./test-png";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 let root: string;
@@ -22,11 +22,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("Playwright gallery artifact limits", () => {
   it("publishes all screenshots from a full suite exceeding 100 captures", () => {
-    const png = PNG.sync.write({
-      width: 1,
-      height: 1,
-      data: Buffer.from([23, 45, 67, 255]),
-    });
+    const png = validPng();
     for (let index = 0; index < 156; index++) {
       writeFileSync(path.join(root, "results", `${index}.png`), png);
     }

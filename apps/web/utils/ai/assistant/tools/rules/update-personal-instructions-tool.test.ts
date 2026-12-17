@@ -1,3 +1,4 @@
+import { executeTool } from "@/__tests__/tool-execution";
 import type { Prisma } from "@/generated/prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
@@ -32,7 +33,7 @@ describe("updatePersonalInstructionsTool", () => {
         if (usesRowLock) await acquireLock();
 
         try {
-          const values = "values" in query ? query.values : [];
+          const values = "sql" in query ? query.values : [];
           const personalInstructions = values[1] as string;
           const previous = about;
           await Promise.resolve();
@@ -68,11 +69,11 @@ describe("updatePersonalInstructionsTool", () => {
     });
 
     const [firstResult, secondResult] = await Promise.all([
-      toolInstance.execute({
+      executeTool(toolInstance, {
         personalInstructions: "First append",
         mode: "append",
       }),
-      toolInstance.execute({
+      executeTool(toolInstance, {
         personalInstructions: "Second append",
         mode: "append",
       }),

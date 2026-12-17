@@ -7,7 +7,7 @@ import {
 import type { ValidatedWebhookAccountData } from "./validate-webhook-account";
 import { DraftReplyConfidence, PremiumTier } from "@/generated/prisma/enums";
 import prisma from "@/utils/prisma";
-import { createTestLogger } from "@/__tests__/helpers";
+import { createTestLogger, getRule } from "@/__tests__/helpers";
 
 const logger = createTestLogger();
 
@@ -48,6 +48,7 @@ describe("validateWebhookAccount", () => {
       email: "user@test.com",
       userId: "user-id",
       about: "Test account",
+      sensitiveDataPolicy: null,
       lastSyncedHistoryId: null,
       autoCategorizeSenders: false,
       watchEmailsSubscriptionId: "subscription-id",
@@ -64,25 +65,9 @@ describe("validateWebhookAccount", () => {
       },
       rules: [
         {
+          ...getRule("Test instructions", [], "Test Rule"),
           id: "rule-id",
-          name: "Test Rule",
-          instructions: "Test instructions",
-          actions: [],
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          enabled: true,
-          runOnThreads: false,
-          groupId: null,
-          from: null,
-          to: null,
-          subject: null,
-          body: null,
-          categoryFilterType: null,
-          conditionalOperator: "AND",
-          automate: true,
           emailAccountId: "account-id",
-          systemType: null,
-          promptText: null,
         },
       ],
       user: {
@@ -91,6 +76,9 @@ describe("validateWebhookAccount", () => {
         aiApiKey: null,
         premium: {
           appleExpiresAt: null,
+          adminGrantExpiresAt: null,
+          adminGrantTier: null,
+          appleSubscriptionStatus: null,
           appleRevokedAt: null,
           lemonSqueezyRenewsAt: new Date(Date.now() + 86_400_000), // Tomorrow
           stripeSubscriptionStatus: "active",

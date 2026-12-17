@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSignature } from "better-auth/crypto";
 import prisma from "@/utils/__mocks__/prisma";
@@ -97,7 +98,7 @@ describe("Android pairing exchange", () => {
 
 function request() {
   return Object.assign(
-    new Request("http://localhost:3000/api/mobile/pair/exchange", {
+    new NextRequest("http://localhost:3000/api/mobile/pair/exchange", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

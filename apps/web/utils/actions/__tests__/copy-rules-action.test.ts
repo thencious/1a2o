@@ -209,7 +209,7 @@ describe("copyRulesFromAccountAction", () => {
       }),
     );
     expect(
-      prisma.rule.create.mock.calls[0]?.[0].data.actions.createMany.data,
+      prisma.rule.create.mock.calls[0]?.[0].data.actions?.createMany?.data,
     ).toHaveLength(1);
   });
 
@@ -384,7 +384,7 @@ describe("copyRulesFromAccountAction", () => {
       }),
     );
     expect(
-      prisma.rule.create.mock.calls[0]?.[0].data.actions.createMany.data,
+      prisma.rule.create.mock.calls[0]?.[0].data.actions?.createMany?.data,
     ).toHaveLength(2);
   });
 

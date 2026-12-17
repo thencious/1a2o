@@ -17,7 +17,7 @@ import { isUnsubscribeSuggestion } from "@/app/(app)/[emailAccountId]/bulk-unsub
 import type { UserResponse } from "@/app/api/user/me/route";
 import { ThreadList } from "@/app/(app)/[emailAccountId]/mail/ThreadList";
 import type { ThreadsListResponse } from "@/app/api/threads/route";
-import { ThreadContent } from "@/components/EmailViewer";
+import { ThreadContent } from "@/components/ThreadContent";
 import { LoadingContent } from "@/components/LoadingContent";
 import { SenderIcon } from "@/components/SenderIcon";
 import {

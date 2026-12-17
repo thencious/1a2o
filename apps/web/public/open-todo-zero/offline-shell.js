@@ -1,17 +1,21 @@
 (() => {
   const frame = document.getElementById("workspace");
-  for (const name of ["tasks", "notes"])
-    document.getElementById(name).onclick = () => {
-      for (const tab of ["tasks", "notes"])
-        document
-          .getElementById(tab)
-          .setAttribute("aria-pressed", String(tab === name));
-      frame.title = name === "notes" ? "Notes" : "Tasks";
-      frame.src = `${name === "notes" ? "notes.html" : "index.html"}?offline=1`;
-    };
+  const tabs = ["tasks", "notes"];
+  function openWorkspace(name) {
+    for (const tab of tabs)
+      document
+        .getElementById(tab)
+        .setAttribute("aria-pressed", String(tab === name));
+    frame.title = name === "notes" ? "Notes" : "Tasks";
+    frame.src = `${name === "notes" ? "notes.html" : "index.html"}?offline=1`;
+  }
+  for (const tab of tabs)
+    document.getElementById(tab).onclick = () => openWorkspace(tab);
+  openWorkspace(/\/notes\/?$/.test(location.pathname) ? "notes" : "tasks");
   // Hydrate both local copies after pairing, even before either tab is visited.
   async function hydrate(workspace) {
-    const { key, dirty, baseline, revision } = window.WorkspaceRuntime.storage[workspace];
+    const { key, dirty, baseline, revision } =
+      window.WorkspaceRuntime.storage[workspace];
     try {
       const requestedRevision = localStorage.getItem(revision);
       const response = await fetch(

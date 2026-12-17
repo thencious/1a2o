@@ -32,7 +32,24 @@ const result = await build({
     ].map((name) => [name, resolve(app, "node_modules", name)]),
   ),
   target: "es2022",
-  loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+  // All supported clients can render WOFF2. Keep one copy of each font
+  // in the app and offline manifest, and fail if the upstream format changes.
+  plugins: [
+    {
+      name: "woff2",
+      setup(builder) {
+        builder.onLoad({ filter: /katex\.min\.css$/ }, ({ path }) => ({
+          contents: readFileSync(path, "utf8").replace(
+            /,url\([^)]+\.(woff|ttf)\) format\("(woff|truetype)"\)/g,
+            "",
+          ),
+          loader: "css",
+          resolveDir: dirname(path),
+        }));
+      },
+    },
+  ],
+  loader: { ".woff2": "file" },
   assetNames: "obsidian-fonts/[name]-[hash]",
   legalComments: "eof",
 });

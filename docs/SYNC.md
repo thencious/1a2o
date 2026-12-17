@@ -2,6 +2,14 @@
 
 Tasks and Notes save locally first. While the host is available, it writes encrypted snapshots atomically and its sync worker uploads new revisions to the private Cloudflare Worker/D1 service. If the host is unavailable, a paired browser or Android client with internet access can upload edits directly. The active writer retries failed requests. The local copy survives closing the editor.
 
+## How the desktop worker catches up
+
+The local service uses the same Windows proxy settings as the web server and bypasses the proxy for loopback traffic. It checks each encrypted file's revision every two seconds. An edit makes the workspace eligible at the next check. An unchanged workspace normally checks the server every 15 seconds. A failed network attempt also backs off while the file is unchanged. An in-flight request can delay the next check.
+
+A single worker owns the installation lock. It pulls and authenticates the encrypted snapshot, reads the latest local snapshot under the editor lock, and merges against the last shared revision. Uploads use the remote parent revision. A conflicting parent triggers reconciliation on the next check. A change made during upload stays pending. Unchanged revisions do not rewrite the encrypted baseline.
+
+`.context/sync/status.json` records the last checks, successful revisions and failures for Tasks and Notes. A pending flag means the server copy has not yet been confirmed. Keep working locally and check connectivity before attempting recovery. Never publish the contents of the private sync directory.
+
 ## Storage and recovery
 
 - Browser/Android local storage retains all task and note records, unsent changes, their last acknowledged revision, and the merge baseline.

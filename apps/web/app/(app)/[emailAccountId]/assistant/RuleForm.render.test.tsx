@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React from "react";
 import {
   cleanup,
@@ -32,13 +33,7 @@ const { mockEnv, mockUpdateRuleAction } = vi.hoisted(() => ({
 
 (globalThis as { React?: typeof React }).React = React;
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-vi.stubGlobal("ResizeObserver", MockResizeObserver);
+stubResizeObserver();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => mockUseRouter(),

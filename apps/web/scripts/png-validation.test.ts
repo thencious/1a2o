@@ -1,4 +1,4 @@
-import { PNG } from "pngjs";
+import { validPng } from "./test-png";
 import { describe, expect, it } from "vitest";
 import { validatePngScreenshot } from "./png-validation";
 
@@ -32,11 +32,3 @@ describe("validatePngScreenshot", () => {
     );
   });
 });
-
-function validPng() {
-  return PNG.sync.write({
-    data: Buffer.from([23, 45, 67, 255]),
-    height: 1,
-    width: 1,
-  });
-}

@@ -1,7 +1,5 @@
 import { Client } from "@microsoft/microsoft-graph-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockDeep } from "vitest-mock-extended";
-import type { CalendarConnection } from "@/generated/prisma/client";
 import { createTestLogger } from "@/__tests__/helpers";
 import prisma from "@/utils/__mocks__/prisma";
 import { requestMicrosoftToken } from "@/utils/outlook/oauth";
@@ -48,9 +46,6 @@ describe("getCalendarClientWithRefresh token buffer", () => {
       }),
     );
     prisma.calendarConnection.updateMany.mockResolvedValue({ count: 1 });
-    prisma.calendarConnection.findFirst.mockResolvedValue(
-      mockDeep<CalendarConnection>({ id: "calendar-connection-id" }),
-    );
   });
 
   afterEach(() => {
@@ -66,6 +61,7 @@ describe("getCalendarClientWithRefresh token buffer", () => {
       refreshToken: "refresh-token",
       expiresAt: now.getTime() + remainingMs,
       emailAccountId: "email-account-id",
+      connectionId: "calendar-connection-id",
       logger: createTestLogger(),
     });
 
@@ -78,7 +74,7 @@ describe("getCalendarClientWithRefresh token buffer", () => {
       }),
     );
     const options = vi.mocked(Client.initWithMiddleware).mock.calls[0][0];
-    expect(await options.authProvider.getAccessToken()).toBe(
+    expect(await options.authProvider?.getAccessToken()).toBe(
       "new-access-token",
     );
     expect(Client.initWithMiddleware).toHaveBeenCalledWith({
@@ -93,13 +89,14 @@ describe("getCalendarClientWithRefresh token buffer", () => {
       refreshToken: "refresh-token",
       expiresAt: now.getTime() + 10 * 60 * 1000 + 1,
       emailAccountId: "email-account-id",
+      connectionId: "calendar-connection-id",
       logger: createTestLogger(),
     });
 
     expect(requestMicrosoftToken).not.toHaveBeenCalled();
     expect(prisma.calendarConnection.updateMany).not.toHaveBeenCalled();
     const options = vi.mocked(Client.initWithMiddleware).mock.calls[0][0];
-    expect(await options.authProvider.getAccessToken()).toBe(
+    expect(await options.authProvider?.getAccessToken()).toBe(
       "cached-access-token",
     );
   });

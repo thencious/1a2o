@@ -10,26 +10,14 @@ vi.mock("@/env", () => ({
   env: envMock,
 }));
 
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _scope: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-        context: { params: Promise<Record<string, string>> },
-      ) => Promise<Response>,
-    ) =>
-    (
-      request: NextRequest,
-      context: { params: Promise<Record<string, string>> },
-    ) =>
-      handler(
-        Object.assign(request, {
-          emailProvider: { searchContacts: searchContactsMock },
-        }),
-        context,
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware({
+    searchContacts: searchContactsMock,
+  });
+});
 
 import { GET } from "./route";
 

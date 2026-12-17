@@ -23,6 +23,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           microsoft_id: id,
           conversation_id: `${id}-thread`,
           user_email: EMAIL,
+          is_read: false,
           from: { address: "ada@example.com" },
           to_recipients: [{ address: EMAIL }],
           subject: id,

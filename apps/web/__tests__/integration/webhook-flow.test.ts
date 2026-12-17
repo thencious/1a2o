@@ -8,6 +8,7 @@
  *   pnpm test-integration webhook-flow
  */
 
+import { pendingRule } from "./rule-fixtures";
 import {
   describe,
   test,
@@ -64,41 +65,20 @@ vi.mock("@/utils/ai/choose-rule/run-rules", () => ({
 
     if (runRulesActions.length === 0) return [];
 
-    const executedRule = {
+    const executedRule = pendingRule({
       id: "exec-flow-1",
-      createdAt: new Date(),
-      updatedAt: new Date(),
       messageId: message.id,
       threadId: message.threadId,
-      automated: true,
       reason: "Integration test rule match",
-      status: ExecutedRuleStatus.APPLYING,
       ruleId: "rule-flow-1",
       emailAccountId: "test-account-id",
-      draftContextMetadata: null,
-      draftModelName: null,
-      draftModelProvider: null,
-      draftPipelineVersion: null,
-      matchReasons: null,
       actionItems: runRulesActions.map((action, i) => ({
         id: `action-flow-${i}`,
         type: action.type,
         label: action.label ?? null,
         labelId: action.labelId ?? null,
-        content: null,
-        subject: null,
-        to: null,
-        cc: null,
-        bcc: null,
-        url: null,
-        folderName: null,
-        folderId: null,
-        staticAttachments: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        executedRuleId: "exec-flow-1",
       })),
-    };
+    });
 
     await executeAct({
       client: provider,

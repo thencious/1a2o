@@ -1,9 +1,16 @@
 "use client";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  useId,
+} from "react";
 import { ChevronRight } from "lucide-react";
 import { BeeperConnectionForm } from "./BeeperConnectionForm";
-import QRCode from "qrcode";
-import { mutate } from "swr";
+import { useRefreshMessages } from "@/hooks/useMessagingStatus";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { nativeMessagingAction } from "@/utils/actions/native-messages";
@@ -17,15 +24,17 @@ async function call(p: Parameters<typeof nativeMessagingAction>[0]) {
 }
 type Reply = Awaited<ReturnType<typeof call>>;
 type Step = NonNullable<Reply["step"]>;
+const loadQrCode = () => import("qrcode");
+
 export function MessagingConnections({
-  onUpdated,
   children,
   target,
 }: {
-  onUpdated?: () => void;
   children?: ReactNode;
   target?: MessagingConnectionTarget;
 }) {
+  const refreshInbox = useRefreshMessages();
+  const fieldId = useId();
   const targetNetwork =
     target?.source === "direct" ? target.networkKey : undefined;
   const [list, setList] = useState<Reply>();
@@ -42,8 +51,7 @@ export function MessagingConnections({
   const [unlink, setUnlink] = useState("");
   const version = useRef(0),
     flowRef = useRef<{ key: string; login: string } | null>(null);
-  const current = useRef(onUpdated);
-  current.current = onUpdated;
+  const existingAccounts = helper ? info?.accounts : undefined;
   useEffect(() => {
     let active = true;
     call({ op: "list" })
@@ -63,40 +71,25 @@ export function MessagingConnections({
       active = false;
       version.current++;
       const f = flowRef.current;
-      if (f) void call({ op: "cancel", ...f }).catch(() => {});
+      if (f) call({ op: "cancel", ...f }).catch(() => {});
     };
   }, [targetNetwork]);
-  async function select(choice: "native" | "desktop" | "mixed" | "linked") {
-    const { backend } = await call({ op: "select", backend: choice });
-    setList((v) =>
-      v?.catalog && backend
-        ? { ...v, backend, direct: choice === "linked" || v.direct }
-        : v,
-    );
-    await refreshInbox();
-  }
-  async function refreshInbox() {
-    await mutate(
-      (k: unknown) =>
-        typeof k === "string" &&
-        (k.includes("/user/messages/") ||
-          k.includes("/messages/conversations")),
-      undefined,
-      { revalidate: true },
-    );
-    await mutate(
-      (k: unknown) =>
-        Array.isArray(k) &&
-        k.some((s) => typeof s === "string" && s.includes("/user/messages/")),
-      undefined,
-      { revalidate: true },
-    );
-    current.current?.();
-  }
-  function reset() {
+  const select = useCallback(
+    async (choice: "native" | "desktop" | "mixed" | "linked") => {
+      const { backend } = await call({ op: "select", backend: choice });
+      setList((v) =>
+        v?.catalog && backend
+          ? { ...v, backend, direct: choice === "linked" || v.direct }
+          : v,
+      );
+      await refreshInbox();
+    },
+    [refreshInbox],
+  );
+  const reset = useCallback(() => {
     version.current++;
     if (flowRef.current)
-      void call({ op: "cancel", ...flowRef.current }).catch(() => {});
+      call({ op: "cancel", ...flowRef.current }).catch(() => {});
     flowRef.current = null;
     setKey("");
     setUnlink("");
@@ -108,22 +101,25 @@ export function MessagingConnections({
     setBusy(false);
     setHelper(false);
     setQr("");
-  }
-  async function accept(s: Step, rev: number) {
-    if (rev !== version.current) return;
-    flowRef.current = s.type === "complete" ? null : { key, login: s.login };
-    setStep(s);
-    setFields(
-      Object.fromEntries(
-        (s.fields ?? []).map((f) => [f.id, f.default_value ?? ""]),
-      ),
-    );
-    if (s.type === "complete") {
-      await select("linked");
-      reset();
-      setNotice("Account connected to Messages.");
-    }
-  }
+  }, []);
+  const accept = useCallback(
+    async (s: Step, rev: number) => {
+      if (rev !== version.current) return;
+      flowRef.current = s.type === "complete" ? null : { key, login: s.login };
+      setStep(s);
+      setFields(
+        Object.fromEntries(
+          (s.fields ?? []).map((f) => [f.id, f.default_value ?? ""]),
+        ),
+      );
+      if (s.type === "complete") {
+        await select("linked");
+        reset();
+        setNotice("Account connected to Messages.");
+      }
+    },
+    [key, select, reset],
+  );
   useEffect(() => {
     if (!key || step || failure || busy) return;
     let stopped = false;
@@ -136,10 +132,10 @@ export function MessagingConnections({
           helper &&
           value.accounts?.some(
             (a: { id: string; state: string }) =>
-              !info?.accounts?.some(
+              a.state === "CONNECTED" &&
+              !existingAccounts?.some(
                 (old: { id: string; state: string }) =>
-                  a.id === old.id &&
-                  (old.state === a.state || a.state !== "CONNECTED"),
+                  a.id === old.id && old.state === a.state,
               ),
           )
         ) {
@@ -168,18 +164,22 @@ export function MessagingConnections({
         if (!stopped) setFailure((e as Error).message);
       }
     };
-    void poll();
+    poll();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [key, step, helper, failure, busy]);
+  }, [key, step, helper, failure, busy, existingAccounts, reset, select]);
   useEffect(() => {
-    if (!step || step.type !== "display_and_wait") return;
+    if (step?.type !== "display_and_wait") return;
     let stopped = false;
     const rev = version.current;
-    if (step.display?.type === "qr" && step.display.data)
-      QRCode.toDataURL(step.display.data, { margin: 2, width: 224 })
+    const qrData = step.display?.type === "qr" ? step.display.data : undefined;
+    if (qrData)
+      loadQrCode()
+        .then(({ default: QRCode }) =>
+          QRCode.toDataURL(qrData, { margin: 2, width: 224 }),
+        )
         .then((src) => {
           if (!stopped) setQr(src);
         })
@@ -203,7 +203,7 @@ export function MessagingConnections({
     return () => {
       stopped = true;
     };
-  }, [key, step]);
+  }, [key, step, accept]);
   async function action(fn: () => Promise<void>) {
     setFailure("");
     setBusy(true);
@@ -248,7 +248,7 @@ export function MessagingConnections({
                   setFailure(reason);
                   return;
                 }
-                void action(async () => {
+                action(async () => {
                   await call({ op: "prepare", key: k });
                 });
               }}
@@ -271,7 +271,7 @@ export function MessagingConnections({
             <div className="space-y-2 rounded-md border p-3">
               {!failure && !step && !helper && (!info || info.waiting) && (
                 <p role="status">
-                  {info?.detail ?? "Preparing " + selected?.name + "…"}
+                  {info?.detail ?? `Preparing ${selected?.name}…`}
                 </p>
               )}
               {info?.needsTelegramApp && (
@@ -279,7 +279,7 @@ export function MessagingConnections({
                   className="space-y-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void action(async () => {
+                    action(async () => {
                       await call({
                         op: "telegramApp",
                         apiId: Number(fields.apiId),
@@ -332,9 +332,10 @@ export function MessagingConnections({
                     {unlink === account.id ? (
                       <>
                         <button
+                          type="button"
                           className="text-xs underline"
                           onClick={() =>
-                            void action(async () => {
+                            action(async () => {
                               await call({
                                 op: "unlink",
                                 key,
@@ -342,13 +343,14 @@ export function MessagingConnections({
                               });
                               setUnlink("");
                               setInfo(await call({ op: "check", key }));
-                              current.current?.();
+                              await refreshInbox();
                             })
                           }
                         >
                           Confirm disconnect
                         </button>{" "}
                         <button
+                          type="button"
                           className="text-xs"
                           onClick={() => setUnlink("")}
                         >
@@ -357,6 +359,7 @@ export function MessagingConnections({
                       </>
                     ) : (
                       <button
+                        type="button"
                         className="text-xs underline"
                         onClick={() => setUnlink(account.id)}
                       >
@@ -375,7 +378,7 @@ export function MessagingConnections({
                     variant="outline"
                     disabled={busy}
                     onClick={() =>
-                      void action(async () => {
+                      action(async () => {
                         const rev = version.current;
                         setFlow(f.id);
                         const result = await call({
@@ -395,7 +398,7 @@ export function MessagingConnections({
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    void action(async () => {
+                    action(async () => {
                       await call({ op: "helper", key, flow });
                       setHelper(true);
                     })
@@ -406,9 +409,12 @@ export function MessagingConnections({
               )}
               {step && !needsHelper && <p>{step.instructions}</p>}
               {step?.display?.type === "qr" && qr && (
-                <img
+                <Image
+                  unoptimized
+                  width={224}
+                  height={224}
                   className="size-48 rounded"
-                  alt={"Scan to connect " + selected?.name}
+                  alt={`Scan to connect ${selected?.name}`}
                   src={qr}
                 />
               )}
@@ -420,7 +426,7 @@ export function MessagingConnections({
                   className="space-y-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void action(async () => {
+                    action(async () => {
                       const rev = version.current;
                       const r = await call({
                         op: "advance",
@@ -436,10 +442,15 @@ export function MessagingConnections({
                   }}
                 >
                   {step.fields?.map((f) => (
-                    <label key={f.id} className="block">
+                    <label
+                      key={f.id}
+                      htmlFor={fieldId + f.id}
+                      className="block"
+                    >
                       {f.name}
                       {f.type === "select" ? (
                         <select
+                          id={fieldId + f.id}
                           value={fields[f.id] ?? ""}
                           required={!f.optional}
                           onChange={(e) =>
@@ -459,6 +470,7 @@ export function MessagingConnections({
                         </select>
                       ) : (
                         <Input
+                          id={fieldId + f.id}
                           type={
                             f.type === "password" || f.type === "token"
                               ? "password"
@@ -485,7 +497,7 @@ export function MessagingConnections({
                   size="sm"
                   disabled={busy}
                   onClick={() =>
-                    void action(async () => {
+                    action(async () => {
                       await call({
                         op: "cancel",
                         key,
@@ -524,10 +536,10 @@ export function MessagingConnections({
           <BeeperConnectionForm
             linked={Boolean(list?.legacy)}
             onConnected={() => {
-              void call({ op: "list" })
+              call({ op: "list" })
                 .then(setList)
                 .catch((error) => setFailure(error.message));
-              void refreshInbox().catch((error) => setFailure(error.message));
+              refreshInbox().catch((error) => setFailure(error.message));
             }}
           />
           {list?.legacy && children}
@@ -548,7 +560,7 @@ export function MessagingConnections({
             disabled={busy}
             onChange={(e) => {
               const value = e.target.value as "native" | "desktop" | "mixed";
-              void action(() => select(value));
+              action(() => select(value));
             }}
           >
             <option value="mixed">All connections</option>

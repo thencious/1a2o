@@ -523,6 +523,7 @@ function createProvider() {
   return new MicrosoftCalendarEventProvider(
     {
       accessToken: "access-token",
+      connectionId: "connection-id",
       emailAccountId: "email-account-id",
       expiresAt: null,
       refreshToken: "refresh-token",

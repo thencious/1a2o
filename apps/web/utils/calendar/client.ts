@@ -1,9 +1,8 @@
-import { auth, calendar, type calendar_v3 } from "@googleapis/calendar";
+import type { calendar_v3 } from "@googleapis/calendar";
 import { env } from "@/env";
 import type { Logger } from "@/utils/logger";
 import { CALENDAR_SCOPES as GOOGLE_CALENDAR_SCOPES } from "@/utils/gmail/scopes";
 import { isInvalidGrantError, SafeError } from "@/utils/error";
-import prisma from "@/utils/prisma";
 import {
   getGoogleApiRootUrl,
   getGoogleOauthClientOptions,
@@ -11,25 +10,10 @@ import {
 import { saveCalendarTokens } from "@/utils/calendar/save-calendar-tokens";
 import { markCalendarAuthorizationExpired } from "@/utils/calendar/mark-authorization-expired";
 
-type AuthOptions = {
-  accessToken?: string | null;
-  refreshToken?: string | null;
-  expiresAt?: number | null;
-};
+const loadCalendar = () => import("@googleapis/calendar");
 
-const getAuth = ({ accessToken, refreshToken, expiresAt }: AuthOptions) => {
-  const googleAuth = new auth.OAuth2(getGoogleOauthClientOptions());
-  googleAuth.setCredentials({
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    expiry_date: expiresAt,
-    scope: GOOGLE_CALENDAR_SCOPES.join(" "),
-  });
-
-  return googleAuth;
-};
-
-export function getCalendarOAuth2Client() {
+export async function getCalendarOAuth2Client() {
+  const { auth } = await loadCalendar();
   return new auth.OAuth2(
     getGoogleOauthClientOptions(
       env.GOOGLE_CALENDAR_REDIRECT_URI ??
@@ -58,15 +42,17 @@ export const getCalendarClientWithRefresh = async ({
     throw new SafeError("No refresh token");
   }
 
-  // Check if token is still valid
-  if (expiresAt && expiresAt > Date.now()) {
-    const auth = getAuth({ accessToken, refreshToken, expiresAt });
-    return calendar({ version: "v3", auth, rootUrl: getGoogleApiRootUrl() });
-  }
-
-  // Token is expired or missing, need to refresh
-  const auth = getAuth({ accessToken, refreshToken });
+  const { auth: google, calendar } = await loadCalendar();
+  const valid = accessToken && expiresAt && expiresAt > Date.now();
+  const auth = new google.OAuth2(getGoogleOauthClientOptions());
+  auth.setCredentials({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expiry_date: valid ? expiresAt : undefined,
+    scope: GOOGLE_CALENDAR_SCOPES.join(" "),
+  });
   const cal = calendar({ version: "v3", auth, rootUrl: getGoogleApiRootUrl() });
+  if (valid) return cal;
 
   // may throw `invalid_grant` error
   try {
@@ -75,35 +61,19 @@ export const getCalendarClientWithRefresh = async ({
     const newExpiresAt = tokens.credentials.expiry_date ?? undefined;
     const newRefreshToken = tokens.credentials.refresh_token ?? undefined;
 
-    let calendarConnectionId = connectionId ?? null;
-    if (!calendarConnectionId) {
-      const calendarConnection = await prisma.calendarConnection.findFirst({
-        where: {
-          emailAccountId,
-          provider: "google",
-          refreshToken,
-        },
-        select: { id: true },
-      });
-      calendarConnectionId = calendarConnection?.id ?? null;
-    }
-
-    if (calendarConnectionId) {
-      await saveCalendarTokens({
-        tokens: {
-          accessToken: newAccessToken ?? undefined,
-          refreshToken: newRefreshToken,
-          expiresAt: newExpiresAt ? new Date(newExpiresAt) : null,
-        },
-        connectionId: calendarConnectionId,
-        expectedExpiresAt: expiresAt,
-        logger,
-      });
-    } else {
-      logger.warn("No calendar connection found to update tokens", {
-        emailAccountId,
-      });
-    }
+    await saveCalendarTokens({
+      emailAccountId,
+      provider: "google",
+      connectionId,
+      previousRefreshToken: refreshToken,
+      expectedExpiresAt: expiresAt,
+      tokens: {
+        accessToken: newAccessToken ?? undefined,
+        refreshToken: newRefreshToken,
+        expiresAt: newExpiresAt ? new Date(newExpiresAt) : null,
+      },
+      logger,
+    });
 
     return cal;
   } catch (error) {

@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { env } from "@/env";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { makeSignature } from "better-auth/crypto";
 import { adminSso } from "@/utils/auth/sso";
 
-vi.mock("@/env", () => ({ env: { ADMINS: ["admin@example.com"] } }));
+const env = vi.hoisted<{ ADMINS?: string[] }>(() => ({
+  ADMINS: ["admin@example.com"],
+}));
+vi.mock("@/env", () => ({ env }));
 
 const registration = {
   providerId: "example-sso",
@@ -173,8 +175,13 @@ describe("SSO management authorization", () => {
     "verifyDomain",
   ] as const)("rejects basic users through the %s server API", async (method) => {
     const { auth, headers, database } = await setup("basic@example.com");
+    // Better Auth adds the two verification endpoints only when the domain
+    // plugin is enabled. Check the actual runtime endpoint before invoking it.
+    const endpoint: unknown = Reflect.get(auth.api, method);
+    if (typeof endpoint !== "function")
+      throw new Error(`Missing SSO API ${method}`);
     await expect(
-      auth.api[method]({ headers, body: registration }),
+      endpoint({ headers, body: registration }),
     ).rejects.toMatchObject({ statusCode: 403 });
     expect(database.ssoProvider).toHaveLength(0);
   });

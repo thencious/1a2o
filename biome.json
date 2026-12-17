@@ -157,8 +157,6 @@
         "globals": [
           "StillDeadlines",
           "InboxTodoHost",
-          "toastui",
-          "DOMPurify",
           "StillCloud",
           "StillAlerts",
           "StillOpenRouter",

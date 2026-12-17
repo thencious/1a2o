@@ -1,6 +1,6 @@
 import uniqBy from "lodash/uniqBy";
 import { NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
+import { identifyMonitoredAccount } from "@/utils/monitoring";
 import { getGmailClientWithRefresh } from "@/utils/gmail/client";
 import { cleanupInvalidTokens } from "@/utils/auth/cleanup-invalid-tokens";
 import { GmailLabel } from "@/utils/gmail/label";
@@ -82,11 +82,7 @@ export async function processHistoryForUser(
   // biome-ignore lint/style/noParameterAssign: allowed for logging
   logger = logger.with({ userId: validatedEmailAccount.userId });
 
-  Sentry.setTag("emailAccountId", validatedEmailAccount.id);
-  Sentry.setUser({
-    id: validatedEmailAccount.userId,
-    email: validatedEmailAccount.email,
-  });
+  identifyMonitoredAccount(validatedEmailAccount);
 
   if (
     !validatedEmailAccount.account?.access_token ||

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@/utils/middleware";
 import { attentionOwner, readAttention } from "@/utils/attention/store";
-import { attentionCounts } from "@/utils/attention/policy";
+import { attentionSnapshot } from "@/utils/attention/policy";
 import { readDesktopActivation } from "@/utils/attention/desktop-activation.mjs";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import {
@@ -21,8 +21,7 @@ export const GET = withAuth("attention", async (request) => {
         readHealth(healthPath(localWorkspaceRoot(), request.auth.userId)),
         Date.now(),
       ),
-      counts: attentionCounts(state),
-      through: Date.now(),
+      ...attentionSnapshot(state),
       activation: readDesktopActivation(localWorkspaceRoot()),
     },
     { headers: { "Cache-Control": "private, no-store" } },

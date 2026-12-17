@@ -74,6 +74,8 @@ describe("outlook linking auth-url route", () => {
 
     expect(response.status).toBe(403);
     expect(mockGetLinkingOAuth2Url).not.toHaveBeenCalled();
-    expect(response.cookies.get("outlook_linking_state")).toBeUndefined();
+    expect(response.headers.get("set-cookie") ?? "").not.toContain(
+      "outlook_linking_state=",
+    );
   });
 });

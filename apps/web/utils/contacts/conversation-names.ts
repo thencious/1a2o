@@ -1,52 +1,58 @@
 import type { ContactAccount } from "@/utils/beeper/contact-types";
 import type { Account } from "@beeper/desktop-api/resources/accounts/accounts";
 
-/** Names are projections of contact identities, never a rewrite of provider chat IDs. */
-export function conversationNameResolver(
+type NameIndex = Map<string, Set<string>>;
+
+export function indexContactNames(
   accounts: ContactAccount[],
-  accountIdentities: ContactAccount[] = [],
+  verified = false,
 ) {
-  const names = new Map<string, Set<string>>();
-  const verified = new Map<string, Set<string>>();
+  const index: NameIndex = new Map();
   const add = (index: Map<string, Set<string>>, key: string, name: string) => {
     const values = index.get(key) ?? new Set<string>();
     values.add(name);
     index.set(key, values);
   };
-  for (const [directory, index] of [
-    [accounts, names],
-    [accountIdentities, verified],
-  ] as const)
-    for (const account of directory)
-      for (const contact of account.contacts) {
-        const name = contact.name.trim();
-        if (!name || phoneKey(name) || name.includes("@")) continue;
-        if (contact.id) add(index, `profile:${account.id}:${contact.id}`, name);
-        for (const profile of contact.messagingProfiles ?? [])
-          add(
-            index,
-            `profile:${profile.accountId}:${profile.participantId}`,
-            name,
-          );
-        for (const phone of [
-          contact.phoneNumber,
-          ...(contact.phoneNumbers ?? []),
-        ]) {
-          const key = phone && phoneKey(phone);
-          if (key) {
-            add(index, key, name);
-            if (index === verified)
-              add(index, `account:${account.id}:${key}`, name);
-          }
+  for (const account of accounts)
+    for (const contact of account.contacts) {
+      const name = contact.name.trim();
+      if (!name || phoneKey(name) || name.includes("@")) continue;
+      if (contact.id) add(index, `profile:${account.id}:${contact.id}`, name);
+      for (const profile of contact.messagingProfiles ?? [])
+        add(
+          index,
+          `profile:${profile.accountId}:${profile.participantId}`,
+          name,
+        );
+      for (const phone of [
+        contact.phoneNumber,
+        ...(contact.phoneNumbers ?? []),
+      ]) {
+        const key = phone && phoneKey(phone);
+        if (key) {
+          add(index, key, name);
+          if (verified) add(index, `account:${account.id}:${key}`, name);
         }
-        for (const email of [contact.email, ...(contact.emails ?? [])])
-          if (email) {
-            const key = `email:${email.trim().toLowerCase()}`;
-            add(index, key, name);
-            if (index === verified)
-              add(index, `account:${account.id}:${key}`, name);
-          }
       }
+      for (const email of [contact.email, ...(contact.emails ?? [])])
+        if (email) {
+          const key = `email:${email.trim().toLowerCase()}`;
+          add(index, key, name);
+          if (verified) add(index, `account:${account.id}:${key}`, name);
+        }
+    }
+  return index;
+}
+
+/** Names are projections of contact identities, never a rewrite of provider chat IDs. */
+export function conversationNameResolver(
+  accounts: ContactAccount[] | NameIndex,
+  accountIdentities: ContactAccount[] = [],
+) {
+  const names = Array.isArray(accounts)
+    ? indexContactNames(accounts)
+    : accounts;
+  const verified = indexContactNames(accountIdentities, true);
   return (chat: {
     type: string;
     title: string;

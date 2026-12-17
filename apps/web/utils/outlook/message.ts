@@ -1,4 +1,7 @@
-import type { ProviderMailboxSearch } from "@/utils/email/types";
+import type {
+  ProviderMailboxSearch,
+  MessagePageOptions,
+} from "@/utils/email/types";
 import { CALENDAR_INVITATION_LIMITS } from "@/utils/calendar/invitations/constants";
 import { isSameCalendarInvitation } from "@/utils/calendar/invitations/content";
 import { escapeSearchValue } from "@/utils/outlook/search-escape";
@@ -522,6 +525,7 @@ export async function queryBatchMessages(
   options: {
     searchQuery?: string; // Pure search query
     dateFilters?: string[]; // Array of OData date filters
+    format?: MessagePageOptions["format"];
     maxResults?: number;
     pageToken?: string;
     folderId?: string;
@@ -550,18 +554,6 @@ export async function queryBatchMessages(
     );
   }
 
-  const [folderIds, categoryMap] = await Promise.all([
-    getFolderIds(client, logger, {
-      includeDrafts:
-        Boolean(options.includeDrafts) || folderId?.toLowerCase() === "drafts",
-    }),
-    getCategoryMap(client, logger),
-  ]);
-  const parseMessages = (messages: Message[]) =>
-    convertMessages(messages, folderIds, categoryMap, options.includeDrafts);
-  // Messages carry the folder's opaque id, so a well-known name like "inbox" must be resolved before comparing.
-  const expectedParentFolderId = resolveFolderId(folderId, folderIds);
-
   let readState = options.readState;
   if (options.mailboxSearch?.read !== undefined) {
     readState = options.mailboxSearch.read ? "read" : "unread";
@@ -577,174 +569,83 @@ export async function queryBatchMessages(
   });
 
   const nextLink = resolveMicrosoftGraphNextLink(pageToken);
-  if (nextLink) {
-    const response: { value: Message[]; "@odata.nextLink"?: string } =
-      await withMicrosoftGraphRetry(
-        () => client.getClient().api(nextLink).get(),
-        logger,
-      );
-
-    const filteredMessages = response.value.filter((message) => {
-      if (
-        expectedParentFolderId &&
-        message.parentFolderId !== expectedParentFolderId
-      )
-        return false;
-      if (
-        normalizedFromEmail &&
-        !matchesOutlookSender(message, normalizedFromEmail)
-      ) {
-        return false;
-      }
-      return matchesOutlookMetadataFilters(message, metadataSearch.filters);
-    });
-    const isSearchPage = new URL(
-      nextLink,
-      "https://graph.microsoft.com",
-    ).searchParams.has("$search");
-    const messages = await parseMessages(
-      isSearchPage
-        ? await normalizeOutlookSearchIds(client, filteredMessages, logger)
-        : filteredMessages,
-    );
-
-    return { messages, nextPageToken: response["@odata.nextLink"] };
-  }
-
-  const rawSearchQuery = options.mailboxSearch
+  const rawQuery = options.mailboxSearch
     ? outlookMailboxText(options.mailboxSearch)
     : stripStandaloneOutlookStateTerms(searchQuery?.trim() || "").trim();
-  const { sanitized: cleanedSearchQuery, wasSanitized } = options.mailboxSearch
-    ? { sanitized: rawSearchQuery, wasSanitized: false }
-    : sanitizeOutlookSearchQuery(rawSearchQuery);
-  const effectiveSearchQuery = cleanedSearchQuery || undefined;
-
-  logger.info("Building Outlook request", {
-    maxResults,
-    hasSearchQuery: !!effectiveSearchQuery,
-    hasDateFilters: !!(dateFilters && dateFilters.length > 0),
-    pageToken,
-    folderId,
-    hasMetadataFilters: metadataSearch.odataFilters.length > 0,
-    queryWasSanitized: wasSanitized,
-  });
-
-  // Build the base request
-  let request = createMessagesRequest(client, folderId).top(maxResults);
-
-  let nextPageToken: string | undefined;
-
-  // Determine if we have a search query vs pure filters
-  const hasSearchQuery = !!effectiveSearchQuery;
-  const hasDateFilters = !!(dateFilters && dateFilters.length > 0);
-
-  // Only apply folder filtering if a specific folderId is requested
-  // API already excludes Junk/Deleted by default, and drafts are filtered in convertMessages
-  const folderFilter = folderId
-    ? `parentFolderId eq '${escapeODataString(folderId)}'`
-    : undefined;
-
-  if (hasSearchQuery) {
-    // Search path - use $search parameter
-    logger.info("Using search path", {
-      rawSearchQuery,
-      effectiveSearchQuery,
-      queryWasSanitized: wasSanitized,
-      folderFilter,
-      metadataFilters: metadataSearch.odataFilters,
-    });
-
-    request = request.search(
-      options.mailboxSearch
-        ? encodeURIComponent(effectiveSearchQuery!)
-        : effectiveSearchQuery!,
-    );
-
-    const response: { value: Message[]; "@odata.nextLink"?: string } =
-      await withMicrosoftGraphRetry(() => request.get(), logger);
-
-    const filteredMessages = response.value.filter((message) => {
-      if (
-        expectedParentFolderId &&
-        message.parentFolderId !== expectedParentFolderId
+  const search = options.mailboxSearch
+    ? rawQuery
+    : sanitizeOutlookSearchQuery(rawQuery).sanitized;
+  const searchPage = nextLink
+    ? new URL(nextLink, "https://graph.microsoft.com").searchParams.has(
+        "$search",
       )
-        return false;
-      if (
-        normalizedFromEmail &&
-        !matchesOutlookSender(message, normalizedFromEmail)
-      ) {
-        return false;
-      }
-      return matchesOutlookMetadataFilters(message, metadataSearch.filters);
-    });
-    const messages = await parseMessages(
-      await normalizeOutlookSearchIds(client, filteredMessages, logger),
-    );
+    : Boolean(search);
+  let request = nextLink
+    ? client.getClient().api(nextLink)
+    : createMessagesRequest(client, folderId, options.format).top(maxResults);
 
-    nextPageToken = response["@odata.nextLink"];
-
-    logger.info("Search results", {
-      totalFound: response.value.length,
-      filteredByFolder: folderId ? filteredMessages.length : undefined,
-      messageCount: messages.length,
-      hasNextPageToken: !!nextPageToken,
-    });
-
-    return { messages, nextPageToken };
-  } else {
-    // Filter path - use $filter parameter for date filters or folder-only queries
-    const filters: string[] = [];
-
-    if (metadataSearch.odataFilters.length) {
-      filters.push(...metadataSearch.odataFilters);
-    }
-
-    if (options.fromEmail) {
-      filters.push(
-        `from/emailAddress/address eq '${escapeODataString(options.fromEmail)}'`,
+  if (!nextLink) {
+    if (search) {
+      request = request.search(
+        options.mailboxSearch ? encodeURIComponent(search) : search,
       );
+    } else {
+      const filters = [...metadataSearch.odataFilters];
+      if (options.fromEmail)
+        filters.push(
+          `from/emailAddress/address eq '${escapeODataString(options.fromEmail)}'`,
+        );
+      if (dateFilters) filters.push(...dateFilters);
+      if (filters.length) request = request.filter(filters.join(" and "));
+      // Graph rejects ordering with filters on sender or metadata fields.
+      if (!metadataSearch.odataFilters.length && !options.fromEmail)
+        request = request.orderby("receivedDateTime DESC");
     }
-
-    // Add date filters if provided
-    if (hasDateFilters) {
-      filters.push(...dateFilters!);
-    }
-
-    const combinedFilter =
-      filters.length > 0 ? filters.join(" and ") : undefined;
-
-    logger.info("Using filter path", {
-      folderFilter,
-      metadataFilters: metadataSearch.odataFilters,
-      dateFilters: dateFilters || [],
-      hasSenderFilter: !!normalizedFromEmail,
-    });
-
-    // Only apply filter if we have something to filter
-    if (combinedFilter) {
-      request = request.filter(combinedFilter);
-    }
-
-    // Graph rejects $orderby combined with $filter on sender or metadata
-    // properties (InefficientFilter), so only sort when those are absent
-    if (!metadataSearch.odataFilters.length && !options.fromEmail) {
-      request = request.orderby("receivedDateTime DESC");
-    }
-
-    const response: { value: Message[]; "@odata.nextLink"?: string } =
-      await withMicrosoftGraphRetry(() => request.get(), logger);
-    const messages = await parseMessages(response.value);
-
-    nextPageToken = response["@odata.nextLink"];
-
-    logger.info("Filter results", {
-      messageCount: messages.length,
-      hasNextPageToken: !!nextPageToken,
-      hasSenderFilter: !!normalizedFromEmail,
-    });
-
-    return { messages, nextPageToken };
   }
+
+  const response: { value: Message[]; "@odata.nextLink"?: string } =
+    await withMicrosoftGraphRetry(() => request.get(), logger);
+  const nextPageToken = response["@odata.nextLink"];
+  logger.trace("Outlook message page", () => ({
+    count: response.value.length,
+    searchPage,
+    hasMore: Boolean(nextPageToken),
+  }));
+  // Most background checks are empty. Resolve folder and label metadata only
+  // for actual messages, and keep the cursor even on an empty page.
+  if (!response.value.length) return { messages: [], nextPageToken };
+  const [folderIds, categoryMap] = await Promise.all([
+    getFolderIds(client, logger, {
+      includeDrafts:
+        Boolean(options.includeDrafts) || folderId?.toLowerCase() === "drafts",
+    }),
+    getCategoryMap(client, logger),
+  ]);
+  // Search and continuation responses can include results outside the scope.
+  // A well-known name such as "inbox" must be compared by its opaque ID.
+  const parent = resolveFolderId(folderId, folderIds);
+  const filtered =
+    searchPage || nextLink
+      ? response.value.filter(
+          (message) =>
+            (!parent || message.parentFolderId === parent) &&
+            (!normalizedFromEmail ||
+              matchesOutlookSender(message, normalizedFromEmail)) &&
+            matchesOutlookMetadataFilters(message, metadataSearch.filters),
+        )
+      : response.value;
+  const items = searchPage
+    ? await normalizeOutlookSearchIds(client, filtered, logger)
+    : filtered;
+  return {
+    messages: await convertMessages(
+      items,
+      folderIds,
+      categoryMap,
+      options.includeDrafts,
+    ),
+    nextPageToken,
+  };
 }
 
 export async function queryMessagesWithFilters(
@@ -1052,16 +953,18 @@ export async function getMessages(
 export function createMessagesRequest(
   client: OutlookClient,
   folderId?: string,
+  format: MessagePageOptions["format"] = "full",
 ) {
-  return client
+  const request = client
     .getClient()
     .api(
       folderId
         ? `/me/mailFolders/${encodeURIComponent(folderId)}/messages`
         : "/me/messages",
-    )
-    .select(MESSAGE_SELECT_FIELDS)
-    .expand(MESSAGE_EXPAND_ATTACHMENTS);
+    );
+  return format === "metadata"
+    ? request.select(MESSAGE_LIST_SELECT_FIELDS)
+    : request.select(MESSAGE_SELECT_FIELDS).expand(MESSAGE_EXPAND_ATTACHMENTS);
 }
 
 /**

@@ -11,6 +11,7 @@
  *   pnpm test-integration todoist-integration-action
  */
 
+import { pendingRule } from "./rule-fixtures";
 import {
   describe,
   test,
@@ -28,10 +29,9 @@ import {
 import { executeAct } from "@/utils/ai/choose-rule/execute";
 import { callMcpTool } from "@/utils/mcp/call-tool";
 import { combineActionsWithAiArgs } from "@/utils/ai/choose-rule/choose-args";
-import type { Action } from "@/generated/prisma/client";
 import { syncMcpTools } from "@/utils/mcp/sync-tools";
 import { ActionType, ExecutedRuleStatus } from "@/generated/prisma/enums";
-import { createTestLogger } from "@/__tests__/helpers";
+import { createTestLogger, getAction } from "@/__tests__/helpers";
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_INTEGRATION_ACTION_ENABLED = "true";
@@ -184,7 +184,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
       });
 
       const [resolvedAction] = combineActionsWithAiArgs(
-        executedRule.actionItems as unknown as Action[],
+        executedRule.actionItems.map((item) => getAction(item)),
         {
           "INTEGRATION-action-todoist-1": {
             "integrationArgs.content": { var1: "Review the contract" },
@@ -198,7 +198,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         client: harness.provider,
         executedRule: {
           ...executedRule,
-          actionItems: [resolvedAction],
+          actionItems: [{ ...executedRule.actionItems[0], ...resolvedAction }],
         } as unknown as typeof executedRule,
         message: buildMessage(threadId),
         emailAccount: {
@@ -283,22 +283,14 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
 );
 
 function buildExecutedRule(integrationArgs: Record<string, string>) {
-  return {
+  return pendingRule({
     id: "exec-todoist-1",
     createdAt: new Date("2026-03-25T12:00:00Z"),
-    updatedAt: new Date(),
     messageId: "msg_todoist",
     threadId: "thread-todoist",
-    automated: true,
     reason: "Matched rule",
-    status: ExecutedRuleStatus.APPLYING,
     ruleId: "rule-todoist-1",
     emailAccountId: TEST_ACCOUNT_ID,
-    draftContextMetadata: null,
-    draftModelName: null,
-    draftModelProvider: null,
-    draftPipelineVersion: null,
-    matchReasons: null,
     actionItems: [
       {
         id: "action-todoist-1",
@@ -306,23 +298,9 @@ function buildExecutedRule(integrationArgs: Record<string, string>) {
         integrationName: "todoist",
         integrationToolName: "add-tasks",
         integrationArgs,
-        label: null,
-        labelId: null,
-        url: null,
-        content: null,
-        subject: null,
-        to: null,
-        cc: null,
-        bcc: null,
-        folderName: null,
-        folderId: null,
-        staticAttachments: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        executedRuleId: "exec-todoist-1",
       },
     ],
-  };
+  });
 }
 
 function buildMessage(threadId: string) {
@@ -346,6 +324,6 @@ function buildMessage(threadId: string) {
     date: new Date(1_711_900_000_000).toISOString(),
     inline: [],
     attachments: [],
-    rawRecipients: [],
+    rawRecipients: {},
   };
 }

@@ -1,6 +1,5 @@
 import { createSafeActionClient } from "next-safe-action";
-import * as Sentry from "@sentry/nextjs";
-import { withServerActionInstrumentation } from "@sentry/nextjs";
+import { identifyMonitoredAccount, monitoring } from "@/utils/monitoring";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { after } from "next/server";
@@ -156,8 +155,7 @@ export const actionClient = baseClient
       throw new SafeError("Unauthorized");
     }
 
-    Sentry.setTag("emailAccountId", emailAccountId);
-    Sentry.setUser({ id: userId, email: userEmail });
+    identifyMonitoredAccount({ id: emailAccountId, userId, email: userEmail });
     setAuditContext({
       actorType: "email_account",
       emailAccountId,
@@ -246,5 +244,7 @@ function runInstrumentedAction<T>({
   run: () => Promise<T>;
 }) {
   logger.info("Calling action");
-  return withServerActionInstrumentation(actionName, run);
+  return monitoring
+    ? monitoring.withServerActionInstrumentation(actionName, run)
+    : run();
 }

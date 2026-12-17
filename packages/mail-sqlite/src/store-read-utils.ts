@@ -68,7 +68,7 @@ export function worstConnection(values: ConnectionStatus[]): ConnectionStatus {
   return "ready";
 }
 
-export function metadataFromEffective(
+export function metadataFromRow(
   row: Record<string, SqlValue>,
 ): MessageMetadata {
   return {

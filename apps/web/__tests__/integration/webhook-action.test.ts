@@ -9,11 +9,12 @@
  *   pnpm test-integration webhook-action
  */
 
+import { pendingRule } from "./rule-fixtures";
 import http from "node:http";
 import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { createGmailTestHarness, type GmailTestHarness } from "./helpers";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
-import { ActionType, ExecutedRuleStatus } from "@/generated/prisma/enums";
+import { ActionType } from "@/generated/prisma/enums";
 import { createTestLogger } from "@/__tests__/helpers";
 
 // Mock Prisma — executeAct updates status, callWebhook reads user secret
@@ -154,43 +155,22 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
     test("CALL_WEBHOOK delivers payload with correct structure and secret", async () => {
       receivedRequests = [];
 
-      const executedRule = {
+      const executedRule = pendingRule({
         id: "exec-webhook-1",
         createdAt: new Date("2026-03-25T12:00:00Z"),
-        updatedAt: new Date(),
         messageId: "msg_webhook",
         threadId,
-        automated: true,
         reason: "Matched static from condition",
-        status: ExecutedRuleStatus.APPLYING,
         ruleId: "rule-webhook-1",
         emailAccountId: "test-account-id",
-        draftContextMetadata: null,
-        draftModelName: null,
-        draftModelProvider: null,
-        draftPipelineVersion: null,
-        matchReasons: null,
         actionItems: [
           {
             id: "action-webhook",
             type: ActionType.CALL_WEBHOOK,
             url: `http://localhost:${WEBHOOK_PORT}/webhook`,
-            label: null,
-            labelId: null,
-            content: null,
-            subject: null,
-            to: null,
-            cc: null,
-            bcc: null,
-            folderName: null,
-            folderId: null,
-            staticAttachments: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            executedRuleId: "exec-webhook-1",
           },
         ],
-      };
+      });
 
       const message = {
         id: "msg_webhook",
@@ -212,7 +192,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         date: new Date(1_711_900_000_000).toISOString(),
         inline: [],
         attachments: [],
-        rawRecipients: [],
+        rawRecipients: {},
       };
 
       await executeAct({
@@ -256,61 +236,26 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
     test("CALL_WEBHOOK + LABEL combined: webhook fires and label applied", async () => {
       receivedRequests = [];
 
-      const executedRule = {
+      const executedRule = pendingRule({
         id: "exec-combo-1",
-        createdAt: new Date(),
-        updatedAt: new Date(),
         messageId: "msg_webhook",
         threadId,
-        automated: true,
         reason: "Combined rule",
-        status: ExecutedRuleStatus.APPLYING,
         ruleId: "rule-combo-1",
         emailAccountId: "test-account-id",
-        draftContextMetadata: null,
-        draftModelName: null,
-        draftModelProvider: null,
-        draftPipelineVersion: null,
-        matchReasons: null,
         actionItems: [
           {
             id: "action-label-combo",
             type: ActionType.LABEL,
             label: "Webhooks",
-            labelId: null,
-            url: null,
-            content: null,
-            subject: null,
-            to: null,
-            cc: null,
-            bcc: null,
-            folderName: null,
-            folderId: null,
-            staticAttachments: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            executedRuleId: "exec-combo-1",
           },
           {
             id: "action-webhook-combo",
             type: ActionType.CALL_WEBHOOK,
             url: `http://localhost:${WEBHOOK_PORT}/webhook`,
-            label: null,
-            labelId: null,
-            content: null,
-            subject: null,
-            to: null,
-            cc: null,
-            bcc: null,
-            folderName: null,
-            folderId: null,
-            staticAttachments: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            executedRuleId: "exec-combo-1",
           },
         ],
-      };
+      });
 
       const message = {
         id: "msg_webhook",
@@ -332,7 +277,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         date: new Date(1_711_900_000_000).toISOString(),
         inline: [],
         attachments: [],
-        rawRecipients: [],
+        rawRecipients: {},
       };
 
       await executeAct({

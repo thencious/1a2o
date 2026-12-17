@@ -1,3 +1,4 @@
+import type { Meeting, Prisma } from "@/generated/prisma/client";
 import { addMinutes } from "date-fns/addMinutes";
 import { subHours } from "date-fns/subHours";
 import { subMinutes } from "date-fns/subMinutes";
@@ -583,9 +584,12 @@ describe.skipIf(!RUN_DB_TESTS)(
           status: MeetingRecordingStatus.SCHEDULED,
         },
       });
-      const updateMeeting = prisma.meeting.update.bind(prisma.meeting);
+      const meetings: {
+        update(args: Prisma.MeetingUpdateArgs): Promise<Meeting>;
+      } = prisma.meeting;
+      const updateMeeting = meetings.update.bind(meetings);
       const updateSpy = vi
-        .spyOn(prisma.meeting, "update")
+        .spyOn(meetings, "update")
         .mockImplementationOnce(async (args) => {
           await prisma.meetingRecording.update({
             where: { id: recording.id },
@@ -1129,6 +1133,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       await prisma.meetingRecording.createMany({
         data: Array.from({ length: 51 }, (_, index) => ({
           id: `stuck-recording-${index}`,
+          emailAccountId: accountAId,
           meetingUrl: `https://meet.google.com/stuck-${index}`,
           normalizedMeetingUrl: `meet.google.com/stuck-${index}`,
           meetingStartTime: subMinutes(now, 51 - index),

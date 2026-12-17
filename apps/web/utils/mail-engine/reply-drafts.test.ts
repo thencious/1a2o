@@ -1,3 +1,6 @@
+import type { DraftContent } from "@inboxzero/mail-core/drafts";
+import { mock } from "vitest-mock-extended";
+import type { MailClient } from "@inboxzero/mail-core/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setActiveMailClient } from "./active-client";
 import { sendEmailToDraftContent } from "./draft-content";
@@ -39,9 +42,7 @@ const content: ReplyDraftContent = {
     quotedHtml: "",
     signatureHtml: "",
   },
-  preservedBlocks: [
-    { id: "quote", kind: "quote", html: "<p>Original</p>", collapsed: true },
-  ],
+  preservedBlocks: [{ id: "quote", kind: "quote", html: "<p>Original</p>" }],
   attachments: [],
 };
 
@@ -54,7 +55,7 @@ describe("local reply drafts", () => {
 
   it("loads saved reply and forward sessions when a thread opens", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     for (const mode of ["reply", "forward"] as const) {
       await createReplyDraftWriter({
         ...identity,
@@ -73,7 +74,7 @@ describe("local reply drafts", () => {
     const clock = vi.spyOn(Date, "now");
     try {
       const client = createRevisionCheckingClient();
-      setActiveMailClient(client as never);
+      setActiveMailClient(client);
       clock.mockReturnValue(1000);
       await createReplyDraftWriter({
         ...identity,
@@ -105,7 +106,7 @@ describe("local reply drafts", () => {
     "forward",
   ] as const)("migrates legacy %s drafts on thread lookup and persists the migration", async (mode) => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(identity).save({
       ...content,
       composeMode: mode,
@@ -123,7 +124,7 @@ describe("local reply drafts", () => {
 
   it("keeps the persisted legacy draft when saving its migration fails", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(identity).save({
       ...content,
       composeMode: "reply",
@@ -154,7 +155,7 @@ describe("local reply drafts", () => {
     "discard",
   ])("preserves a newer %s while an engine read is pending", async (action) => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(replyIdentity).save(content);
     clearLocalReplyDrafts();
     const snapshot = await client.readDraft({
@@ -232,42 +233,18 @@ describe("local reply drafts", () => {
   });
 
   it("persists the provider draft id so reload can discard or send it", async () => {
-    const { setActiveMailClient } = await import("./active-client");
-    const drafts = new Map<
-      string,
-      { revision: number; content: Record<string, unknown> }
-    >();
-    setActiveMailClient({
-      async saveDraft(input) {
-        const next = (drafts.get(input.key.draftId)?.revision ?? 0) + 1;
-        drafts.set(input.key.draftId, {
-          revision: next,
-          content: input.content,
-        });
-        return {
-          status: "saved" as const,
-          draftRevision: next,
-          revision: { databaseEpoch: "e", sequence: next },
-        };
-      },
-      async readDraft(key) {
-        const stored = drafts.get(key.draftId);
-        if (!stored) return { status: "missing" as const };
-        return {
-          status: "found" as const,
-          draftRevision: stored.revision,
-          content: stored.content as never,
-        };
-      },
-    } as never);
+    const client = createRevisionCheckingClient();
+    setActiveMailClient(client);
     await createReplyDraftWriter(identity).save({
       ...content,
       requestId: "compose-1",
     });
     await updateReplyDraftProviderState(identity, "compose-1", "provider-1");
-    expect(drafts.get("parent")?.content.providerDraftId).toBe("provider-1");
+    expect(client.drafts.get("parent")?.content.providerDraftId).toBe(
+      "provider-1",
+    );
     expect(
-      JSON.parse(String(drafts.get("parent")?.content.clientState))
+      JSON.parse(String(client.drafts.get("parent")?.content.clientState))
         .providerDraftId,
     ).toBe("provider-1");
     setActiveMailClient(null);
@@ -323,34 +300,8 @@ describe("local reply drafts", () => {
   });
 
   it("restores a compose draft from the engine after memory is cleared", async () => {
-    const { setActiveMailClient } = await import("./active-client");
-    const drafts = new Map<
-      string,
-      { revision: number; content: Record<string, unknown> }
-    >();
-    setActiveMailClient({
-      async saveDraft(input) {
-        const next = (drafts.get(input.key.draftId)?.revision ?? 0) + 1;
-        drafts.set(input.key.draftId, {
-          revision: next,
-          content: input.content,
-        });
-        return {
-          status: "saved" as const,
-          draftRevision: next,
-          revision: { databaseEpoch: "e", sequence: next },
-        };
-      },
-      async readDraft(key) {
-        const stored = drafts.get(key.draftId);
-        if (!stored) return { status: "missing" as const };
-        return {
-          status: "found" as const,
-          draftRevision: stored.revision,
-          content: stored.content as never,
-        };
-      },
-    } as never);
+    const client = createRevisionCheckingClient();
+    setActiveMailClient(client);
     await createReplyDraftWriter({
       ...identity,
       messageId: "compose:new-message",
@@ -371,9 +322,8 @@ describe("local reply drafts", () => {
   });
 
   it("saves edits after the first save without a revision conflict", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     const writer = createReplyDraftWriter(identity);
 
     await writer.save(content);
@@ -385,16 +335,14 @@ describe("local reply drafts", () => {
     expect(client.conflicts).toBe(0);
     expect(client.saveDraft).toHaveBeenCalledTimes(2);
     expect(
-      (await client.readDraft({ accountId: "account", draftId: "parent" }))
-        .content?.editableHtml,
+      (await client.readDraft({ draftId: "parent" })).content?.editableHtml,
     ).toBe("<p>My reply, edited</p>");
     setActiveMailClient(null);
   });
 
   it("saves a draft restored from the engine without a revision conflict", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(identity).save(content);
     clearLocalReplyDrafts();
 
@@ -414,15 +362,15 @@ describe("local reply drafts", () => {
     ["every account", undefined],
   ])("does not restore a draft read while %s was being cleared", async (_, clearedAccount) => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(replyIdentity).save(content);
     clearLocalReplyDrafts();
     const readDraft = client.readDraft;
-    client.readDraft = async (key) => {
+    vi.spyOn(client, "readDraft").mockImplementation(async (key) => {
       const result = await readDraft(key);
       clearLocalReplyDrafts(clearedAccount);
       return result;
-    };
+    });
 
     expect(
       await getReplyDrafts("account", "thread", [identity.messageId]),
@@ -440,7 +388,7 @@ describe("local reply drafts", () => {
 
   it("lists a thread's reply drafts saved before a reload", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await createReplyDraftWriter(replyIdentity).save({
       ...content,
       composeMode: "reply",
@@ -461,7 +409,6 @@ describe("local reply drafts", () => {
   });
 
   it("copies a cancelled send draft into the reply composer session", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     setActiveMailClient({
       async readDraft() {
         return {
@@ -500,7 +447,6 @@ describe("local reply drafts", () => {
   });
 
   it("reopens an undone reply on its mailbox draft with its files listed", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     const file = {
       id: "local-1",
       filename: "report.pdf",
@@ -547,7 +493,6 @@ describe("local reply drafts", () => {
   });
 
   it("restores through an explicit mail client when the active client is missing", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     setActiveMailClient(null);
     const client = {
       async readDraft() {
@@ -586,7 +531,6 @@ describe("local reply drafts", () => {
   });
 
   it("throws when there is no mail client to restore from", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     setActiveMailClient(null);
     await expect(
       restoreUnsentReplyDraft({
@@ -599,7 +543,6 @@ describe("local reply drafts", () => {
   });
 
   it("throws when the queued send draft is missing", async () => {
-    const { setActiveMailClient } = await import("./active-client");
     setActiveMailClient({
       async readDraft() {
         return { status: "missing" as const };
@@ -657,7 +600,7 @@ describe("drafts deleted from the mailbox", () => {
 
   it("clears durable deleted drafts and saves the next compose after reopening", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await saveDraftWithProvider();
     stubMailboxDraftLookup(false);
 
@@ -679,7 +622,7 @@ describe("drafts deleted from the mailbox", () => {
 
   it("keeps the draft when durable cleanup fails", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await saveDraftWithProvider();
     const stored = await getReplyDraft(identity);
     stubMailboxDraftLookup(false);
@@ -694,13 +637,14 @@ describe("drafts deleted from the mailbox", () => {
 
   it("preserves newer durable edits made before the mailbox lookup completes", async () => {
     const client = createRevisionCheckingClient();
-    setActiveMailClient(client as never);
+    setActiveMailClient(client);
     await saveDraftWithProvider();
     const stored = await getReplyDraft(identity);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async () => {
         const current = await client.readDraft({ draftId: identity.messageId });
+        if (current.status !== "found") throw new Error("Expected saved draft");
         const newer = {
           ...content,
           requestId: "compose-2",
@@ -862,17 +806,15 @@ function stubMailboxDraftLookup(exists: boolean) {
 }
 
 function createRevisionCheckingClient() {
-  const drafts = new Map<
-    string,
-    { revision: number; content: Record<string, unknown> }
-  >();
-  const client = {
+  const drafts = new Map<string, { revision: number; content: DraftContent }>();
+  const client = Object.assign(mock<MailClient>(), {
+    drafts,
     conflicts: 0,
     saveDraft: vi.fn(
       async (input: {
         key: { draftId: string };
         expectedRevision: number | null;
-        content: Record<string, unknown>;
+        content: DraftContent;
       }) => {
         const currentRevision = drafts.get(input.key.draftId)?.revision ?? null;
         if (input.expectedRevision !== currentRevision) {
@@ -903,6 +845,6 @@ function createRevisionCheckingClient() {
         content: stored.content,
       };
     },
-  };
+  });
   return client;
 }

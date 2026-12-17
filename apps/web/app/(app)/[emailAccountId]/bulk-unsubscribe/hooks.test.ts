@@ -613,11 +613,10 @@ it("keeps every rejected sender selected and reports the website reason without 
       unsubscribeLink: `https://example.com/unsub/${i}`,
     }),
   );
-  let outcome: Awaited<ReturnType<typeof result.current.onBulkUnsubscribe>>;
   await act(async () => {
-    outcome = await result.current.onBulkUnsubscribe(items);
+    const outcome = await result.current.onBulkUnsubscribe(items);
+    expect(outcome).toMatchObject({ successCount: 0, failureCount: 17 });
   });
-  expect(outcome).toMatchObject({ successCount: 0, failureCount: 17 });
   expect(result.current.failedUnsubscribes).toHaveLength(17);
   expect(result.current.failedUnsubscribes[0].message).toContain("HTTP 403");
   expect(onDeselectItem).not.toHaveBeenCalled();

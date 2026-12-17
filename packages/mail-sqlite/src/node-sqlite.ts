@@ -3,7 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { HostRuntime } from "@inboxzero/mail-core/ports/runtime";
-import type { SqlTransaction, SqlValue, SqliteDriver } from "./driver";
+import {
+  createQueuedSqliteDriver,
+  type SqlRow,
+  type SqliteDriver,
+  type SqliteConnection,
+} from "./driver";
 import type { MessageBodyCodec } from "./message-body-codec";
 
 export function nodeMailCrypto(): Pick<HostRuntime, "randomId" | "sha256"> {
@@ -40,28 +45,27 @@ export function createNodeSqliteDriver(path = ":memory:"): SqliteDriver {
     writer.close();
     throw error;
   }
-  const writes = createTransactionQueue(writer);
-  const reads = reader === writer ? writes : createTransactionQueue(reader);
-  let closed = false;
+  const writeConnection = nodeConnection(writer);
+  return createQueuedSqliteDriver(
+    writeConnection,
+    reader === writer ? writeConnection : nodeConnection(reader),
+  );
+}
 
-  function run<T>(
-    queue: TransactionQueue,
-    work: (tx: SqlTransaction) => Promise<T>,
-    begin: string,
-  ) {
-    if (closed) return Promise.reject(new Error("sqlite driver is closed"));
-    return queue.run(work, begin);
-  }
-
+function nodeConnection(database: DatabaseSync): SqliteConnection {
   return {
-    read: (work) => run(reads, work, "BEGIN"),
-    write: (work) => run(writes, work, "BEGIN IMMEDIATE"),
-    async close() {
-      closed = true;
-      await Promise.all([reads.idle(), writes.idle()]);
-      // The writer closes last so it checkpoints and removes the WAL.
-      if (reader !== writer) reader.close();
-      writer.close();
+    exec: (sql) => database.exec(sql),
+    close: () => database.close(),
+    prepare(sql) {
+      const stmt = database.prepare(sql);
+      return {
+        query: (bindings) => stmt.all(...bindings) as SqlRow[],
+        execute: (bindings) => Number(stmt.run(...bindings).changes),
+        close() {
+          // Older desktop Node releases free statements through the driver.
+          if ("close" in stmt && typeof stmt.close === "function") stmt.close();
+        },
+      };
     },
   };
 }
@@ -96,59 +100,6 @@ export async function wipeNodeMailbox(path: string): Promise<void> {
   await Promise.all(
     mailboxSidecars(path).map((file) => rm(file, { force: true })),
   );
-}
-
-type TransactionQueue = ReturnType<typeof createTransactionQueue>;
-
-// A connection holds one transaction at a time, and work awaits between
-// statements, so each connection runs its transactions one after another.
-function createTransactionQueue(database: DatabaseSync) {
-  let tail = Promise.resolve();
-  return {
-    run<T>(work: (tx: SqlTransaction) => Promise<T>, begin: string) {
-      const run = tail.then(async () => {
-        database.exec(begin);
-        try {
-          const result = await work(createTransaction(database));
-          database.exec("COMMIT");
-          return result;
-        } catch (error) {
-          try {
-            database.exec("ROLLBACK");
-          } catch {
-            // already rolled back
-          }
-          throw error;
-        }
-      });
-      tail = run.then(
-        () => undefined,
-        () => undefined,
-      );
-      return run;
-    },
-    idle: () => tail,
-  };
-}
-
-function createTransaction(database: DatabaseSync): SqlTransaction {
-  return {
-    async exec(sql) {
-      database.exec(sql);
-    },
-    async query(sql, bindings = []) {
-      const statement = database.prepare(sql);
-      const rows = statement.all(...bindings) as Array<
-        Record<string, SqlValue>
-      >;
-      return rows;
-    },
-    async execute(sql, bindings = []) {
-      const statement = database.prepare(sql);
-      const result = statement.run(...bindings) as { changes?: number };
-      return { changedRows: Number(result.changes ?? 0) };
-    },
-  };
 }
 
 async function assertReadableMailbox(driver: SqliteDriver): Promise<void> {

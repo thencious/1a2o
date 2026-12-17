@@ -1,5 +1,5 @@
-import type { HistoryRow } from "./message-delivery";
-import type { ChatMessage, MessagePage } from "./types";
+import { providerKey, type HistoryRow } from "./message-delivery";
+import type { MessagePage } from "./types";
 
 export type MessageHistory = {
   items: HistoryRow[];
@@ -24,9 +24,13 @@ export function mergeHistoryMessages(
   updates: HistoryRow[],
 ) {
   const messages = new Map(
-    existing.map((message) => [messageKey(message), message]),
+    existing.map((message) => [
+      providerKey(message.chatId, message.id),
+      message,
+    ]),
   );
-  for (const message of updates) messages.set(messageKey(message), message);
+  for (const message of updates)
+    messages.set(providerKey(message.chatId, message.id), message);
   return [...messages.values()];
 }
 
@@ -96,8 +100,4 @@ export async function readRecentMessages(
     olderCursor: previous.olderCursor,
     olderCursors: previous.olderCursors,
   };
-}
-
-function messageKey(message: ChatMessage) {
-  return JSON.stringify([message.chatId, message.id]);
 }

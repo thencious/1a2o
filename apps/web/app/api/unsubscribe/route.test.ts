@@ -26,7 +26,7 @@ describe("unsubscribe route", () => {
         id: "email-account-1",
         email: "user@example.com",
       },
-    } as Awaited<ReturnType<typeof prisma.emailToken.findUnique>>);
+    });
 
     prisma.emailAccount.update.mockResolvedValue({} as never);
     prisma.emailToken.delete.mockResolvedValue({} as never);
@@ -95,7 +95,7 @@ describe("unsubscribe route", () => {
         id: "email-account-1",
         email: "user@example.com",
       },
-    } as Awaited<ReturnType<typeof prisma.emailToken.findUnique>>);
+    });
 
     const response = await POST(
       new Request(

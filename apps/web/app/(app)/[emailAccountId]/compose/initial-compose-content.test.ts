@@ -8,6 +8,36 @@ import {
 } from "./initial-compose-content";
 
 describe("createInitialComposeContent", () => {
+  it("opens a mailbox draft with the editable reply separate from its quote", () => {
+    const { draft } = createInitialComposeContent({
+      initialAttachments: [],
+      sendAsAddresses: [],
+      accountSignatureHtml: "",
+      sentWithFooterHtml: "",
+      replyingToEmail: {
+        mailboxDraft: {
+          textHtml:
+            '<div>New reply</div><div class="gmail_quote">Original message</div>',
+        },
+      },
+    });
+    expect(draft.editableHtml).toContain("New reply");
+    expect(draft.editableHtml).not.toContain("Original message");
+    expect(draft.quotedHtml).toContain("Original message");
+  });
+  it("uses the plain text fallback for a provider draft with empty HTML", () => {
+    const { draft } = createInitialComposeContent({
+      initialAttachments: [],
+      sendAsAddresses: [],
+      accountSignatureHtml: "",
+      sentWithFooterHtml: "",
+      replyingToEmail: {
+        mailboxDraft: { textHtml: "<p><br></p>", textPlain: "Recovered text" },
+      },
+    });
+    expect(draft.editableHtml).toContain("Recovered text");
+  });
+
   it("gives a new reply the account signature followed by the footer", () => {
     const content = createInitialComposeContent({
       initialAttachments: [],

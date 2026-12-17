@@ -44,6 +44,7 @@ it("raises a draft above older conversations and restores message order when cle
   saveMessageDraft(local, "a", "Draft\nreply", 3000);
   const items = conversationsWithDrafts([b, a], readMessageDrafts(local));
   expect(items.map((x) => x.id)).toEqual(["a", "b"]);
+  expect(items[1]).toBe(b);
   expect(items[0].preview).toBe("Draft reply");
   expect(items[0].time).toBe(new Date(3000).toISOString());
   expect(a.preview).toBe("Old message");

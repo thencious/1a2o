@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
+import { identifyMonitoredAccount } from "@/utils/monitoring";
 import {
   captureException,
   checkCommonErrors,
@@ -78,11 +78,7 @@ export async function processHistoryForUser({
     hasAiAccess: userHasAiAccess,
   } = validation.data;
 
-  Sentry.setTag("emailAccountId", validatedEmailAccount.id);
-  Sentry.setUser({
-    id: validatedEmailAccount.userId,
-    email: validatedEmailAccount.email,
-  });
+  identifyMonitoredAccount(validatedEmailAccount);
 
   const accountProvider =
     validatedEmailAccount.account?.provider || "microsoft";

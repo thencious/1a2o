@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/utils/__mocks__/prisma";
+import prisma, { runBatch } from "@/utils/__mocks__/prisma";
 import { updateEmailAccountRoleAction } from "./email-account";
 
 vi.mock("@/utils/prisma");
@@ -32,10 +32,8 @@ describe("updateEmailAccountRoleAction", () => {
         userId: "user-1",
         provider: "google",
       },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
-    prisma.$transaction.mockImplementation(async (operations) =>
-      Promise.all(operations as Promise<unknown>[]),
-    );
+    });
+    prisma.$transaction.mockImplementation(runBatch);
     prisma.emailAccount.update.mockResolvedValue({
       id: "email-account-1",
     } as any);

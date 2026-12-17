@@ -1,13 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mockDeep } from "vitest-mock-extended";
 import type { CalendarConnection } from "@/generated/prisma/client";
 import { createTestLogger } from "@/__tests__/helpers";
 import prisma from "@/utils/__mocks__/prisma";
-import {
-  fetchGoogleCalendars,
-  getCalendarOAuth2Client,
-} from "@/utils/calendar/client";
+import { fetchGoogleCalendars } from "@/utils/calendar/client";
 import { CALENDAR_STATE_COOKIE_NAME } from "@/utils/calendar/constants";
 import { handleCalendarCallback } from "@/utils/calendar/handle-calendar-callback";
 import { createGoogleCalendarProvider } from "@/utils/calendar/providers/google";
@@ -24,13 +20,33 @@ vi.mock("@/utils/auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { id: "user-id" } }),
 }));
 vi.mock("@/utils/redis/oauth-code");
-vi.mock("@/utils/calendar/client");
+const googleAuth = vi.hoisted(() => ({
+  getToken:
+    vi.fn<
+      (code: string) => Promise<{
+        tokens: {
+          access_token?: string;
+          refresh_token?: string | null;
+          expiry_date?: number;
+          id_token?: string;
+          scope?: string;
+        };
+        res: null;
+      }>
+    >(),
+  verifyIdToken:
+    vi.fn<() => Promise<{ getPayload: () => { email: string } }>>(),
+}));
+vi.mock("@/utils/calendar/client", () => ({
+  getCalendarOAuth2Client: () => googleAuth,
+  fetchGoogleCalendars: vi.fn(),
+  getCalendarClientWithRefresh: vi.fn(),
+}));
 vi.mock("@/utils/google/oauth", () => ({
   isGoogleOauthEmulationEnabled: () => false,
 }));
 
 const logger = createTestLogger();
-const googleAuth = mockDeep<ReturnType<typeof getCalendarOAuth2Client>>();
 const code = "calendar-authorization-code";
 const expiresAt = new Date("2026-10-01T12:00:00.000Z");
 const connection: CalendarConnection = {
@@ -51,11 +67,10 @@ describe("handleCalendarCallback", () => {
     vi.clearAllMocks();
     vi.mocked(getOAuthCodeResult).mockResolvedValue(null);
     vi.mocked(acquireOAuthCodeLock).mockResolvedValue(true);
-    prisma.emailAccount.findFirst.mockResolvedValue(
-      mockDeep({ id: connection.emailAccountId }),
-    );
+    prisma.emailAccount.findFirst.mockResolvedValue({
+      id: connection.emailAccountId,
+    });
     prisma.calendarConnection.findFirst.mockResolvedValue(connection);
-    vi.mocked(getCalendarOAuth2Client).mockReturnValue(googleAuth);
     googleAuth.getToken.mockResolvedValue({
       tokens: {
         access_token: "fresh-access-token",
@@ -65,9 +80,9 @@ describe("handleCalendarCallback", () => {
       },
       res: null,
     });
-    googleAuth.verifyIdToken.mockResolvedValue(
-      mockDeep({ getPayload: () => ({ email: connection.email }) }),
-    );
+    googleAuth.verifyIdToken.mockResolvedValue({
+      getPayload: () => ({ email: connection.email }),
+    });
   });
 
   it("keeps the existing connection when editing consent omits write access", async () => {

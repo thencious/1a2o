@@ -3,7 +3,7 @@ import { checkColdEmailGuards, isColdEmail } from "./is-cold-email";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import type { EmailForLLM } from "@/utils/types";
 import { GroupItemType } from "@/generated/prisma/enums";
-import { env } from "@/env";
+import { env as appEnv } from "@/env";
 import prisma from "@/utils/__mocks__/prisma";
 import { extractEmailAddress } from "@/utils/email";
 import { createGenerateObject } from "@/utils/llms";
@@ -11,6 +11,10 @@ import { decideColdEmail } from "@/utils/decision-model/cold-email";
 import { runDecisionModelOrFallback } from "@/utils/decision-model/decision-model";
 
 const logger = createTestLogger();
+const env = vi.hoisted<{
+  WHITELIST_FROM?: string;
+  DECISION_MODEL_COLD_EMAIL_ENABLED: boolean;
+}>(() => ({ DECISION_MODEL_COLD_EMAIL_ENABLED: false }));
 
 vi.mock("@/utils/prisma");
 
@@ -18,7 +22,15 @@ vi.mock("@/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/env")>();
   return {
     ...actual,
-    env: { ...actual.env },
+    env: {
+      ...actual.env,
+      get WHITELIST_FROM() {
+        return env.WHITELIST_FROM;
+      },
+      get DECISION_MODEL_COLD_EMAIL_ENABLED() {
+        return env.DECISION_MODEL_COLD_EMAIL_ENABLED;
+      },
+    },
   };
 });
 
@@ -237,7 +249,7 @@ describe("isColdEmail", () => {
       logger,
       email: {
         id: "msg-application-notification",
-        from: env.RESEND_FROM_EMAIL,
+        from: appEnv.RESEND_FROM_EMAIL,
         to: "user@customer.test",
         subject: "Product update",
         content: "Here is the latest product update.",

@@ -1,4 +1,4 @@
-import type { EmailAccountWithAI } from "@/utils/llms/types";
+import type { EmailAccountForDrafting } from "@/utils/ai/choose-rule/choose-args";
 import type { EmailForLLM } from "@/utils/types";
 import type { EmailProvider } from "@/utils/email/types";
 import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
@@ -221,8 +221,8 @@ type AccountWithEmailAccount = {
 };
 
 export function getEmailAccount(
-  overrides: Partial<EmailAccountWithAI> = {},
-): EmailAccountWithAI {
+  overrides: Partial<EmailAccountForDrafting> = {},
+): EmailAccountForDrafting {
   return {
     id: "email-account-id",
     userId: "user1",
@@ -232,7 +232,7 @@ export function getEmailAccount(
     sensitiveDataPolicy: overrides.sensitiveDataPolicy ?? "ALLOW",
     timezone: null,
     calendarBookingLink: null,
-    draftReplyConfidence: overrides.draftReplyConfidence ?? "MEDIUM",
+    draftReplyConfidence: overrides.draftReplyConfidence ?? "ALL_EMAILS",
     user: {
       aiModel: null,
       aiProvider: null,
@@ -342,6 +342,11 @@ export function getAction(overrides: Partial<Action> = {}): Action {
     updatedAt: new Date(),
     type: overrides.type ?? ActionType.LABEL,
     ruleId: "rule-id",
+    emailAccountId: "email-account-id",
+    messagingChannelEmailAccountId: null,
+    integrationName: null,
+    integrationToolName: null,
+    integrationArgs: null,
     to: null,
     subject: null,
     label: null,

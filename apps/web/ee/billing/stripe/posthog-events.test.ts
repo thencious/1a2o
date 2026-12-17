@@ -1,4 +1,4 @@
-import type Stripe from "stripe";
+import { subscriptionEvent } from "@/__tests__/stripe-events";
 import { describe, expect, it, vi } from "vitest";
 import { getStripeTrialStartedProperties } from "./posthog-events";
 
@@ -111,7 +111,7 @@ describe("getStripeTrialStartedProperties - subscription.updated guards", () => 
         },
         previous_attributes: {
           // status not changed in this update
-          current_period_end: 1_700_000_000,
+          billing_cycle_anchor: 1_700_000_000,
         },
       },
     });
@@ -119,25 +119,3 @@ describe("getStripeTrialStartedProperties - subscription.updated guards", () => 
     expect(getStripeTrialStartedProperties(event)).toBeNull();
   });
 });
-
-function subscriptionEvent(overrides: Partial<Stripe.Event>): Stripe.Event {
-  return {
-    id: "evt_test",
-    type: "customer.subscription.created",
-    object: "event",
-    api_version: "2025-03-31.basil",
-    created: 1,
-    livemode: false,
-    pending_webhooks: 0,
-    request: { id: null, idempotency_key: null },
-    data: {
-      object: {
-        id: "sub_test",
-        status: "incomplete",
-        trial_end: null,
-      },
-      previous_attributes: {},
-    },
-    ...overrides,
-  } as Stripe.Event;
-}

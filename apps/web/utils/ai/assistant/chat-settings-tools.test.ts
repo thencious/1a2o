@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { executeTool } from "@/__tests__/tool-execution";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 import {
   DigestStatus,
+  SystemType,
+  MessagingProvider,
   MessagingRoutePurpose,
   MessagingRouteTargetType,
 } from "@/generated/prisma/enums";
@@ -65,13 +68,13 @@ const baseAccountSnapshot = {
   rules: [
     {
       name: "Newsletter",
-      systemType: "NEWSLETTER",
+      systemType: SystemType.NEWSLETTER,
       enabled: true,
       actions: [{ id: "action-digest-1" }],
     },
     {
       name: "Marketing",
-      systemType: "MARKETING",
+      systemType: SystemType.MARKETING,
       enabled: true,
       actions: [],
     },
@@ -84,7 +87,7 @@ const baseAccountSnapshot = {
     nextRunAt: new Date("2026-02-21T09:00:00.000Z"),
     messagingChannelId: "c000000000000000000000000",
     messagingChannel: {
-      provider: "SLACK",
+      provider: MessagingProvider.SLACK,
       teamName: "Acme",
       routes: [slackRulesRoute, slackScheduledCheckInsRoute],
     },
@@ -92,7 +95,7 @@ const baseAccountSnapshot = {
   messagingChannels: [
     {
       id: "c000000000000000000000000",
-      provider: "SLACK",
+      provider: MessagingProvider.SLACK,
       teamName: "Acme",
       isConnected: true,
       accessToken: "token-1",
@@ -112,7 +115,10 @@ const baseAccountSnapshot = {
 describe("chat settings tools", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetUserPremium.mockResolvedValue({});
+    mockGetUserPremium.mockResolvedValue({
+      lemonSqueezyRenewsAt: null,
+      stripeSubscriptionStatus: "active",
+    });
     mockIsActivePremium.mockReturnValue(true);
     prisma.automationJob.findUnique.mockResolvedValue(
       baseAccountSnapshot.automationJob,
@@ -122,7 +128,7 @@ describe("chat settings tools", () => {
       status: DigestStatus.SENT,
       sentAt: new Date("2026-02-20T09:05:00.000Z"),
       updatedAt: new Date("2026-02-20T09:05:00.000Z"),
-    } as never);
+    });
   });
 
   it("returns writable and read-only capability metadata", async () => {
@@ -135,7 +141,8 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({});
+    const result = await executeTool(toolInstance, {});
+    assert.isDefined(result.capabilities);
 
     expect(result).toMatchObject({
       snapshotVersion: "2026-07-30",
@@ -194,7 +201,7 @@ describe("chat settings tools", () => {
         includedRules: [
           {
             name: "Newsletter",
-            systemType: "NEWSLETTER",
+            systemType: SystemType.NEWSLETTER,
             enabled: true,
           },
         ],
@@ -259,7 +266,8 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({});
+    const result = await executeTool(toolInstance, {});
+    assert.isDefined(result.capabilities);
 
     expect(result).not.toHaveProperty("writablePaths");
   });
@@ -274,12 +282,12 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({});
+    const result = await executeTool(toolInstance, {});
+    assert.isDefined(result.capabilities);
 
-    const personalInstructionsCapability = result.capabilities.find(
-      (c) => c.path === "assistant.personalInstructions.about",
+    expect(result.capabilities).not.toContainEqual(
+      expect.objectContaining({ path: "assistant.personalInstructions.about" }),
     );
-    expect(personalInstructionsCapability).toBeUndefined();
   });
 
   it("applies deduped settings updates with last-write-wins semantics", async () => {
@@ -293,7 +301,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.multiRuleSelection.enabled",
@@ -320,6 +328,7 @@ describe("chat settings tools", () => {
     expect(result).toMatchObject({
       success: true,
     });
+    assert("appliedChanges" in result);
     expect(result.appliedChanges).toHaveLength(2);
   });
 
@@ -337,7 +346,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.attachmentFiling.prompt",
@@ -372,7 +381,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.meetingBriefs.minutesBefore",
@@ -400,7 +409,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.scheduledCheckIns.config",
@@ -438,7 +447,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.scheduledCheckIns.config",
@@ -476,7 +485,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.scheduledCheckIns.config",
@@ -513,7 +522,8 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({});
+    const result = await executeTool(toolInstance, {});
+    assert.isDefined(result.capabilities);
     const scheduledCheckInsCapability = result.capabilities.find(
       (capability) => capability.path === "assistant.scheduledCheckIns",
     );
@@ -543,7 +553,7 @@ describe("chat settings tools", () => {
     prisma.automationJob.findUnique.mockResolvedValue(null);
     prisma.messagingChannel.findUnique.mockResolvedValue({
       id: "c000000000000000000000000",
-      provider: "SLACK",
+      provider: MessagingProvider.SLACK,
       isConnected: true,
       accessToken: "token-1",
       providerUserId: "U123",
@@ -559,7 +569,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.scheduledCheckIns.config",
@@ -611,7 +621,7 @@ describe("chat settings tools", () => {
       ...baseAccountSnapshot.automationJob,
       messagingChannelId: "channel-stale",
       messagingChannel: {
-        provider: "SLACK",
+        provider: MessagingProvider.SLACK,
         teamName: "Acme",
         routes: [
           {
@@ -631,7 +641,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.scheduledCheckIns.config",
@@ -668,7 +678,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    await toolInstance.execute({
+    await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.draftKnowledgeBase.update",
@@ -718,7 +728,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.attachmentFiling.enabled",
@@ -752,7 +762,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.draftKnowledgeBase.update",
@@ -782,7 +792,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.draftKnowledgeBase.delete",
@@ -819,7 +829,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.meetingBriefs.minutesBefore",
@@ -842,7 +852,7 @@ describe("chat settings tools", () => {
       logger,
     });
 
-    const result = await toolInstance.execute({
+    const result = await executeTool(toolInstance, {
       changes: [
         {
           path: "assistant.meetingBriefs.enabled",

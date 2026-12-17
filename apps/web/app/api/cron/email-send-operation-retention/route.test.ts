@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { captureExceptionMock, deleteExpiredMock } = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ describe("email send operation retention cron route", () => {
 
   it("rejects requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request(
+      new NextRequest(
         "http://localhost:3000/api/cron/email-send-operation-retention",
       ),
     );
@@ -44,7 +45,7 @@ describe("email send operation retention cron route", () => {
 
   it("deletes expired operations for an authorized GET request", async () => {
     const response = await GET(
-      new Request(
+      new NextRequest(
         "http://localhost:3000/api/cron/email-send-operation-retention",
         { headers: { authorization: "Bearer cron-secret" } },
       ),
@@ -57,7 +58,7 @@ describe("email send operation retention cron route", () => {
 
   it("rejects POST requests without the cron secret", async () => {
     const response = await POST(
-      new Request(
+      new NextRequest(
         "http://localhost:3000/api/cron/email-send-operation-retention",
         {
           method: "POST",
@@ -73,7 +74,7 @@ describe("email send operation retention cron route", () => {
 
   it("deletes expired operations for an authorized POST request", async () => {
     const response = await POST(
-      new Request(
+      new NextRequest(
         "http://localhost:3000/api/cron/email-send-operation-retention",
         {
           method: "POST",

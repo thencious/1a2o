@@ -1,3 +1,4 @@
+import { shortDateFormatter } from "./short-date";
 import { format } from "date-fns/format";
 import { formatDistanceToNow } from "date-fns/formatDistanceToNow";
 import { isSameDay } from "date-fns/isSameDay";
@@ -266,26 +267,4 @@ function getNextZonedMidnight(date: Date, timezone: string) {
     0,
     timezone,
   );
-}
-
-const shortDateFormats = {
-  // Numeric hours avoid leading zeros (3:44 PM, not 03:44 PM).
-  time: { hour: "numeric", minute: "2-digit" },
-  date: { month: "short", day: "numeric" },
-  dateWithYear: { month: "short", day: "numeric", year: "numeric" },
-} satisfies Record<string, Intl.DateTimeFormatOptions>;
-// Mail lists format a date per row on every render, and building an Intl
-// formatter each time dominated that cost.
-const shortDateFormatters = new Map<
-  keyof typeof shortDateFormats,
-  Intl.DateTimeFormat
->();
-
-function shortDateFormatter(kind: keyof typeof shortDateFormats) {
-  let formatter = shortDateFormatters.get(kind);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(undefined, shortDateFormats[kind]);
-    shortDateFormatters.set(kind, formatter);
-  }
-  return formatter;
 }

@@ -215,7 +215,9 @@ describe("calculateRetryDelay", () => {
     },
   ])("uses exponential backoff for $name", ({ args, expectedDelays }) => {
     for (const [index, expectedDelay] of expectedDelays.entries()) {
-      expect(calculateRetryDelay(...args, index + 1)).toBe(expectedDelay);
+      expect(calculateRetryDelay(args[0], args[1], args[2], index + 1)).toBe(
+        expectedDelay,
+      );
     }
   });
 });

@@ -1,3 +1,4 @@
+import { assistantAccount } from "./assistant-account";
 import type { ModelMessage } from "ai";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -83,22 +84,7 @@ vi.mock("@/env", async () => {
 });
 
 const baseAccountSnapshot = {
-  id: "email-account-1",
-  email: "user@test.com",
-  timezone: "America/Los_Angeles",
-  about: "Keep replies concise.",
-  multiRuleSelectionEnabled: false,
-  meetingBriefingsEnabled: true,
-  meetingBriefingsMinutesBefore: 240,
-  meetingBriefsSendEmail: true,
-  filingEnabled: false,
-  filingPrompt: null,
-  writingStyle: "Friendly",
-  signature: "Best,\nUser",
-  includeReferralSignature: false,
-  followUpAwaitingReplyDays: 3,
-  followUpNeedsReplyDays: 2,
-  followUpAutoDraftEnabled: true,
+  ...assistantAccount(),
   digestSchedule: null,
   rules: [],
   automationJob: null,

@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React from "react";
 import {
   cleanup,
@@ -19,14 +20,7 @@ const mockUseDriveSourceChildren = vi.fn();
 
 (globalThis as { React?: typeof React }).React = React;
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-(globalThis as { ResizeObserver?: typeof MockResizeObserver }).ResizeObserver =
-  MockResizeObserver;
+stubResizeObserver();
 
 vi.mock("@/hooks/useDriveConnections", () => ({
   useDriveConnections: () => mockUseDriveConnections(),

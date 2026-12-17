@@ -21,9 +21,14 @@ describe("parsedMessageMetadata", () => {
       subject: "Hello",
       snippet: "Hi",
       labelIds: ["INBOX", "UNREAD", "STARRED", "CATEGORY_UPDATES", "Label_2"],
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       inline: [],
-    } as ParsedMessage);
+    });
     expect(metadata.roles).toEqual(["inbox"]);
     expect(metadata.read).toBe(false);
     expect(metadata.starred).toBe(true);
@@ -43,9 +48,14 @@ describe("parsedMessageMetadata", () => {
       externalUrl: "https://outlook.office.com/mail/deeplink/read/m2",
       inboxSection: "focused",
       labelIds: ["UNREAD"],
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       inline: [],
-    } as ParsedMessage);
+    });
     expect(metadata.roles).toEqual(["inbox"]);
     expect(metadata.read).toBe(false);
     expect(metadata.externalUrl).toBe(
@@ -64,13 +74,14 @@ describe("parsedMessageMetadata", () => {
       snippet: "Hi",
       labelIds: ["INBOX"],
       headers: {
+        subject: "Hello",
         from: '"Lovelace, Ada" <ada@example.com>',
         to: "me@example.com",
         cc: '"Hopper, Grace" <grace@example.com>, "Turing, Alan" <alan@example.com>',
         date: "",
       },
       inline: [],
-    } as ParsedMessage);
+    });
     expect(metadata.cc).toEqual([
       '"Hopper, Grace" <grace@example.com>',
       '"Turing, Alan" <alan@example.com>',
@@ -83,10 +94,17 @@ describe("parsedMessageMetadata", () => {
       threadId: "t2a",
       historyId: "1",
       date: "2026-01-01T00:00:00.000Z",
+      subject: "Hello",
+      snippet: "Hi",
       hasAttachment: true,
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       inline: [],
-    } as ParsedMessage);
+    });
     expect(metadata.hasAttachments).toBe(true);
   });
 
@@ -100,9 +118,14 @@ describe("parsedMessageMetadata", () => {
       subject: "Hello",
       snippet: "Hi",
       labelIds: ["ARCHIVE", "UNREAD"],
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       inline: [],
-    } as ParsedMessage);
+    });
     expect(metadata.roles).toEqual([]);
     expect(metadata.read).toBe(false);
   });
@@ -125,7 +148,7 @@ describe("parsedMessageBodyObservation", () => {
       ],
     } as ParsedMessage);
     expect(observation?.html).toBe("<p>Usable content</p>");
-    expect(observation?.attachments[0].contentId).toBeNull();
+    expect(observation?.attachments?.[0]?.contentId).toBeNull();
     expect(() => bodyObservationSchema.parse(observation)).not.toThrow();
   });
 
@@ -144,7 +167,9 @@ describe("parsedMessageBodyObservation", () => {
         },
       ],
     } as unknown as ParsedMessage);
-    expect(observation?.attachments[0].filename.startsWith("xxx")).toBe(true);
+    expect(observation?.attachments?.[0]?.filename.startsWith("xxx")).toBe(
+      true,
+    );
     expect(() => bodyObservationSchema.parse(observation)).not.toThrow();
   });
 
@@ -154,7 +179,12 @@ describe("parsedMessageBodyObservation", () => {
       threadId: "inline-thread",
       historyId: "5",
       date: "2026-01-01T00:00:00.000Z",
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       textHtml: '<img src="cid:logo@example.test">',
       inline: [
         {
@@ -193,7 +223,12 @@ describe("parsedMessageBodyObservation", () => {
       subject: "Hello",
       snippet: "Hi",
       labelIds: ["INBOX"],
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Hello",
+        date: "",
+      },
       textHtml: "<p>Hi</p>",
       attachments: [
         {
@@ -244,9 +279,14 @@ describe("parsedMessageBodyObservation", () => {
             },
           },
         ],
-        headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+        headers: {
+          from: "ada@example.com",
+          to: "me@example.com",
+          subject: "Invite",
+          date: "",
+        },
         inline: [],
-      } as ParsedMessage),
+      }),
     ).toEqual({
       key: { accountId: "acc-1", messageId: "m3" },
       version: "4",

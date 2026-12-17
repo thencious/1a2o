@@ -43,7 +43,7 @@ describe("updateAiSettingsAction", () => {
     prisma.user.findUnique.mockResolvedValue({
       aiProvider: Provider.OPEN_AI,
       aiApiKey: "stored-api-key",
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     prisma.user.updateMany.mockResolvedValue({ count: 1 } as never);
     mockEnv.NEXT_PUBLIC_AI_MODEL_SETTINGS_DISABLED = false;
     mockEnv.NEXT_PUBLIC_SENSITIVE_DATA_POLICY_LOCKED = false;
@@ -106,7 +106,7 @@ describe("updateSensitiveDataPolicyAction", () => {
         userId: "user-1",
         provider: "google",
       },
-    } as Awaited<ReturnType<typeof prisma.emailAccount.findUnique>>);
+    });
   });
 
   it("saves the account-level policy when deployment policy is editable", async () => {

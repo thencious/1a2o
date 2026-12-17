@@ -75,6 +75,8 @@ function createThread(labelIdsByMessage: string[][]): ListThread {
     snippet: "snippet",
     plan: undefined,
     plans: [],
+    messageIds: labelIdsByMessage.map((_, index) => `message-${index}`),
+    participantMessages: undefined,
     messages: labelIdsByMessage.map((labelIds, index) => ({
       id: `message-${index}`,
       threadId: "thread",
@@ -83,7 +85,14 @@ function createThread(labelIdsByMessage: string[][]): ListThread {
       date: "0",
       internalDate: "0",
       labelIds,
-      headers: { subject: "Subject" },
+      headers: {
+        from: "a@example.com",
+        to: "b@example.com",
+        date: "0",
+        subject: "Subject",
+      },
+      hasAttachment: false,
+      parentFolderId: undefined,
     })),
   };
 }

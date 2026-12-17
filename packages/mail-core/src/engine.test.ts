@@ -199,6 +199,19 @@ describe("mail engine idle catch-up scheduling", () => {
     await harness.engine.close();
   });
 
+  it("reads idle account state once per pass and leaves sleeping folders alone", async () => {
+    const harness = idleCatchUpHarness({ streamIds: folderIds(20) });
+    await harness.engine.runUntil(10_000);
+    const accounts = vi.spyOn(harness.store, "readAccountSyncStates");
+    const scans = vi.spyOn(harness.store, "readBootstrapScan");
+    harness.advance(250);
+    await harness.engine.runUntil(10_250);
+    expect(accounts).toHaveBeenCalledTimes(1);
+    expect(scans).not.toHaveBeenCalled();
+    expect(harness.readChangeStreams).toEqual(folderIds(20));
+    await harness.engine.close();
+  });
+
   it("does not claim work once the deadline passes while yielding", async () => {
     const harness = idleCatchUpHarness({ streamIds: ["inbox"] });
     const claimWork = vi.spyOn(harness.store, "claimWork");

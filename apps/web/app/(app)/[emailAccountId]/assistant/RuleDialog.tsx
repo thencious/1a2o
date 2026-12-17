@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { RuleForm } from "./RuleForm";
+import dynamic from "next/dynamic";
+import { Loading } from "@/components/Loading";
 import type { CreateRuleBody } from "@/utils/actions/rule.validation";
 import { useDialogState } from "@/hooks/useDialogState";
 import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
@@ -19,18 +20,25 @@ import type { RulesResponse } from "@/app/api/user/rules/route";
 import { SUPPORT_EMAIL } from "@/utils/branding";
 import { RuleLoader } from "./RuleLoader";
 
+// Mail and Chat offer rule creation without needing the workflow editor
+// until its dialog actually mounts.
+const RuleForm = dynamic(
+  () => import("./RuleForm").then((module) => module.RuleForm),
+  { loading: Loading },
+);
+
 interface RuleDialogProps {
   duplicateRule?: RulesResponse[number];
   editMode?: boolean;
   initialRule?: Partial<CreateRuleBody>;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: () => void;
   onWorkspaceTrigger?: (
     trigger: Trigger,
     name: string,
     prompt?: string,
   ) => void;
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess?: () => void;
   ruleId?: string;
 }
 

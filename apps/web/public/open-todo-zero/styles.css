@@ -665,151 +665,17 @@ body.is-dragging * {
   overflow: visible;
   background: #1b1b1b;
 }
-.toastui-editor-dark.toastui-editor-defaultUI {
+.editor-plain {
+  flex: 1;
   min-height: 0;
-  font-family: inherit;
-  border: 0;
-}
-.toastui-editor-dark .toastui-editor-defaultUI-toolbar {
-  height: 37px;
-  padding: 3px 8px;
-  background: #1e1e1e;
-  border-bottom: 1px solid #303030;
-  border-radius: 4px 4px 0 0;
-}
-.toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-group {
-  margin-top: 0;
-}
-.toastui-editor-defaultUI-toolbar button {
-  height: 28px;
-  margin-top: 0;
-}
-.toastui-editor-dark .toastui-editor-toolbar-icons {
-  border-color: transparent;
-  filter: grayscale(1);
-}
-.toastui-editor-dark .toastui-editor-toolbar-icons:not(:disabled):hover {
-  background-color: #333;
-  border-color: #333;
-}
-.toastui-editor-dark .toastui-editor-toolbar-divider {
-  margin-top: 6px;
-  background: #3a3a3a;
-}
-.toastui-editor-dark .toastui-editor-md-container,
-.toastui-editor-dark .toastui-editor-ww-container {
-  background: #1b1b1b;
-}
-.toastui-editor-dark .toastui-editor-main {
-  color: #ddd;
-}
-.toastui-editor-dark .toastui-editor-main .toastui-editor-contents {
-  padding: 15px 20px 35px;
-  font-family:
-    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 1.8;
-  color: #d0d0d0;
-}
-.toastui-editor-dark .toastui-editor-contents p {
-  line-height: 1.8;
+  padding: 20px 24px;
+  font: 14px / 1.6 monospace;
   color: inherit;
-}
-.toastui-editor-dark .toastui-editor-contents h1,
-.toastui-editor-dark .toastui-editor-contents h2,
-.toastui-editor-dark .toastui-editor-contents h3 {
-  padding: 0;
-  margin: 18px 0 9px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: #eee;
+  resize: none;
+  background: transparent;
   border: 0;
 }
-.toastui-editor-dark .toastui-editor-contents h1 {
-  font-size: 24px;
-}
-.toastui-editor-dark .toastui-editor-contents h2 {
-  font-size: 20px;
-}
-.toastui-editor-dark .toastui-editor-contents h3 {
-  font-size: 16px;
-}
-.toastui-editor-dark .toastui-editor-contents blockquote {
-  color: #aaa;
-  border-color: #555;
-}
-.toastui-editor-dark .toastui-editor-contents a {
-  color: #d8d8d8;
-  text-decoration: underline;
-}
-.toastui-editor-dark .toastui-editor-contents code {
-  color: #dedede;
-  background: #303030;
-}
-.toastui-editor-dark .toastui-editor-contents pre {
-  background: #141414;
-  border-color: #333;
-}
-.toastui-editor-dark .toastui-editor-contents pre code {
-  color: #ccc;
-  background: transparent;
-}
-.toastui-editor-dark .ProseMirror {
-  caret-color: #eee;
-  outline: none;
-}
-.toastui-editor-dark .toastui-editor-contents .task-list-item:before {
-  filter: grayscale(1);
-}
-.toastui-editor-dark .toastui-editor-contents hr {
-  border-color: #444;
-}
-.toastui-editor-dark .toastui-editor-popup {
-  color: #ddd;
-  background: #252525;
-  border-color: #444;
-}
-.toastui-editor-dark .toastui-editor-popup input {
-  color: #ddd;
-  background: #191919;
-  border-color: #555;
-}
-.toastui-editor-dark .toastui-editor-popup-body label {
-  color: #bbb;
-}
-.toastui-editor-dark .toastui-editor-popup button {
-  filter: grayscale(1);
-}
-.toastui-editor-dark .toastui-editor-md-tab-container,
-.toastui-editor-mode-switch,
-.source-mode .toastui-editor-md-preview,
-.source-mode .toastui-editor-md-splitter {
-  display: none !important;
-}
-.source-mode .toastui-editor-md-container .toastui-editor {
-  width: 100% !important;
-}
-.source-mode .toastui-editor-md-container .ProseMirror {
-  padding: 15px 18px;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.8;
-}
-.toastui-editor-ww-container,
-.toastui-editor-md-container {
-  scrollbar-color: #494949 transparent;
-  scrollbar-width: thin;
-}
-@media (max-width: 720px) {
-  .toastui-editor-dark .toastui-editor-main .toastui-editor-contents {
-    padding: 12px 14px 25px;
-    font-size: 14px;
-  }
-  .toastui-editor-dark .toastui-editor-defaultUI-toolbar {
-    padding-right: 4px;
-    padding-left: 4px;
-  }
-}
+
 .task-pane {
   display: flex;
   flex-direction: column;

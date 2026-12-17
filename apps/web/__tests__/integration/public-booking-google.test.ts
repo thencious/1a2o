@@ -10,8 +10,9 @@ import {
 import { auth, calendar } from "@googleapis/calendar";
 import { createEmulator, type Emulator } from "emulate";
 import prisma from "@/utils/__mocks__/prisma";
+import type { Booking } from "@/generated/prisma/client";
 import { createTestLogger } from "@/__tests__/helpers";
-import { getAvailablePort } from "@/__tests__/integration/helpers";
+import { getAvailablePort } from "./port";
 import {
   BookingLinkLocationType,
   BookingStatus,
@@ -206,11 +207,10 @@ function mockBookingConfig() {
     locationValue: "Conference room",
     minimumNoticeMinutes: 0,
     maxDaysAhead: 3650,
-    timezone: "UTC",
     emailAccountId: "email-account-id",
     destinationCalendarId: "calendar-row-id",
-    windows: [{ weekday: 1, startMinutes: 9 * 60, endMinutes: 11 * 60 }],
     availabilitySchedule: {
+      timezone: "UTC",
       windows: [{ weekday: 1, startMinutes: 9 * 60, endMinutes: 11 * 60 }],
     },
     emailAccount: {
@@ -249,17 +249,8 @@ function mockBookingConfig() {
   });
 }
 
-function bookingRecord(
-  overrides: Partial<ReturnType<typeof bookingRecordBase>>,
-) {
-  return {
-    ...bookingRecordBase(),
-    ...overrides,
-    bookingLink: {
-      ...bookingRecordBase().bookingLink,
-      ...overrides.bookingLink,
-    },
-  };
+function bookingRecord(overrides: Partial<Booking>) {
+  return { ...bookingRecordBase(), ...overrides };
 }
 
 function bookingRecordBase() {

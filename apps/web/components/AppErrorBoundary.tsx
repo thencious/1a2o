@@ -1,6 +1,6 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { AlertCircle, Home, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
@@ -53,8 +53,10 @@ export function AppErrorBoundary({
       searchParams,
     });
     // Correlate with the exception details without copying raw error text into Axiom.
-    const sentryEventId = Sentry.captureException(error, { extra: context });
-    setCapturedError({ error, eventId: sentryEventId });
+    const sentryEventId = monitoring?.captureException(error, {
+      extra: context,
+    });
+    if (sentryEventId) setCapturedError({ error, eventId: sentryEventId });
     logger.error("App error boundary triggered", {
       ...context,
       sentryEventId,

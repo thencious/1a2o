@@ -16,6 +16,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         email: EMAIL,
         messages: ["focused", "other", null].map((classification) => ({
           user_email: EMAIL,
+          from: { address: "ada@example.com" },
+          to_recipients: [{ address: EMAIL }],
+          is_read: false,
           subject: classification ?? "Unclassified",
           inference_classification: classification,
           body_content: "Inbox section fixture",

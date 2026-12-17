@@ -8,13 +8,17 @@ export const GET = withError("health", async (request) => {
   const healthApiKey = request.headers.get("x-health-api-key");
   const expectedKey = env.HEALTH_API_KEY;
 
-  // If no API key header provided, return simple OK for ALB/load balancer health checks
+  // Startup and load balancer checks need no credentials or database access.
+  // Identify the workspace so a different service on port 3000 can't pass.
   if (!healthApiKey) {
-    return NextResponse.json({ status: "ok" });
+    return NextResponse.json(
+      { status: "ok" },
+      {
+        headers: { "cache-control": "no-store", "x-workspace-app": "1a2o" },
+      },
+    );
   }
-
-  // If API key header provided but doesn't match, reject
-  if (expectedKey && healthApiKey !== expectedKey) {
+  if (!expectedKey || healthApiKey !== expectedKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -33,8 +37,6 @@ export const GET = withError("health", async (request) => {
       { status: 200 },
     );
   } catch (error) {
-    // If we can't query the database, the system is definitely unhealthy
-
     logger.error("Health check failed", { error });
 
     return NextResponse.json(

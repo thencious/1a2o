@@ -23,6 +23,7 @@ export async function runSqliteDriverContract(
     await assertSerializedWrites(driver);
     await assertTransactionalReadConsistency(driver);
     await assertParametersAndBlobs(driver);
+    await assertIndependentBindings(driver);
     const capabilities = await probeSqliteCapabilities(driver);
     if (!capabilities.savepoints) {
       throw new Error("SQLite savepoints are required for mailbox migrations");
@@ -125,6 +126,37 @@ async function assertParametersAndBlobs(driver: SqliteDriver) {
   if (bytes?.length !== 4 || bytes[3] !== 255) {
     throw new Error("driver did not round-trip binary parameters");
   }
+}
+
+export async function assertIndependentBindings(driver: SqliteDriver) {
+  await driver.write(async (tx) => {
+    await tx.exec(
+      "CREATE TABLE IF NOT EXISTS bindings(id INTEGER PRIMARY KEY, value TEXT NOT NULL)",
+    );
+    await tx.execute("DELETE FROM bindings");
+    const sql = "INSERT INTO bindings(id,value) VALUES(?,?)";
+    await tx.execute(sql, [1, "first"]);
+    let rejected = false;
+    try {
+      await tx.execute(sql, [1, "duplicate"]);
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw new Error("duplicate insert succeeded");
+    const result = await tx.execute(sql, [2, "second"]);
+    if (result.changedRows !== 1)
+      throw new Error("wrong change count after a failed statement");
+    const read = "SELECT value FROM bindings WHERE id=?";
+    const previous = await tx.query(read, [1]);
+    const next = await tx.query(read, [2]);
+    const missing = await tx.query(read, [null]);
+    if (
+      previous[0]?.value !== "first" ||
+      next[0]?.value !== "second" ||
+      missing.length
+    )
+      throw new Error("previous statement bindings or results leaked");
+  });
 }
 
 async function assertSavepoints(driver: SqliteDriver) {

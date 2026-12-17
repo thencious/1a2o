@@ -1,12 +1,12 @@
 "use client";
 
 import { GripVerticalIcon, PlusIcon } from "lucide-react";
-import { motion } from "motion/react";
 import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -72,6 +72,7 @@ export function FilterTabs({
   const stopTrackingRef = useRef<(() => void) | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  useTabMovement(tabsRef, drag?.order);
   const updateDrag = (next: DragState | null) => {
     dragRef.current = next;
     setDrag(next);
@@ -233,10 +234,8 @@ export function FilterTabs({
         return (
           <ContextMenu key={split.id}>
             <ContextMenuTrigger asChild>
-              <motion.button
+              <button
                 type="button"
-                layout={drag ? "position" : false}
-                transition={TAB_MOVE_TRANSITION}
                 data-split-tab={split.id}
                 style={split.style}
                 onClick={() => {
@@ -273,7 +272,7 @@ export function FilterTabs({
                     {countLabel}
                   </span>
                 ) : null}
-              </motion.button>
+              </button>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-44">
               <ContextMenuItem onSelect={() => onFocus(split.id)}>
@@ -339,7 +338,53 @@ type DragState = {
 };
 
 const DRAG_START_PX = 4;
-const TAB_MOVE_TRANSITION = { duration: 0.15, ease: "easeOut" } as const;
+// Positions are needed only during a reorder. Read layout once per change,
+// then animate the displaced buttons without disturbing pointer hit testing.
+function useTabMovement(
+  container: React.RefObject<HTMLElement | null>,
+  order?: string[],
+) {
+  const previous = useRef<Map<HTMLElement, { x: number; y: number }> | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const before = previous.current;
+    if (
+      !order ||
+      !container.current ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      previous.current = null;
+      return;
+    }
+    const positions = new Map<HTMLElement, { x: number; y: number }>();
+    for (const tab of container.current.querySelectorAll<HTMLElement>(
+      "[data-split-tab]",
+    )) {
+      positions.set(tab, { x: tab.offsetLeft, y: tab.offsetTop });
+    }
+    previous.current = positions;
+    if (!before) return;
+    const animations: Animation[] = [];
+    for (const [tab, to] of positions) {
+      const from = before.get(tab);
+      if (!from || !tab.animate || (to.x === from.x && to.y === from.y))
+        continue;
+      animations.push(
+        tab.animate(
+          [
+            { translate: `${from.x - to.x}px ${from.y - to.y}px` },
+            { translate: "0 0" },
+          ],
+          { duration: 150, easing: "ease-out" },
+        ),
+      );
+    }
+    return () => {
+      for (const animation of animations) animation.cancel();
+    };
+  }, [container, order]);
+}
 
 /**
  * The order with the dragged tab placed before or after the tab under the

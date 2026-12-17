@@ -13,7 +13,6 @@ import {
 import { syncPageSchema } from "@inboxzero/mail-core/sync";
 import { createEmailProviderMailboxSource } from "./source";
 import type { EmailProvider } from "@/utils/email/types";
-import type { ParsedMessage } from "@/utils/types";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/utils/email/local-mail-sync-budget", async (importOriginal) => ({
@@ -575,13 +574,18 @@ describe("createEmailProviderMailboxSource", () => {
       date: "2026-01-01T00:00:00.000Z",
       subject: "Invite",
       snippet: "A new event has been scheduled",
-      headers: { from: "ada@example.com", to: "me@example.com", date: "" },
+      headers: {
+        from: "ada@example.com",
+        to: "me@example.com",
+        subject: "Invite",
+        date: "",
+      },
       labelIds: ["INBOX"],
       textHtml: "<p>A new event has been scheduled</p>",
       textPlain: "A new event has been scheduled",
       isMeetingInvitation: true,
       inline: [],
-    } as ParsedMessage);
+    });
     const source = createEmailProviderMailboxSource({
       accountId: "acc-1",
       provider: {
@@ -868,7 +872,7 @@ describe("createEmailProviderMailboxSource", () => {
     expect(bootstrap.status).toBe("ok");
     if (bootstrap.status !== "ok") throw new Error("expected ok");
     const checkpoint = decodeMailboxSyncCursor(
-      bootstrap.value.catchUpFrom.checkpoint ?? "",
+      bootstrap.value.catchUpFrom?.checkpoint ?? "",
       "google",
     );
     expect(checkpoint).toMatchObject({
@@ -1249,7 +1253,11 @@ describe("createEmailProviderMailboxSource", () => {
       provider: {
         name: "google",
         localMailSyncStrategy: "history",
-        async getAttachmentStream(messageId, attachmentId, signal) {
+        async getAttachmentStream(
+          messageId: string,
+          attachmentId: string,
+          signal?: AbortSignal,
+        ) {
           expect(messageId).toBe("m1");
           expect(attachmentId).toBe("att-1");
           expect(signal).toBeDefined();

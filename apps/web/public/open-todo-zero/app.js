@@ -1,4 +1,3 @@
-/* Still — browser-local notes and tasks. Editor: TOAST UI (MIT). */
 (() => {
   const $ = (id) => document.getElementById(id);
   const { key } = window.WorkspaceRuntime.storage.tasks;
@@ -179,54 +178,13 @@
   const deletionHistory = [],
     redoDeletionHistory = [];
   const newTaskDrafts = { important: "", unimportant: "" };
-  const editor = new (window.WorkspaceEditor || toastui.Editor)({
+  const editor = window.WorkspaceRuntime.createEditor({
     el: $("editor-mount"),
-    height: "100%",
-    minHeight: "200px",
-    initialValue: "",
-    initialEditType: "wysiwyg",
-    previewStyle: "tab",
-    hideModeSwitch: true,
-    autofocus: false,
-    theme: "dark",
-    usageStatistics: false,
+    actions: $("task-editor-actions"),
+    sourceToggle: $("source-toggle"),
     placeholder: "Add task notes…",
-    toolbarItems: [
-      ["heading", "bold", "italic"],
-      ["ul", "ol", "task"],
-      ["link", "code", "quote"],
-    ],
-    linkAttributes: { target: "_blank", rel: "noopener noreferrer" },
-    customHTMLSanitizer: (html) => DOMPurify.sanitize(html),
+    label: "Notes",
   });
-  $("editor-mount")
-    .querySelector(".toastui-editor-defaultUI-toolbar")
-    .append($("task-editor-actions"));
-  $("editor-mount").addEventListener(
-    "keydown",
-    (event) => {
-      if (
-        event.isComposing ||
-        event.altKey ||
-        event.shiftKey ||
-        !event.ctrlKey ||
-        event.key.toLowerCase() !== "y" ||
-        !event.target.closest('[contenteditable="true"]')
-      )
-        return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      editor.exec("redo");
-    },
-    true,
-  );
-  $("editor-mount")
-    .querySelectorAll('[contenteditable="true"]')
-    .forEach((el) => {
-      el.setAttribute("aria-label", "Notes");
-      el.setAttribute("role", "textbox");
-      el.setAttribute("aria-multiline", "true");
-    });
   editor.on("change", () => {
     if (loadingEditor) return;
     const task = current();
@@ -374,7 +332,7 @@
     updateCountdowns();
     groupSignature = tasks.map((t) => `${t.id}:${taskSection(t)}`).join("|");
     if (focusedEditor && selected) {
-      focusNotes();
+      editor.focus();
       if (selection) editor.setSelection(...selection);
     }
     if (focusedRow && focusedRow.id === selected)
@@ -435,9 +393,8 @@
       task.completedAt ? "Reopen task" : "Complete task",
     );
     loadingEditor = true;
-    editor.setMarkdown("", false);
-    editor.setMarkdown(task.notes, false);
-    setSourceMode(false);
+    editor.resetMode?.();
+    editor.setMarkdown(task.notes);
     loadingEditor = false;
     updateWordCount();
   }
@@ -487,16 +444,6 @@
     const length = input.value.length;
     input.setSelectionRange(start ?? length, end ?? start ?? length);
     if (start == null) input.scrollLeft = input.scrollWidth;
-  }
-  function focusNotes() {
-    const mode = $("editor-mount").querySelector(".cm-editor")
-      ? ".cm-editor"
-      : editor.isMarkdownMode()
-        ? ".toastui-editor-md-container"
-        : ".toastui-editor-ww-container";
-    $("editor-mount")
-      .querySelector(`${mode} [contenteditable="true"]`)
-      ?.focus({ preventScroll: true });
   }
   function startTitleEdit(id) {
     if (!tasks.some((t) => t.id === id)) return;
@@ -764,15 +711,6 @@
       e.preventDefault();
     }
   });
-  function setSourceMode(on) {
-    editor.changeMode(on ? "markdown" : "wysiwyg", true);
-    $("source-toggle").setAttribute("aria-pressed", on);
-    $("source-toggle").classList.toggle("active", on);
-    $("source-toggle").title = on
-      ? "Return to formatted notes"
-      : "Show raw Markdown";
-    $("editor-mount").classList.toggle("source-mode", on);
-  }
   function updateWordCount() {
     const count = (current()?.notes.trim().match(/\S+/g) || []).length;
     $("word-count").textContent = `${count} ${count === 1 ? "word" : "words"}`;
@@ -964,14 +902,11 @@
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       confirmTitle();
-      focusNotes();
+      editor.focus();
     }
   });
   $("detail-status").addEventListener("click", () => toggleComplete(selected));
 
-  $("source-toggle").addEventListener("click", () =>
-    setSourceMode(!editor.isMarkdownMode()),
-  );
   $("update-ai").addEventListener("click", () => {
     if (!StillOpenRouter.isConnected()) {
       showMessage("Connect OpenRouter in settings to update AI.");
@@ -1084,7 +1019,7 @@
       return;
     }
     const editing =
-      'input,textarea,select,[contenteditable]:not([contenteditable="false"]),.toastui-editor-defaultUI';
+      'input,textarea,select,[contenteditable]:not([contenteditable="false"]),.workspace-markdown';
     const rowEditing = e.target.matches("[data-row-title]"),
       textEditing =
         (e.target.closest(editing) ||

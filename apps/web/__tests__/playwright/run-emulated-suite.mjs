@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import {
   fullSuites,
   selectChangedPlaywrightTargets,
@@ -210,19 +211,20 @@ function getRelativeSpecPath(specPath) {
 }
 
 function runPlaywright(args, extraEnv) {
-  const pnpmExecutable = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-  const pnpmArgs = ["exec", "playwright", ...args];
-  const command = [pnpmExecutable, ...pnpmArgs];
-
   if (dryRun) {
-    console.log(command.join(" "));
+    console.log(["pnpm", "exec", "playwright", ...args].join(" "));
     if (Object.keys(extraEnv).length) {
       console.log(JSON.stringify(extraEnv, null, 2));
     }
     return { status: 0 };
   }
 
-  const result = spawnSync(pnpmExecutable, pnpmArgs, {
+  // Invoke the installed CLI directly. This avoids a package manager startup per
+  // spec, and Windows cannot spawn a .cmd file without a command interpreter.
+  const cli = createRequire(path.resolve("package.json")).resolve(
+    "@playwright/test/cli",
+  );
+  const result = spawnSync(process.execPath, [cli, ...args], {
     env: { ...process.env, ...extraEnv },
     stdio: "inherit",
   });

@@ -5,17 +5,7 @@
   flex-direction: column;
   height: 100%;
 }
-.workspace-markdown .toastui-editor-defaultUI-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  height: auto;
-  min-height: 37px;
-}
-.workspace-markdown .toastui-editor-toolbar-group {
-  flex: none;
-}
-.workspace-markdown .toastui-editor-main {
+.workspace-markdown .editor-body {
   position: relative;
   flex: 1;
   height: auto;
@@ -48,8 +38,12 @@
 }
 .workspace-markdown .cm-content {
   position: relative;
+  max-width: calc(
+    var(--file-line-width) -
+    2 *
+    var(--workspace-editor-padding-x)
+  );
   min-height: 100%;
-  max-width: calc(var(--file-line-width) - 2 * var(--workspace-editor-padding-x));
   padding: var(--workspace-editor-padding-top) 0 80px;
 }
 .workspace-markdown .cm-scroller {
@@ -82,8 +76,8 @@
   .cm-editor[data-empty="true"]:not(.cm-focused)
   .cm-content::before {
   position: absolute;
-  top: var(--workspace-editor-padding-top);
   inset-inline: 0;
+  top: var(--workspace-editor-padding-top);
   color: #737373;
   pointer-events: none;
   content: attr(data-placeholder);
@@ -143,10 +137,10 @@
   display: grid;
   place-items: center;
   color: #ddd;
+  pointer-events: none;
   background: #242424e8;
   border: 2px dashed #777;
   border-radius: 6px;
-  pointer-events: none;
 }
 .workspace-file-drop[data-blocked="true"] {
   color: #a3a3a3;

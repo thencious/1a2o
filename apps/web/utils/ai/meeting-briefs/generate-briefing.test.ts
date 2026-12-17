@@ -174,7 +174,9 @@ describe("buildPrompt timezone handling", () => {
         { email: "other@example.com" },
       ],
       internalTeamMembers: [{ email: "colleague@company.com" }],
-      emailThreads: [{ id: "thread", messages: [reply] }],
+      emailThreads: [
+        { id: "thread", snippet: reply.snippet, messages: [reply] },
+      ],
       pastMeetings: [],
     };
     const prompt = buildPrompt(data, mockEmailAccount, []);

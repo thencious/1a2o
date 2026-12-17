@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import {
   aggregateDashboardData,
   loadHistoryEntries,
@@ -86,6 +86,7 @@ describe("aggregateDashboardData", () => {
 
     const view = data.views.find((item) => item.key === "commit-alpha");
     const suite = view?.suites[0];
+    assert.isDefined(suite);
     expect(suite.latestTests).toHaveLength(2);
     expect(suite.latestTests).toEqual(
       expect.arrayContaining([

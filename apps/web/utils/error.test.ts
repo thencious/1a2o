@@ -715,7 +715,9 @@ describe("checkCommonErrors", () => {
 type ActionErrorInput = Parameters<typeof getActionErrorMessage>[0];
 type ActionErrorOptions = Parameters<typeof getActionErrorMessage>[1];
 
-function createLlmRepairMetadata() {
+function createLlmRepairMetadata(): Parameters<
+  typeof attachLlmRepairMetadata
+>[1] {
   return {
     attempted: true,
     successful: false,
@@ -729,7 +731,7 @@ function createLlmRepairMetadata() {
     startsWithBracket: false,
     looksCodeFenced: false,
     candidateKindsTried: ["trimmed", "original"],
-  } as const;
+  };
 }
 
 function createAPICallError({
@@ -781,7 +783,17 @@ function createNoObjectGeneratedError({
     message: "No object generated: could not parse the response.",
     text,
     response: { id: "id", timestamp: new Date(), modelId: "test" },
-    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    usage: {
+      inputTokens: 1,
+      outputTokens: 1,
+      totalTokens: 2,
+      inputTokenDetails: {
+        noCacheTokens: 1,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+      outputTokenDetails: { textTokens: 1, reasoningTokens: 0 },
+    },
     finishReason,
   });
 }

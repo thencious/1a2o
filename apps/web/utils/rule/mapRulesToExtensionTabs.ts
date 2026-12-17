@@ -1,4 +1,3 @@
-import type { RulesResponse } from "@/app/api/user/rules/route";
 import { ActionType } from "@/generated/prisma/enums";
 import { normalizeLabelName } from "@/utils/label/normalize-label-name";
 
@@ -43,7 +42,11 @@ function labelToGmailSlug(label: string): string {
     .replace(/[^a-z0-9/-]/g, "");
 }
 
-export function mapRulesToExtensionTabs(rules: RulesResponse): SyncTab[] {
+type TabRule = {
+  enabled: boolean;
+  actions: readonly { type: ActionType; label?: string | null }[];
+};
+export function mapRulesToExtensionTabs(rules: readonly TabRule[]): SyncTab[] {
   const tabs: SyncTab[] = [];
   const seenLabels = new Set<string>();
 

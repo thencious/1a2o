@@ -116,7 +116,7 @@ describe("getStripeRefundState", () => {
             ],
           },
         },
-      } as Stripe.Invoice),
+      }),
     ).toEqual({
       status: "partially_refunded",
       refunded: true,
@@ -144,7 +144,7 @@ describe("getStripeRefundState", () => {
             ],
           },
         },
-      } as Stripe.Invoice),
+      }),
     ).toEqual({
       status: "refunded",
       refunded: true,

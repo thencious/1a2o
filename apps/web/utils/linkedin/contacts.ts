@@ -1,17 +1,14 @@
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { contactFiles } from "@/utils/contacts/files";
 import {
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+  readEncryptedJson,
+  writeEncryptedJson,
+} from "@/utils/storage/encrypted-json";
+import { runInSequence } from "@/utils/storage/files.mjs";
+import { readdir, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { encryptToken, decryptToken } from "@/utils/encryption";
 import { SafeError } from "@/utils/error";
 import type { ContactAccount } from "@/utils/beeper/contact-types";
 import { LinkedInSnapshotError, readLinkedInConnections } from "./snapshot";
@@ -35,7 +32,6 @@ const storedConnection = z.object({
 });
 const legacyRedirectMessage =
   "LinkedIn needs you to sign in or complete verification. Reconnect to continue; saved contacts are retained.";
-const locks = new Map<string, Promise<unknown>>();
 
 export async function linkedInContactsStatus(userId: string) {
   const saved = await read(userId);
@@ -299,13 +295,9 @@ export async function syncDueLinkedInContacts() {
     /^[a-f0-9]{64}\.json$/.test(name),
   )) {
     try {
-      const encoded = await readFile(resolve(directory(), name), "utf8");
-      if (!encoded.startsWith("v1:"))
-        throw new Error("Invalid encrypted connection");
-      const saved = storedConnection.parse(
-        JSON.parse(decryptToken(encoded) ?? "null"),
-      );
-      if (name !== `${digest(saved.userId)}.json`)
+      const source = resolve(directory(), name);
+      const saved = storedConnection.parse(await readEncryptedJson(source));
+      if (source !== file(saved.userId))
         throw new Error("Invalid connection owner");
       await syncLinkedInContacts(saved.userId);
       checked++;
@@ -320,45 +312,20 @@ function directory() {
   const root = localWorkspaceRoot();
   return resolve(root, ".context/linkedin-contacts");
 }
-function digest(value: string) {
-  return createHash("sha256").update(value).digest("hex");
-}
 function file(userId: string) {
-  return resolve(directory(), `${digest(userId)}.json`);
+  return contactFiles.linkedIn(userId);
 }
 async function read(userId: string) {
-  try {
-    const encoded = await readFile(file(userId), "utf8");
-    if (!encoded.startsWith("v1:"))
-      throw new Error("Unencrypted LinkedIn connection");
-    const saved = storedConnection.parse(
-      JSON.parse(decryptToken(encoded) ?? "null"),
-    );
-    if (saved.userId !== userId)
-      throw new Error("LinkedIn connection owner mismatch");
-    return saved;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
+  const data = await readEncryptedJson(file(userId));
+  if (data === undefined) return null;
+  const saved = storedConnection.parse(data);
+  if (saved.userId !== userId)
+    throw new Error("LinkedIn connection owner mismatch");
+  return saved;
 }
 async function save(userId: string, value: z.infer<typeof storedConnection>) {
-  const encrypted = encryptToken(JSON.stringify(value));
-  if (!encrypted)
-    throw new SafeError("LinkedIn credential encryption is unavailable.");
-  await mkdir(directory(), { recursive: true });
-  const temporary = `${file(userId)}.${randomUUID()}.tmp`;
-  await writeFile(temporary, encrypted, { mode: 0o600 });
-  await rename(temporary, file(userId));
+  await writeEncryptedJson(file(userId), value);
 }
-async function locked<T>(userId: string, work: () => Promise<T>): Promise<T> {
-  const operation = (locks.get(userId) ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(work);
-  locks.set(userId, operation);
-  try {
-    return await operation;
-  } finally {
-    if (locks.get(userId) === operation) locks.delete(userId);
-  }
+function locked<T>(userId: string, work: () => Promise<T>) {
+  return runInSequence(file(userId), work);
 }

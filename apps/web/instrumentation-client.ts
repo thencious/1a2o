@@ -2,7 +2,7 @@
 // The config you add here will be used whenever a users loads a page in their browser.
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
-import * as Sentry from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { env } from "@/env";
 import { beforeSend, beforeSendTransaction } from "@/utils/sentry-scrub";
 import { installStaleDeploymentReload } from "@/utils/stale-deployment";
@@ -13,7 +13,7 @@ import {
 
 const REPLAY_SESSION_SAMPLE_RATE = 0.1;
 
-Sentry.init({
+monitoring?.init({
   dsn: env.NEXT_PUBLIC_SENTRY_DSN,
 
   // Adjust this value in production, or use tracesSampler for greater control
@@ -38,21 +38,21 @@ Sentry.init({
     : 0,
 
   integrations: [
-    Sentry.replayIntegration({
+    monitoring.replayIntegration({
       maskAllText: true,
       blockAllMedia: true,
     }),
   ],
 });
 
-if (!canUseTrackingCookies()) {
+if (monitoring && !canUseTrackingCookies()) {
   const unsubscribe = subscribeToCookieConsent(() => {
     if (!canUseTrackingCookies()) return;
 
     unsubscribe();
     // Mirrors the sampling Sentry applies when consent exists at page load:
     // some sessions are recorded in full, the rest only around errors.
-    const replay = Sentry.getReplay();
+    const replay = monitoring?.getReplay();
     if (Math.random() < REPLAY_SESSION_SAMPLE_RATE) replay?.start();
     else replay?.startBuffering();
   });
@@ -60,4 +60,4 @@ if (!canUseTrackingCookies()) {
 
 installStaleDeploymentReload();
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export const onRouterTransitionStart = monitoring?.captureRouterTransitionStart;

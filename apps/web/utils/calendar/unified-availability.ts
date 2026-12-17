@@ -77,63 +77,32 @@ export async function getUnifiedCalendarAvailability({
 
   const promises: Promise<BusyPeriod[]>[] = [];
 
-  // Fetch Google calendar availability
-  for (const connection of googleConnections) {
-    const calendarIds = connection.calendars.map((cal) => cal.calendarId);
-    const availabilityCalendarIds = excludeGoogleVirtualCalendars
-      ? calendarIds.filter(
-          (calendarId) => !isGoogleVirtualCalendarId(calendarId),
-        )
-      : calendarIds;
-    if (!availabilityCalendarIds.length) continue;
+  // Use the same connection identity for availability, editing and token
+  // rotation. Keep the original provider order when merging busy periods.
+  for (const connection of [...googleConnections, ...microsoftConnections]) {
+    const google = isGoogleProvider(connection.provider);
+    const calendarIds = connection.calendars
+      .map(({ calendarId }) => calendarId)
+      .filter(
+        (id) =>
+          !(
+            google &&
+            excludeGoogleVirtualCalendars &&
+            isGoogleVirtualCalendarId(id)
+          ),
+      );
+    if (!calendarIds.length) continue;
 
-    const googleAvailabilityProvider = createGoogleAvailabilityProvider(logger);
-
+    const provider = google
+      ? createGoogleAvailabilityProvider(logger)
+      : createMicrosoftAvailabilityProvider(logger);
     promises.push(
-      googleAvailabilityProvider
+      provider
         .fetchBusyPeriods({
           accessToken: connection.accessToken,
+          refreshToken: connection.refreshToken,
+          expiresAt: connection.expiresAt?.getTime() ?? null,
           connectionId: connection.id,
-          refreshToken: connection.refreshToken,
-          expiresAt: connection.expiresAt?.getTime() || null,
-          emailAccountId,
-          calendarIds: availabilityCalendarIds,
-          timeMin,
-          timeMax,
-          failOnCalendarError: failClosed,
-        })
-        .catch((error) => {
-          logger.error("Error fetching Google calendar availability", {
-            error,
-            connectionId: connection.id,
-            ...getCalendarAvailabilityErrorLogContext(error),
-          });
-          if (failClosed) throw error;
-          return [];
-        }),
-    );
-  }
-
-  // Fetch Microsoft calendar availability
-  for (const connection of microsoftConnections) {
-    const calendarIds = connection.calendars.map((cal) => cal.calendarId);
-
-    if (!calendarIds.length) {
-      logger.warn("No enabled calendars for Microsoft connection", {
-        connectionId: connection.id,
-      });
-      continue;
-    }
-
-    const microsoftAvailabilityProvider =
-      createMicrosoftAvailabilityProvider(logger);
-
-    promises.push(
-      microsoftAvailabilityProvider
-        .fetchBusyPeriods({
-          accessToken: connection.accessToken,
-          refreshToken: connection.refreshToken,
-          expiresAt: connection.expiresAt?.getTime() || null,
           emailAccountId,
           calendarIds,
           timeMin,
@@ -141,8 +110,9 @@ export async function getUnifiedCalendarAvailability({
           failOnCalendarError: failClosed,
         })
         .catch((error) => {
-          logger.error("Error fetching Microsoft calendar availability", {
+          logger.error("Error fetching calendar availability", {
             error,
+            provider: connection.provider,
             connectionId: connection.id,
             ...getCalendarAvailabilityErrorLogContext(error),
           });

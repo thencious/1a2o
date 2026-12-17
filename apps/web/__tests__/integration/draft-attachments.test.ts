@@ -15,12 +15,6 @@ import {
 
 vi.mock("server-only", () => ({}));
 
-const gmailRoot = vi.hoisted(() => ({ url: "" }));
-vi.mock("@/utils/gmail/oauth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/gmail/oauth")>()),
-  getGoogleGmailApiRootUrl: () => gmailRoot.url,
-}));
-
 const SMALL = Buffer.from("small attachment bytes");
 const LARGE = Buffer.from(
   Uint8Array.from({ length: 3 * 1024 * 1024 + 1234 }, (_, i) => (i * 13) % 256),
@@ -35,7 +29,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
     beforeAll(async () => {
       harness = await createGmailTestHarness({ email, messages: [] });
-      gmailRoot.url = harness.emulator.url;
     });
 
     afterAll(async () => {

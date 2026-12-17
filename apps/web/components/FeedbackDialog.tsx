@@ -1,10 +1,8 @@
 "use client";
 
-import { useAtom, useSetAtom } from "jotai";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import { useAction } from "next-safe-action/hooks";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { MessageSquarePlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,39 +14,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/Input";
 import { toastError, toastSuccess } from "@/components/Toast";
-import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { submitFeedbackAction } from "@/utils/actions/feedback";
 import {
   submitFeedbackBody,
   type SubmitFeedbackBody,
 } from "@/utils/actions/feedback.validation";
 import { getActionErrorMessage } from "@/utils/error";
-import { feedbackDialogOpenAtom } from "@/store/command-palette";
 
-export function FeedbackSidebarButton() {
-  const setOpen = useSetAtom(feedbackDialogOpenAtom);
-
-  return (
-    <SidebarMenuButton
-      tooltip="Feedback"
-      sidebarName="left-sidebar"
-      className="h-9 font-semibold"
-      aria-haspopup="dialog"
-      onClick={() => setOpen(true)}
-    >
-      <MessageSquarePlusIcon />
-      <span>Feedback</span>
-    </SidebarMenuButton>
-  );
-}
-
-export function FeedbackDialog() {
-  const [open, setOpen] = useAtom(feedbackDialogOpenAtom);
-
+export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const {
     register,
     handleSubmit,
-    reset,
     formState: { errors },
   } = useForm<SubmitFeedbackBody>({
     resolver: zodResolver(submitFeedbackBody),
@@ -58,8 +34,7 @@ export function FeedbackDialog() {
   const { execute, isExecuting } = useAction(submitFeedbackAction, {
     onSuccess: () => {
       toastSuccess({ description: "Thanks for your feedback!" });
-      reset();
-      setOpen(false);
+      onClose();
     },
     onError: (error) => {
       toastError({
@@ -75,12 +50,11 @@ export function FeedbackDialog() {
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!nextOpen) reset();
+    if (!nextOpen) onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
@@ -103,7 +77,7 @@ export function FeedbackDialog() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => handleOpenChange(false)}
+              onClick={onClose}
               disabled={isExecuting}
             >
               Cancel

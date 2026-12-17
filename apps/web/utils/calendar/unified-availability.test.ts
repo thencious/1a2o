@@ -254,7 +254,7 @@ describe("getUnifiedCalendarAvailability", () => {
     });
 
     it("should handle multiple busy periods from different providers", async () => {
-      vi.mocked(prisma.calendarConnection.findMany).mockResolvedValue([
+      const connections = [
         getCalendarConnection({
           provider: "google",
           calendarIds: ["cal-google"],
@@ -263,7 +263,10 @@ describe("getUnifiedCalendarAvailability", () => {
           provider: "microsoft",
           calendarIds: ["cal-microsoft"],
         }),
-      ]);
+      ];
+      vi.mocked(prisma.calendarConnection.findMany).mockResolvedValue(
+        connections,
+      );
 
       const mockGoogleProvider = {
         fetchBusyPeriods: vi.fn().mockResolvedValue([
@@ -297,6 +300,12 @@ describe("getUnifiedCalendarAvailability", () => {
         logger,
       });
 
+      expect(mockGoogleProvider.fetchBusyPeriods).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: connections[0].id }),
+      );
+      expect(mockMicrosoftProvider.fetchBusyPeriods).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: connections[1].id }),
+      );
       expect(result).toHaveLength(2);
 
       // Both periods should be converted to EST (UTC-5)

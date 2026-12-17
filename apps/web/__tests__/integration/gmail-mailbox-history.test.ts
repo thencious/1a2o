@@ -4,6 +4,7 @@ import {
   decodeMailboxSyncCursor,
   encodeMailboxSyncCursor,
 } from "@/utils/email/mailbox-sync";
+import { getBatch } from "@/utils/gmail/batch";
 import { createEmailProviderMailboxSource } from "@/utils/mail-api/source";
 
 vi.mock("server-only", () => ({}));
@@ -17,7 +18,6 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
   { timeout: 30_000 },
   () => {
     let harness: GmailTestHarness;
-    let restoreFetch: (() => void) | undefined;
 
     beforeAll(async () => {
       harness = await createGmailTestHarness({
@@ -35,40 +35,30 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           },
         ],
       });
-      const originalList = harness.gmailClient.users.history.list.bind(
-        harness.gmailClient.users.history,
-      );
-      harness.gmailClient.users.history.list = ((params, options) => {
-        if (String(params?.startHistoryId) === EXPIRED_HISTORY_ID) {
-          return Promise.reject(gmailHistoryNotFound());
-        }
-        return originalList(params, options);
-      }) as typeof originalList;
-
-      const realFetch = globalThis.fetch;
-      const emulatorOrigin = new URL(harness.emulator.url).origin;
-      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        const rewritten = rewriteGmailApiUrl(url, emulatorOrigin);
-        if (rewritten === url) return realFetch(input, init);
-        if (input instanceof Request) {
-          return realFetch(new Request(rewritten, input), init);
-        }
-        return realFetch(rewritten, init);
-      }) as typeof fetch;
-      restoreFetch = () => {
-        globalThis.fetch = realFetch;
-      };
+      const history = harness.gmailClient.users.history;
+      history.list = new Proxy(history.list, {
+        apply(target, receiver, args) {
+          if (String(args[0]?.startHistoryId) === EXPIRED_HISTORY_ID)
+            return Promise.reject(gmailHistoryNotFound());
+          return Reflect.apply(target, receiver, args);
+        },
+      });
     });
 
     afterAll(async () => {
-      restoreFetch?.();
       await harness?.emulator.close();
+    });
+
+    it("reads seeded messages through the Gmail multipart endpoint without individual fallback", async () => {
+      const messages = await getBatch(
+        ["history-keep"],
+        "/gmail/v1/users/me/messages",
+        harness.provider.getAccessToken(),
+        "format=metadata",
+      );
+      expect(messages).toEqual([
+        expect.objectContaining({ id: "history-keep" }),
+      ]);
     });
 
     it("rebuilds from snapshot when Gmail history returns 404", async () => {
@@ -133,20 +123,6 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
     });
   },
 );
-
-function rewriteGmailApiUrl(url: string, emulatorOrigin: string) {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (parsed.hostname !== "gmail.googleapis.com") return url;
-  return new URL(
-    `${parsed.pathname}${parsed.search}${parsed.hash}`,
-    emulatorOrigin,
-  ).href;
-}
 
 function gmailHistoryNotFound() {
   return Object.assign(new Error("Requested entity was not found."), {

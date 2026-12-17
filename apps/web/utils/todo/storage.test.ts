@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { files } = vi.hoisted(() => ({ files: new Map<string, string>() }));
 vi.mock("server-only", () => ({}));
-vi.mock("./cloud-sync-core.mjs", () => ({
-  withFileLock: (_file: string, operation: () => Promise<unknown>) =>
-    operation(),
-}));
+vi.mock("@/utils/storage/files.mjs", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/utils/storage/files.mjs")>();
+  return { ...actual, withFileLock: actual.runInSequence };
+});
 vi.mock("node:fs", () => ({ existsSync: () => true }));
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn(async () => undefined),

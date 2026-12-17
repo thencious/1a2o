@@ -83,13 +83,18 @@ const server = createServer(async (request, response) => {
 server.listen(port, "127.0.0.1", () => {
   console.log(JSON.stringify({ port: server.address().port }));
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    server.close(() => process.exit(0));
-    const forceClose = setTimeout(() => server.closeAllConnections(), 500);
-    forceClose.unref();
-  });
+function drain() {
+  server.close(() => process.exit(0));
+  const forceClose = setTimeout(() => server.closeAllConnections(), 500);
+  forceClose.unref();
 }
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, drain);
+// Windows terminates a process immediately on SIGTERM. Hosts with an IPC
+// channel can explicitly request the same graceful shutdown there.
+if (process.send)
+  process.on("message", (message) => {
+    if (message === "drain") drain();
+  });
 
 function parseLossIntent(body) {
   let intent;

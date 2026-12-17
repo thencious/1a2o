@@ -239,7 +239,7 @@ describe("outlook linking callback route", () => {
     });
     prisma.account.create.mockResolvedValue({
       id: "account-123",
-    } as Awaited<ReturnType<typeof prisma.account.create>>);
+    });
     vi.stubGlobal(
       "fetch",
       vi
@@ -350,7 +350,7 @@ describe("outlook linking callback route", () => {
       refresh_token: "stored-refresh-token",
       user: { name: "Test User", email: "user@example.com" },
       emailAccount: { id: "email-account-123" },
-    } as Awaited<ReturnType<typeof prisma.account.findUnique>>);
+    });
     mockHandleAccountLinking.mockResolvedValue({
       type: "update_tokens",
       existingAccountId: "account-123",
@@ -406,7 +406,7 @@ describe("outlook linking callback route", () => {
         refresh_token: "stored-refresh-token",
         user: { name: "Test User", email: "user@example.com" },
         emailAccount: { id: "email-account-123" },
-      } as Awaited<ReturnType<typeof prisma.account.findUnique>>);
+      });
     mockHandleAccountLinking.mockResolvedValue({
       type: "update_tokens",
       existingAccountId: "account-123",
@@ -530,7 +530,7 @@ describe("outlook linking callback route", () => {
       refresh_token: "stored-refresh-token",
       user: { name: "Test User", email: "user@example.com" },
       emailAccount: { id: "email-account-123" },
-    } as Awaited<ReturnType<typeof prisma.account.findUnique>>);
+    });
     mockHandleAccountLinking.mockResolvedValue({
       type: "update_tokens",
       existingAccountId: "account-123",
@@ -625,7 +625,7 @@ describe("outlook linking callback route", () => {
         refresh_token: "stored-refresh-token",
         user: { name: "Test User", email: "user@example.com" },
         emailAccount: { id: "email-account-123" },
-      } as Awaited<ReturnType<typeof prisma.account.findUnique>>);
+      });
     mockHandleAccountLinking.mockResolvedValue({
       type: "update_tokens",
       existingAccountId: "account-123",
@@ -717,7 +717,7 @@ describe("outlook linking callback route", () => {
     });
     prisma.account.create.mockResolvedValue({
       id: "account-123",
-    } as Awaited<ReturnType<typeof prisma.account.create>>);
+    });
     vi.stubGlobal(
       "fetch",
       vi
@@ -808,7 +808,7 @@ describe("outlook linking callback route", () => {
     });
     prisma.account.create.mockResolvedValue({
       id: "account-123",
-    } as Awaited<ReturnType<typeof prisma.account.create>>);
+    });
     vi.stubGlobal(
       "fetch",
       vi

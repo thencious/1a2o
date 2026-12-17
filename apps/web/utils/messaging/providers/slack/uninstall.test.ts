@@ -71,7 +71,7 @@ describe("handleSlackAppUninstalled", () => {
   it("removes Chat SDK installation for the team", async () => {
     await handleSlackAppUninstalled({ teamId: "T123", logger });
 
-    const { adapters } = getMessagingChatSdkBot();
+    const { adapters } = await getMessagingChatSdkBot();
     expect(adapters.slack?.deleteInstallation).toHaveBeenCalledWith("T123");
   });
 });

@@ -1,9 +1,12 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
-import { encryptToken, decryptToken } from "@/utils/encryption";
-import { localWorkspaceRoot } from "@/utils/local-workspace";
+import {
+  readEncryptedJson,
+  writeEncryptedJson,
+  userDataFile,
+} from "@/utils/storage/encrypted-json";
+import { runInSequence } from "@/utils/storage/files.mjs";
+import { randomUUID } from "node:crypto";
+import { rename, unlink } from "node:fs/promises";
 
 export type ChatGPTAccount = {
   hostId: string;
@@ -38,64 +41,32 @@ export type ChatGPTAttempt = {
   clientId?: string;
   subject?: string;
 };
-const locks = new Map<string, Promise<unknown>>();
-function file(key: string) {
-  return resolve(
-    localWorkspaceRoot(),
-    ".context/chatgpt",
-    `${createHash("sha256").update(key).digest("hex")}.json`,
+const file = (key: string) => userDataFile("chatgpt", key);
+export async function readChatGPTAccount(userId: string) {
+  return (
+    (await readEncryptedJson<ChatGPTAccount>(file(`account:${userId}`))) ?? null
   );
 }
-async function read<T>(key: string): Promise<T | null> {
-  try {
-    const raw = await readFile(file(key), "utf8");
-    if (!raw.startsWith("v1:"))
-      throw new Error("ChatGPT credentials are not encrypted.");
-    return JSON.parse(decryptToken(raw) ?? "null");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-async function write(key: string, value: unknown) {
-  const path = file(key),
-    temp = `${path}.${randomUUID()}.tmp`;
-  const encrypted = encryptToken(JSON.stringify(value));
-  if (!encrypted) throw new Error("ChatGPT credential encryption unavailable.");
-  await mkdir(resolve(path, ".."), { recursive: true });
-  await writeFile(temp, encrypted, { mode: 0o600 });
-  await rename(temp, path);
-}
-export const readChatGPTAccount = (userId: string) =>
-  read<ChatGPTAccount>(`account:${userId}`);
 export async function updateChatGPTAccount<T>(
   userId: string,
   update: (
     account: ChatGPTAccount,
   ) => Promise<{ account: ChatGPTAccount; result: T }>,
 ) {
-  const previous = locks.get(userId) ?? Promise.resolve();
-  const pending = previous
-    .catch(() => {})
-    .then(async () => {
-      const current = (await readChatGPTAccount(userId)) ?? {
-        hostId: `urn:uuid:${randomUUID()}`,
-        enabled: false,
-        scopes: [],
-      };
-      const { account, result } = await update(current);
-      await write(`account:${userId}`, account);
-      return result;
-    });
-  locks.set(userId, pending);
-  try {
-    return await pending;
-  } finally {
-    if (locks.get(userId) === pending) locks.delete(userId);
-  }
+  const target = file(`account:${userId}`);
+  return runInSequence(target, async () => {
+    const current = (await readChatGPTAccount(userId)) ?? {
+      hostId: `urn:uuid:${randomUUID()}`,
+      enabled: false,
+      scopes: [],
+    };
+    const { account, result } = await update(current);
+    await writeEncryptedJson(target, account);
+    return result;
+  });
 }
 export const saveChatGPTAttempt = (attempt: ChatGPTAttempt) =>
-  write(`attempt:${attempt.state}`, attempt);
+  writeEncryptedJson(file(`attempt:${attempt.state}`), attempt);
 export async function consumeChatGPTAttempt(state: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(state))
     throw new Error("Invalid sign-in state.");
@@ -103,9 +74,7 @@ export async function consumeChatGPTAttempt(state: string) {
     consumed = `${path}.${randomUUID()}.used`;
   await rename(path, consumed);
   try {
-    const raw = await readFile(consumed, "utf8");
-    if (!raw.startsWith("v1:")) throw new Error("Invalid sign-in state.");
-    const attempt: ChatGPTAttempt = JSON.parse(decryptToken(raw) ?? "null");
+    const attempt = await readEncryptedJson<ChatGPTAttempt>(consumed);
     if (!attempt || attempt.state !== state || attempt.expiresAt < Date.now())
       throw new Error("Sign-in expired. Please try again.");
     return attempt;

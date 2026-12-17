@@ -139,8 +139,9 @@ provider setup. See [OUTLOOK-SETUP.md](OUTLOOK-SETUP.md) for Microsoft accounts.
 
 ## Build and run
 
-From the checkout, run **Build 1a2o.cmd**, then **Start 1a2o.cmd**.
-The build deploys database migrations before building the production app.
+Run **Build 1a2o.cmd** from the checkout. It runs database migrations, compiles a production candidate, checks the new service on a private port and starts the installed version. Later launches use **Start 1a2o.cmd**. The current web service stays up through compilation and the candidate check. Only the final switch restarts it.
+
+The launcher keeps the last working build for rollback. Compiler caches are separate from installed releases. See [builds and performance](docs/PERFORMANCE.md) for timings, rollback and diagnostics.
 Open `http://localhost:3000/mail?accountScope=all&split=all` and connect mailboxes.
 Use **Stop 1a2o.cmd** to stop this installation's services.
 

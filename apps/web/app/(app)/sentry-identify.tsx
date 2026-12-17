@@ -1,21 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
-import * as Sentry from "@sentry/nextjs";
+import { monitoring } from "@/utils/monitoring";
 import { useAccount } from "@/providers/EmailAccountProvider";
 
 export function SentryIdentify({ email }: { email: string }) {
   const { emailAccountId } = useAccount();
 
   useEffect(() => {
-    Sentry.setUser({ email });
+    monitoring?.setUser({ email });
   }, [email]);
 
   useEffect(() => {
     if (emailAccountId) {
-      Sentry.setTag("emailAccountId", emailAccountId);
+      monitoring?.setTag("emailAccountId", emailAccountId);
     } else {
-      Sentry.setTag("emailAccountId", undefined);
+      monitoring?.setTag("emailAccountId", undefined);
     }
   }, [emailAccountId]);
 

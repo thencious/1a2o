@@ -23,16 +23,20 @@ import {
   getTodoPreferences,
   saveTodoPreferences,
 } from "@/utils/todo/preferences";
-import { getTodoIntegration, saveTaskRules } from "@/utils/todo/integration-store";
+import {
+  getTodoIntegration,
+  saveTaskRules,
+} from "@/utils/todo/integration-store";
 import { taskRuleList } from "@/utils/todo/task-rules";
 import { syncTodoCalendar } from "@/utils/todo/calendar-service";
 import { runTodoReminders } from "@/utils/todo/reminders";
 import { contactDirectory } from "@/utils/contacts/directory";
 import { mergeContacts } from "@/utils/contacts/merge";
-import {contactDetails,saveContactDetails} from "@/utils/contacts/save-details";
-import { syncEmailContacts } from "@/utils/contacts/email-store";
-import { syncBeeperContacts } from "@/utils/beeper/contacts";
-import { syncLinkedInContacts } from "@/utils/linkedin/contacts";
+import {
+  contactDetails,
+  saveContactDetails,
+} from "@/utils/contacts/save-details";
+import { refreshContactSources } from "@/utils/contacts/refresh";
 import {
   listConversations,
   getConversationMessage,
@@ -693,18 +697,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
     "Refresh email, messaging and LinkedIn contacts independently, preserving cached data on failure and rerunning duplicate checks.",
     true,
     empty,
-    async () => {
-      const results = await Promise.allSettled([
-        syncEmailContacts(userId, true),
-        syncBeeperContacts(userId),
-        syncLinkedInContacts(userId, true),
-      ]);
-      return {
-        sources: results.map((result) => ({
-          refreshed: result.status === "fulfilled",
-        })),
-      };
-    },
+    async () => ({ sources: await refreshContactSources(userId) }),
   );
   add(
     "contacts.save",
@@ -712,7 +705,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
     "Add user-provided contact information in 1a2o, merging exact-name matches and preserving unique details. Ambiguous names are rejected. Does not overwrite provider address books.",
     true,
     contactDetails,
-    (input) => saveContactDetails(userId,input),
+    (input) => saveContactDetails(userId, input),
   );
   add(
     "calendars.list",

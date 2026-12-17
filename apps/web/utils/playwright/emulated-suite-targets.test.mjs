@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -169,11 +168,16 @@ test.each([
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, "");
   }
-  const bin = path.join(appRoot, "bin");
-  mkdirSync(bin, { recursive: true });
-  const pnpm = path.join(bin, "pnpm");
+  const cli = path.join(
+    appRoot,
+    "node_modules",
+    "@playwright",
+    "test",
+    "cli.js",
+  );
+  mkdirSync(path.dirname(cli), { recursive: true });
   writeFileSync(
-    pnpm,
+    cli,
     `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -196,7 +200,6 @@ if (process.argv.includes("test")) {
 }
 `,
   );
-  chmodSync(pnpm, 0o755);
   const callLog = path.join(appRoot, "calls.jsonl");
   const summary = path.join(appRoot, "summary.md");
   const result = spawnSync(process.execPath, [runner, ...specs], {
@@ -204,7 +207,6 @@ if (process.argv.includes("test")) {
     encoding: "utf8",
     env: {
       ...process.env,
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       CALL_LOG: callLog,
       CI: "true",
       DEBUG: "pw:api",

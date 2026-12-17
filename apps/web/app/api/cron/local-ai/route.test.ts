@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import prisma from "@/utils/__mocks__/prisma";
 import { ActionType } from "@/generated/prisma/enums";
 
 const {
   provider,
+  openProvider,
   runRulesMock,
   tagBackfillBatchMock,
   gmailList,
   categorizeSenderMock,
 } = vi.hoisted(() => ({
+  openProvider: vi.fn(),
   provider: {
     getMessage: vi.fn(),
     isSentMessage: vi.fn(),
@@ -19,18 +22,13 @@ const {
   gmailList: vi.fn(),
   categorizeSenderMock: vi.fn(),
 }));
-vi.mock("@/utils/email-account-client", () => ({
-  getGmailClientForEmail: async () => ({
-    users: { messages: { list: gmailList } },
-  }),
-}));
 vi.mock("@/utils/prisma");
 vi.mock("@/utils/internal-api", () => ({
   isValidInternalApiKey: (headers: Headers) =>
     headers.get("x-api-key") === "test",
 }));
 vi.mock("@/utils/email/provider", () => ({
-  createEmailProvider: async () => provider,
+  createEmailProvider: openProvider,
 }));
 vi.mock("@/utils/ai/choose-rule/run-rules", () => ({ runRules: runRulesMock }));
 vi.mock("@/utils/ai/choose-rule/batch-tagging", () => ({
@@ -50,7 +48,7 @@ vi.mock("@/utils/middleware", async () => {
 import { POST } from "./route";
 
 function request(key = "test") {
-  return new Request("http://localhost:3000/api/cron/local-ai", {
+  return new NextRequest("http://localhost:3000/api/cron/local-ai", {
     method: "POST",
     headers: { "x-api-key": key },
     body: JSON.stringify({
@@ -64,6 +62,7 @@ function request(key = "test") {
 describe("local AI processing", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    openProvider.mockResolvedValue(provider);
     prisma.emailAccount.findUnique.mockResolvedValue({
       id: "account",
       account: { provider: "google", disconnectedAt: null },
@@ -107,7 +106,7 @@ describe("local AI processing", () => {
       ],
     });
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/local-ai", {
+      new NextRequest("http://localhost:3000/api/cron/local-ai", {
         method: "POST",
         headers: { "x-api-key": "test" },
         body: JSON.stringify({
@@ -128,11 +127,15 @@ describe("local AI processing", () => {
     });
   });
   it("discovers new Gmail IDs without downloading bodies or using AI", async () => {
+    openProvider.mockResolvedValueOnce({
+      ...provider,
+      getIncomingMessageIds: gmailList,
+    });
     gmailList.mockResolvedValue({
-      data: { messages: [{ id: "fresh", threadId: "thread" }] },
+      messages: [{ id: "fresh", threadId: "thread" }],
     });
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/local-ai", {
+      new NextRequest("http://localhost:3000/api/cron/local-ai", {
         method: "POST",
         headers: { "x-api-key": "test" },
         body: JSON.stringify({
@@ -146,13 +149,11 @@ describe("local AI processing", () => {
       messages: [{ id: "fresh", threadId: "thread" }],
       nextCursor: null,
     });
-    expect(gmailList).toHaveBeenCalledWith(
-      expect.objectContaining({
-        maxResults: 100,
-        q: expect.stringContaining("after:"),
-      }),
-      expect.any(Object),
-    );
+    expect(openProvider).toHaveBeenCalledOnce();
+    expect(gmailList).toHaveBeenCalledWith({
+      after: new Date(1_700_000_000_000),
+      pageToken: undefined,
+    });
     expect(provider.getMessage).not.toHaveBeenCalled();
     expect(runRulesMock).not.toHaveBeenCalled();
   });
@@ -177,7 +178,7 @@ describe("local AI processing", () => {
       aiBatchSize: 10,
     });
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/local-ai", {
+      new NextRequest("http://localhost:3000/api/cron/local-ai", {
         method: "POST",
         headers: { "x-api-key": "test" },
         body: JSON.stringify({

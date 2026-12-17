@@ -266,7 +266,8 @@ describe("cleanThread", () => {
     const response = await POST(
       new NextRequest("http://localhost:3000/api/clean", {
         method: "POST",
-      }) as any,
+      }),
+      { params: Promise.resolve({}) },
     );
 
     expect(response.status).toBe(404);

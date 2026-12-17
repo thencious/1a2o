@@ -79,7 +79,7 @@ const scenarios = [
     ruleName: "Newsletter",
     excludes: ["team@project-digest.example"],
   },
-] as const;
+];
 
 const {
   mockCreateRule,

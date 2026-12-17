@@ -438,7 +438,8 @@ async function replaceFollowUpNotification({
         break;
       }
       case MessagingProvider.TEAMS: {
-        const teamsAdapter = getMessagingAdapterRegistry().typedAdapters.teams;
+        const teamsAdapter = (await getMessagingAdapterRegistry()).typedAdapters
+          .teams;
         if (!teamsAdapter) return true;
 
         await teamsAdapter.editMessage(
@@ -449,8 +450,8 @@ async function replaceFollowUpNotification({
         break;
       }
       case MessagingProvider.TELEGRAM: {
-        const telegramAdapter =
-          getMessagingAdapterRegistry().typedAdapters.telegram;
+        const telegramAdapter = (await getMessagingAdapterRegistry())
+          .typedAdapters.telegram;
         if (!telegramAdapter) return true;
 
         await telegramAdapter.editMessage(

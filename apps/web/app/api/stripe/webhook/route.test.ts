@@ -1,4 +1,8 @@
-import type Stripe from "stripe";
+import {
+  invoiceEvent,
+  checkoutCompletedEvent,
+  subscriptionEvent,
+} from "@/__tests__/stripe-events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 import { getStripeCancellationInitiatedAt } from "./cancellation-initiated";
@@ -259,7 +263,7 @@ describe("processEvent", () => {
             trial_end: 1_699_999_000,
           },
           previous_attributes: { status: "trialing" },
-        } as Stripe.Event.Data,
+        },
       }),
       logger,
     );
@@ -469,7 +473,7 @@ describe("processEvent", () => {
               ],
             },
           },
-        } as Stripe.Event.Data,
+        },
       }),
       logger,
     );
@@ -531,7 +535,7 @@ describe("processEvent", () => {
             cancel_at: null,
             cancel_at_period_end: false,
           },
-        } as Stripe.Event.Data,
+        },
       }),
       logger,
     );
@@ -565,7 +569,7 @@ describe("processEvent", () => {
           previous_attributes: {
             status: "incomplete",
           },
-        } as Stripe.Event.Data,
+        },
       }),
       logger,
     );
@@ -635,7 +639,7 @@ describe("getStripeCancellationInitiatedAt", () => {
           cancel_at: 1_700_999_000,
           cancel_at_period_end: true,
         },
-      } as Stripe.Event.Data,
+      },
     });
 
     expect(getStripeCancellationInitiatedAt(event)).toBeNull();
@@ -646,68 +650,3 @@ describe("getStripeCancellationInitiatedAt", () => {
     expect(getStripeCancellationInitiatedAt(event)).toBeNull();
   });
 });
-
-function invoiceEvent(overrides: Partial<Stripe.Event> = {}): Stripe.Event {
-  return {
-    id: "evt_invoice_test",
-    type: "invoice.paid",
-    object: "event",
-    api_version: "2025-03-31.basil",
-    created: 1_700_000_500,
-    livemode: false,
-    pending_webhooks: 0,
-    request: { id: null, idempotency_key: null },
-    data: {
-      object: {
-        id: "in_test",
-        customer: "cus_test",
-        created: 1_700_000_000,
-        status: "paid",
-      },
-    },
-    ...overrides,
-  } as Stripe.Event;
-}
-
-function checkoutCompletedEvent(): Stripe.Event {
-  return {
-    id: "evt_checkout_test",
-    type: "checkout.session.completed",
-    object: "event",
-    api_version: "2025-03-31.basil",
-    created: 1_700_000_500,
-    livemode: false,
-    pending_webhooks: 0,
-    request: { id: null, idempotency_key: null },
-    data: {
-      object: {
-        id: "cs_test",
-        customer: "cus_test",
-        status: "complete",
-      },
-    },
-  } as Stripe.Event;
-}
-
-function subscriptionEvent(overrides: Partial<Stripe.Event>): Stripe.Event {
-  return {
-    id: "evt_test",
-    type: "customer.subscription.updated",
-    object: "event",
-    api_version: "2025-03-31.basil",
-    created: 1,
-    livemode: false,
-    pending_webhooks: 0,
-    request: { id: null, idempotency_key: null },
-    data: {
-      object: {
-        id: "sub_test",
-        customer: "cus_test",
-        status: "trialing",
-        trial_end: null,
-      },
-      previous_attributes: {},
-    },
-    ...overrides,
-  } as Stripe.Event;
-}

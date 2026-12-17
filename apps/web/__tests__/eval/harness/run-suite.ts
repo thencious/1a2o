@@ -114,7 +114,7 @@ export type EvalRun = {
 };
 
 export function readEvalFiltersFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): EvalFilters {
   return {
     split: parseSplit(env.EVAL_SPLIT),

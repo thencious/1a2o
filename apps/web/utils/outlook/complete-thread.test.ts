@@ -159,7 +159,7 @@ it("cancels folder and category decoration with the explicit snapshot signal", a
           return Promise.resolve(Response.json({ value: [message("a")] }));
         metadataCalls++;
         return new Promise((_resolve, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason), {
+          signal?.addEventListener("abort", () => reject(signal?.reason), {
             once: true,
           }),
         );

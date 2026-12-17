@@ -61,7 +61,7 @@ const scenarios = [
     ruleName: "Notification",
     excludes: ["support@tickets.example"],
   },
-] as const;
+];
 
 const {
   mockCreateRule,

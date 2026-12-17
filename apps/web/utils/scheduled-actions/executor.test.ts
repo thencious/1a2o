@@ -539,6 +539,7 @@ const mockScheduledAction = {
 
 async function getMockEmailProvider() {
   return createEmailProvider({
+    logger,
     emailAccountId: "account-123",
     provider: "google",
   });

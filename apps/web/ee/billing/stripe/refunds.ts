@@ -97,8 +97,18 @@ export async function getStripeInvoiceForRefundEvent({
   return null;
 }
 
-export function getStripeRefundState(invoice: Stripe.Invoice) {
-  const charge = getInvoiceCharge(invoice);
+// Older Stripe payloads can include an expanded charge on the invoice.
+type InvoiceCharge = Pick<Stripe.Charge, "amount_refunded"> & {
+  amount?: number;
+  refunds?: { data: Pick<Stripe.Refund, "status" | "created">[] } | null;
+};
+
+type RefundInvoice = Pick<Stripe.Invoice, "status" | "total"> & {
+  charge?: string | InvoiceCharge | null;
+};
+
+export function getStripeRefundState(invoice: RefundInvoice) {
+  const charge = typeof invoice.charge === "object" ? invoice.charge : null;
   const refundedAmount = charge?.amount_refunded ?? 0;
   const chargedAmount = charge?.amount ?? null;
 
@@ -111,7 +121,7 @@ export function getStripeRefundState(invoice: Stripe.Invoice) {
 }
 
 function getStripePaymentStatus(
-  invoice: Stripe.Invoice,
+  invoice: RefundInvoice,
   refundedAmount: number,
   chargedAmount: number | null,
 ) {
@@ -126,7 +136,7 @@ function getStripePaymentStatus(
   return invoice.status ?? "unknown";
 }
 
-function getLatestRefundedAt(charge: Stripe.Charge | null) {
+function getLatestRefundedAt(charge: InvoiceCharge | null) {
   if (!charge) {
     return null;
   }
@@ -152,20 +162,6 @@ function getChargeInvoiceId(charge: Stripe.Charge) {
     (charge as Stripe.Charge & { invoice?: string | { id: string } | null })
       .invoice,
   );
-}
-
-function getInvoiceCharge(invoice: Stripe.Invoice) {
-  const charge = (
-    invoice as Stripe.Invoice & {
-      charge?: string | Stripe.Charge | null;
-    }
-  ).charge;
-
-  if (!charge || typeof charge === "string") {
-    return null;
-  }
-
-  return charge;
 }
 
 function getPaymentIntentInvoiceId(paymentIntent: Stripe.PaymentIntent) {

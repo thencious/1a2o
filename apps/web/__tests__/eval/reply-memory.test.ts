@@ -25,9 +25,7 @@ const evalReporter = createEvalReporter({ evalName: "reply-memory" });
 
 describe.runIf(shouldRunEval)("reply memory eval", () => {
   describeEvalMatrix("reply memory", (model, emailAccount) => {
-    const replyMemoryEmailAccount = emailAccount as Parameters<
-      typeof aiExtractReplyMemoriesFromDraftEdit
-    >[0]["emailAccount"];
+    const replyMemoryEmailAccount = { ...emailAccount, name: null };
 
     test(
       "extracts a reusable factual pricing memory",

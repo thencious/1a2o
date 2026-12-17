@@ -18,8 +18,10 @@ const UNDOABLE_STATUSES = new Set<OperationStatus>([
   "retry_wait",
 ]);
 
+type UndoClient = Pick<MailClient, "observeOperation" | "cancelOperation">;
+
 type PendingUndoSend = {
-  client: MailClient;
+  client: UndoClient;
   operationId: string;
   emailAccountId: string;
   restoreComposer: () => void;
@@ -41,7 +43,7 @@ export function beginUndoSend({
   restoreComposer,
   holdUntil,
 }: {
-  client: MailClient;
+  client: UndoClient;
   operationId: string;
   emailAccountId: string;
   restoreComposer: () => void;

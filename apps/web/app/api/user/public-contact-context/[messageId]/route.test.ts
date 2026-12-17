@@ -8,30 +8,21 @@ const { getEmailAccountMock, getMessageMock, getPublicContactContextMock } =
     getPublicContactContextMock: vi.fn(),
   }));
 
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _scope: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-        context: { params: Promise<Record<string, string>> },
-      ) => Promise<Response>,
-    ) =>
-    (
-      request: NextRequest,
-      context: { params: Promise<Record<string, string>> },
-    ) =>
-      handler(
-        Object.assign(request, {
-          auth: {
-            emailAccountId: "account-1",
-            email: "owner@inboxzero.com",
-          },
-          emailProvider: { getMessage: getMessageMock },
-        }),
-        context,
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    { getMessage: getMessageMock },
+    {
+      auth: {
+        emailAccountId: "account-1",
+        email: "owner@inboxzero.com",
+        userId: "user-1",
+      },
+    },
+  );
+});
 
 vi.mock("@/utils/user/get", () => ({
   getEmailAccountWithAi: getEmailAccountMock,

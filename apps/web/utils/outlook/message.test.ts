@@ -1,7 +1,7 @@
 import { Client } from "@microsoft/microsoft-graph-client";
 import { describe, it, expect, vi } from "vitest";
 import * as outlookOauth from "@/utils/outlook/oauth";
-import type { Message } from "@microsoft/microsoft-graph-types";
+import type { Message, FileAttachment } from "@microsoft/microsoft-graph-types";
 import { createTestLogger } from "@/__tests__/helpers";
 import {
   buildOutlookSearchFallbackQuery,
@@ -187,7 +187,9 @@ describe("convertMessage", () => {
   });
 
   it("excludes inline images embedded in the email body from attachments", () => {
-    const message: Message = {
+    const message: Omit<Message, "attachments"> & {
+      attachments: FileAttachment[];
+    } = {
       id: "msg-123",
       conversationId: "thread-456",
       attachments: [
@@ -348,6 +350,59 @@ describe("convertMessage", () => {
 });
 
 describe("queryBatchMessages", () => {
+  it("does not load folders, category maps or attachments to poll an empty mailbox", async () => {
+    const request = createMockMessagesRequest();
+    const cursor = "https://graph.microsoft.com/v1.0/me/messages?$skip=20";
+    request.get.mockResolvedValue({ value: [], "@odata.nextLink": cursor });
+    const api = vi.fn(() => request);
+    const client = createCachedOutlookClient(api);
+    const folders = vi.spyOn(client, "getFolderIdCache");
+    const labels = vi.spyOn(client, "getCategoryMapCache");
+    const result = await queryBatchMessages(
+      client,
+      { folderId: "inbox", format: "metadata" },
+      createTestLogger(),
+    );
+    expect(result).toEqual({ messages: [], nextPageToken: cursor });
+    expect(folders).not.toHaveBeenCalled();
+    expect(labels).not.toHaveBeenCalled();
+    expect(api).toHaveBeenCalledExactlyOnceWith(
+      "/me/mailFolders/inbox/messages",
+    );
+    expect(request.select.mock.calls[0][0].split(",")).not.toContain("body");
+    expect(request.expand).not.toHaveBeenCalled();
+  });
+
+  it("maps sent and unread state for metadata pages and preserves body expansion for a full page", async () => {
+    const request = createMockMessagesRequest();
+    request.get.mockResolvedValue({
+      value: [
+        {
+          id: "m",
+          conversationId: "c",
+          parentFolderId: "sent",
+          isRead: false,
+          receivedDateTime: "2026-10-26T02:18:00.000Z",
+        },
+      ],
+    });
+    const client = createCachedOutlookClient(vi.fn(() => request));
+    vi.spyOn(client, "getFolderIdCache").mockReturnValue({ sentitems: "sent" });
+    const page = await queryBatchMessages(
+      client,
+      { format: "metadata" },
+      createTestLogger(),
+    );
+    expect(page.messages[0]).toMatchObject({
+      id: "m",
+      threadId: "c",
+      labelIds: expect.arrayContaining(["SENT", "UNREAD"]),
+    });
+    expect(request.expand).not.toHaveBeenCalled();
+    await queryBatchMessages(client, {}, createTestLogger());
+    expect(request.expand).toHaveBeenCalledOnce();
+  });
+
   it("returns immutable search IDs so execution history remains addressable after moves", async () => {
     const request = createMockMessagesRequest();
     request.get.mockResolvedValue({

@@ -19,13 +19,13 @@ import {
 import { AppBannerOutlet } from "@/app/(app)/AppAlertBanner";
 import { SideNav } from "@/components/SideNav";
 import { SidebarTabNavigation } from "@/components/SidebarTabNavigation";
-import { MessageRulesRuntime } from "@/components/MessageRulesRuntime";
 import { AttentionRuntime } from "@/components/AttentionRuntime";
 import { SlashCommandRuntime } from "@/components/SlashCommandRuntime";
 import { SidebarRight } from "@/components/SidebarRight";
 import { chatSidebarWidthCss } from "@/components/chat-sidebar-width";
 import { cn } from "@/utils";
 
+const sidebarNames = ["left-sidebar", "chat-sidebar"];
 const CrispWithNoSSR = dynamic(() => import("@/components/CrispChat"));
 
 function ContentWrapper({ children }: { children: React.ReactNode }) {
@@ -83,7 +83,6 @@ export function SideNavWithTopNav({
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
-  feedbackEnabled: boolean;
   chatSidebarWidth: number;
   sidebarWidth: number;
 }) {
@@ -133,7 +132,7 @@ export function SideNavWithTopNav({
         } as CSSProperties
       }
       defaultOpen={defaultOpen ? ["left-sidebar"] : []}
-      sidebarNames={["left-sidebar", "chat-sidebar"]}
+      sidebarNames={sidebarNames}
       keyboardShortcutName="left-sidebar"
     >
       {/* Mail supplies its own sidebar and trigger for this shared state, so
@@ -152,7 +151,6 @@ export function SideNavWithTopNav({
         {children}
       </ContentWrapper>
       <SidebarTabNavigation />
-      <MessageRulesRuntime />
       <AttentionRuntime />
       <SlashCommandRuntime key={segments[1]} />
       {!isAssistantRoute ? (

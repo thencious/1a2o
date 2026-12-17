@@ -1,3 +1,4 @@
+import prisma from "@/utils/__mocks__/prisma";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEmailAccount, createTestLogger } from "@/__tests__/helpers";
 import { aiGetCalendarAvailability } from "@/utils/ai/calendar/availability";
@@ -23,16 +24,7 @@ vi.mock("@/utils/llms/model", () => ({
   })),
 }));
 
-vi.mock("@/utils/prisma", () => ({
-  default: {
-    calendarConnection: {
-      findMany: vi.fn(),
-    },
-    availabilitySchedule: {
-      findFirst: vi.fn(),
-    },
-  },
-}));
+vi.mock("@/utils/prisma");
 
 vi.mock("@/utils/calendar/unified-availability", () => ({
   getUnifiedCalendarAvailability: vi.fn(),
@@ -53,8 +45,7 @@ describe("aiGetCalendarAvailability", () => {
       });
     });
 
-    const prisma = (await import("@/utils/prisma")).default;
-    vi.mocked(prisma.calendarConnection.findMany).mockResolvedValue([
+    prisma.calendarConnection.findMany.mockResolvedValue([
       {
         calendars: [
           {
@@ -64,8 +55,8 @@ describe("aiGetCalendarAvailability", () => {
           },
         ],
       },
-    ] as Awaited<ReturnType<typeof prisma.calendarConnection.findMany>>);
-    vi.mocked(prisma.availabilitySchedule.findFirst).mockResolvedValue(null);
+    ]);
+    prisma.availabilitySchedule.findFirst.mockResolvedValue(null);
     vi.mocked(getUnifiedCalendarAvailability).mockResolvedValue([]);
   });
 
@@ -138,10 +129,9 @@ describe("aiGetCalendarAvailability", () => {
   });
 
   it("filters suggested times outside the default availability schedule", async () => {
-    const prisma = (await import("@/utils/prisma")).default;
-    vi.mocked(prisma.availabilitySchedule.findFirst).mockResolvedValue({
+    prisma.availabilitySchedule.findFirst.mockResolvedValue({
       windows: [{ weekday: 1, startMinutes: 9 * 60, endMinutes: 17 * 60 }],
-    } as Awaited<ReturnType<typeof prisma.availabilitySchedule.findFirst>>);
+    });
     mockGenerateText.mockImplementation(async ({ tools }) => {
       await tools.checkCalendarAvailability.execute({
         timeMin: "2026-05-04T00:00:00.000Z",

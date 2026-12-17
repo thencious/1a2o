@@ -52,7 +52,7 @@ describe("updateStripeInvoiceEmailsAction", () => {
         stripeCustomerId: "cus_test",
         admins: [{ id: "user-1" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
   });
 
   it.each([
@@ -76,7 +76,7 @@ describe("updateStripeInvoiceEmailsAction", () => {
         stripeCustomerId: "cus_test",
         admins: [{ id: "another-user" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await updateStripeInvoiceEmailsAction({ enabled: true });
 
@@ -92,7 +92,7 @@ describe("updateStripeInvoiceEmailsAction", () => {
         stripeCustomerId: null,
         admins: [{ id: "user-1" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await updateStripeInvoiceEmailsAction({ enabled: true });
 
@@ -128,7 +128,7 @@ describe("getBillingPortalUrlAction", () => {
           ],
         },
       ],
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     mocks.createBillingPortalSession.mockResolvedValue({
       url: "https://billing.stripe.test",
     });
@@ -164,7 +164,7 @@ describe("getBillingPortalUrlAction", () => {
           ],
         },
       ],
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     mocks.createBillingPortalSession.mockResolvedValue({
       url: "https://billing.stripe.test",
     });
@@ -186,7 +186,7 @@ describe("getBillingPortalUrlAction", () => {
         users: [{ _count: { emailAccounts: 1 } }],
         admins: [{ id: "another-user" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await getBillingPortalUrlAction({ tier: "BASIC_MONTHLY" });
 
@@ -207,7 +207,7 @@ describe("getBillingPortalUrlAction", () => {
         users: [{ _count: { emailAccounts: 1 } }],
         admins: [],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     mocks.createBillingPortalSession.mockResolvedValue({
       url: "https://billing.stripe.test",
     });
@@ -232,7 +232,7 @@ describe("getBillingPortalUrlAction", () => {
         ],
         admins: [],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await getBillingPortalUrlAction({});
 
@@ -405,7 +405,7 @@ describe("endStripeTrialAction", () => {
         stripeSubscriptionStatus: "trialing",
         admins: [{ id: "another-user" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await endStripeTrialAction();
 
@@ -433,7 +433,7 @@ describe("generateCheckoutSessionAction", () => {
         users: [{ _count: { emailAccounts: 1 } }],
         admins: [{ id: "another-user" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await generateCheckoutSessionAction({
       tier: "BASIC_MONTHLY",
@@ -463,7 +463,7 @@ describe("generateCheckoutSessionAction", () => {
         users: [{ _count: { emailAccounts: 2 } }],
         admins: [{ id: "user-1" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
 
     const result = await generateCheckoutSessionAction({
       tier: "BASIC_MONTHLY",
@@ -489,7 +489,7 @@ describe("generateCheckoutSessionAction", () => {
         users: [{ _count: { emailAccounts: 2 } }],
         admins: [{ id: "user-1" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     mocks.createCheckoutSession.mockResolvedValue({
       id: "cs_test",
       url: "https://stripe.test",
@@ -518,23 +518,20 @@ describe("generateCheckoutSessionAction", () => {
 
   it("uses a new idempotency key when the checkout quantity changes", async () => {
     let emailAccounts = 1;
-    prisma.user.findUnique.mockImplementation(
-      async () =>
-        ({
-          email: "user@example.com",
-          utms: null,
-          emailAccounts: [],
-          premium: {
-            id: "premium-1",
-            stripeCustomerId: "cus_test",
-            stripeSubscriptionId: null,
-            stripeSubscriptionStatus: null,
-            stripeEndedAt: null,
-            users: [{ _count: { emailAccounts } }],
-            admins: [{ id: "user-1" }],
-          },
-        }) as Awaited<ReturnType<typeof prisma.user.findUnique>>,
-    );
+    prisma.user.findUnique.mockImplementation(async () => ({
+      email: "user@example.com",
+      utms: null,
+      emailAccounts: [],
+      premium: {
+        id: "premium-1",
+        stripeCustomerId: "cus_test",
+        stripeSubscriptionId: null,
+        stripeSubscriptionStatus: null,
+        stripeEndedAt: null,
+        users: [{ _count: { emailAccounts } }],
+        admins: [{ id: "user-1" }],
+      },
+    }));
     mocks.createCheckoutSession.mockResolvedValue({
       id: "cs_test",
       url: "https://stripe.test",
@@ -563,7 +560,7 @@ describe("generateCheckoutSessionAction", () => {
         users: [{ _count: { emailAccounts: 2 } }],
         admins: [{ id: "user-1" }],
       },
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    });
     mocks.createCheckoutSession.mockResolvedValue({
       id: "cs_ended",
       url: "https://stripe.test",
@@ -598,7 +595,7 @@ function billingPortalUser({
       users: [{ _count: { emailAccounts: emailAccountCount } }],
       admins: [{ id: "user-1" }],
     },
-  } as Awaited<ReturnType<typeof prisma.user.findUnique>>;
+  };
 }
 
 function stripeSubscription({

@@ -1,3 +1,4 @@
+import { mock } from "vitest-mock-extended";
 import { describe, expect, it } from "vitest";
 import { isAllowedExpoAuthorizationUrl, safeExpo } from "./expo";
 
@@ -17,7 +18,10 @@ describe("safe Expo Better Auth plugin", () => {
       },
     );
 
-    const result = await plugin.onRequest(request);
+    const result = await plugin.onRequest(
+      request,
+      mock<Parameters<typeof plugin.onRequest>[1]>(),
+    );
 
     expect(result?.request.headers.get("origin")).toBe("inboxzero://");
   });

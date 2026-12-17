@@ -1,3 +1,4 @@
+import { getMockAttachment } from "@/__tests__/mocks/email-provider.mock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEmailAccount, createTestLogger } from "@/__tests__/helpers";
 import {
@@ -27,18 +28,18 @@ describe("processAttachmentsForFiling", () => {
     "microsoft",
   ] as const)("sends one %s notification after filing multiple attachments with the source message id", async (provider) => {
     const attachments = [
-      {
+      getMockAttachment({
         attachmentId: "attachment-1",
         filename: "first.pdf",
         mimeType: "application/pdf",
         size: 123,
-      },
-      {
+      }),
+      getMockAttachment({
         attachmentId: "attachment-2",
         filename: "second.pdf",
         mimeType: "application/pdf",
         size: 456,
-      },
+      }),
     ];
     const message = getMockParsedMessage({ attachments });
     const emailProvider = createMockEmailProvider({ name: provider });

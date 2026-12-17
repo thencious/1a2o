@@ -1,7 +1,6 @@
 import { NextResponse, after } from "next/server";
 import {
   getMessagingChatSdkBot,
-  hasMessagingAdapter,
   withMessagingRequestLogger,
 } from "@/utils/messaging/chat-sdk/bot";
 import type { MessagingPlatform } from "@/utils/messaging/platforms";
@@ -28,14 +27,14 @@ export async function handleMessagingWebhookRoute({
     return NextResponse.json({ error: notConfiguredError }, { status: 503 });
   }
 
-  if (!hasMessagingAdapter(platform)) {
+  const { bot, adapters } = await getMessagingChatSdkBot();
+  if (!adapters[platform]) {
     return NextResponse.json(
       { error: adapterUnavailableError },
       { status: 503 },
     );
   }
 
-  const { bot } = getMessagingChatSdkBot();
   const handler = bot.webhooks[platform];
 
   if (!handler) {

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { driveAccessSelect } from "@/utils/drive/connection";
 import type { Prisma } from "@/generated/prisma/client";
 import { AttachmentSourceType } from "@/generated/prisma/enums";
 import {
@@ -33,15 +34,7 @@ type AttachmentSourceRow = Prisma.AttachmentSourceGetPayload<{
   include: {
     documents: true;
     driveConnection: {
-      select: {
-        id: true;
-        provider: true;
-        accessToken: true;
-        refreshToken: true;
-        expiresAt: true;
-        isConnected: true;
-        emailAccountId: true;
-      };
+      select: typeof driveAccessSelect;
     };
   };
 }>;
@@ -188,7 +181,7 @@ function getAttachmentSources(
         accessToken: null,
         refreshToken: null,
         expiresAt: null,
-        isConnected: true,
+        updatedAt: new Date(),
         emailAccountId: "email-account-id",
       },
       documents: documents.map((document, index) =>

@@ -1,5 +1,5 @@
 import { getEmailAccount } from "@/__tests__/helpers";
-import type { EmailAccountWithAI } from "@/utils/llms/types";
+import type { EmailAccountForDrafting } from "@/utils/ai/choose-rule/choose-args";
 import { Provider } from "@/utils/llms/config";
 
 /**
@@ -151,8 +151,8 @@ export function getEvalModels(): EvalModel[] {
 
 export function getEmailAccountForModel(
   model: EvalModel,
-  overrides: Partial<EmailAccountWithAI> = {},
-): EmailAccountWithAI {
+  overrides: Partial<EmailAccountForDrafting> = {},
+): EmailAccountForDrafting {
   return {
     ...getEmailAccount(overrides),
     user: {

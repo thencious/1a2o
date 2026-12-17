@@ -36,7 +36,12 @@ export const createMockEmailProvider = (
   overrides?: Partial<EmailProvider>,
 ): EmailProvider => ({
   name: "google",
-  toJSON: () => ({ name: "google", type: "MockEmailProvider" }),
+  localMailSyncStrategy:
+    overrides?.name === "microsoft" ? "folder-delta" : "account-history",
+  toJSON: () => ({
+    name: overrides?.name ?? "google",
+    type: "MockEmailProvider",
+  }),
   getThreads: vi.fn().mockResolvedValue([]),
   getThread: vi.fn().mockResolvedValue({
     id: "thread1",
@@ -174,13 +179,23 @@ export const createMockEmailProvider = (
   isReplyInThread: vi.fn().mockReturnValue(false),
   isSentMessage: vi.fn().mockReturnValue(false),
   getThreadsFromSenderWithSubject: vi.fn().mockResolvedValue([]),
-  processHistory: vi.fn().mockResolvedValue(undefined),
   moveThreadToFolder: vi.fn().mockResolvedValue(undefined),
   getOrCreateFolderIdByName: vi.fn().mockResolvedValue("folder1"),
   renameFolder: vi.fn().mockResolvedValue(undefined),
   deleteFolder: vi.fn().mockResolvedValue(undefined),
   sendEmailWithHtml: vi.fn().mockResolvedValue(undefined),
   getDrafts: vi.fn().mockResolvedValue([]),
+  addDraftAttachment: vi.fn<EmailProvider["addDraftAttachment"]>(),
+  removeDraftAttachment: vi.fn<EmailProvider["removeDraftAttachment"]>(),
+  startDraftAttachmentUpload:
+    vi.fn<EmailProvider["startDraftAttachmentUpload"]>(),
+  getDraftAttachments: vi.fn().mockResolvedValue(null),
+  getAttachmentStream: vi.fn<EmailProvider["getAttachmentStream"]>(),
+  getContactPhotos: vi.fn().mockResolvedValue({}),
+  countMessages: vi.fn().mockResolvedValue(0),
+  markMessagesStarredState: vi.fn().mockResolvedValue(undefined),
+  markNotSpam: vi.fn().mockResolvedValue(undefined),
+  syncLocalMail: vi.fn<EmailProvider["syncLocalMail"]>(),
   ...overrides,
 });
 

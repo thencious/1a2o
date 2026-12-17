@@ -187,12 +187,13 @@ describe("booking emails", () => {
   });
 });
 
+type Booking = Parameters<typeof sendBookingConfirmationEmails>[0]["booking"];
 function bookingEmailPayload(
-  overrides: Partial<
-    Parameters<typeof sendBookingConfirmationEmails>[0]["booking"]
-  > = {},
-): Parameters<typeof sendBookingConfirmationEmails>[0]["booking"] {
-  const base: Parameters<typeof sendBookingConfirmationEmails>[0]["booking"] = {
+  overrides: Partial<Omit<Booking, "bookingLink">> & {
+    bookingLink?: Partial<Booking["bookingLink"]>;
+  } = {},
+): Booking {
+  const base: Booking = {
     cancellationReason: null,
     endTime: new Date("2026-05-04T09:30:00.000Z"),
     guestEmail: "guest@example.com",

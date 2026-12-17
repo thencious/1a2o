@@ -19,7 +19,9 @@ describe("useWarmNeighbourThreads", () => {
       ({ openThreadKey }: { openThreadKey: string | null }) =>
         useWarmNeighbourThreads({
           threads,
-          openThreadKey,
+          openThreadIndex: openThreadKey
+            ? threads.findIndex((t) => t.id === openThreadKey)
+            : null,
           emailAccountId: "acc-1",
         }),
       {
@@ -53,7 +55,7 @@ describe("useWarmNeighbourThreads", () => {
       ({ threads }: { threads: ListThread[] }) =>
         useWarmNeighbourThreads({
           threads,
-          openThreadKey: "t2",
+          openThreadIndex: threads.findIndex((t) => t.id === "t2"),
           emailAccountId: "acc-1",
         }),
       {
@@ -74,7 +76,7 @@ describe("useWarmNeighbourThreads", () => {
       () =>
         useWarmNeighbourThreads({
           threads: ["t1", "t2"].map(listThread),
-          openThreadKey: "t1",
+          openThreadIndex: 0,
           emailAccountId: "acc-1",
         }),
       {
@@ -90,13 +92,13 @@ describe("useWarmNeighbourThreads", () => {
     expect(second.openKeys()).toEqual(["t1", "t2"]);
   });
 
-  it("requests a neighbour's missing bodies once per message across snapshot updates", () => {
+  it("requests only the body that opens expanded on a neighbouring row, once across snapshots", () => {
     const client = fakeClient();
     renderHook(
       () =>
         useWarmNeighbourThreads({
           threads: [listThread("t1"), listThread("t2")],
-          openThreadKey: "t1",
+          openThreadIndex: 0,
           emailAccountId: "acc-1",
         }),
       { wrapper: client.wrapper },
@@ -106,7 +108,6 @@ describe("useWarmNeighbourThreads", () => {
     act(() => client.publish("t2", conversation("t2", ["m1", "m2"])));
 
     expect(client.ensureMessageContent.mock.calls).toEqual([
-      [{ accountId: "acc-1", messageId: "m1" }],
       [{ accountId: "acc-1", messageId: "m2" }],
     ]);
   });
@@ -192,7 +193,22 @@ function conversation(
     key: { accountId: "acc-1", conversationId },
     messages: messageIds.map((messageId) => ({
       key: { accountId: "acc-1", messageId },
-      metadata: {} as ConversationView["messages"][number]["metadata"],
+      metadata: {
+        subject: "Test",
+        preview: "",
+        externalUrl: null,
+        from: "sender@example.com",
+        to: ["user@example.com"],
+        cc: [],
+        receivedAtMs: 1_700_000_000_000,
+        read: false,
+        starred: false,
+        folderId: null,
+        labelIds: [],
+        categoryIds: [],
+        roles: [],
+        hasAttachments: false,
+      },
       content: { status: "not_requested" },
       pendingOperationIds: [],
     })),

@@ -127,20 +127,27 @@ export function requestMissingMessageContent(
   client: Pick<MailClient, "ensureMessageContent">,
   view: ConversationView,
   requested: Set<string>,
-  latestOnly = false,
+  previewOnly = false,
 ) {
-  // The reader initially expands the newest message. Don't put older
-  // messages ahead of it in the hydration queue.
-  const first = latestOnly ? view.messages.length - 1 : 0;
-  for (
-    let index = view.messages.length - 1;
-    index >= Math.max(0, first);
-    index--
-  ) {
-    const message = view.messages[index]!;
+  // A trailing saved draft is shown under its parent. Warm the message that
+  // actually opens expanded, and prioritize it when the full thread opens.
+  const preview =
+    view.messages.findLast(
+      (message) => !message.metadata.roles.includes("draft"),
+    ) ?? view.messages.at(-1);
+  if (preview) request(preview);
+  if (!previewOnly) {
+    for (let index = view.messages.length - 1; index >= 0; index--) {
+      const message = view.messages[index]!;
+      if (message !== preview) request(message);
+    }
+  }
+  return preview;
+
+  function request(message: ConversationView["messages"][number]) {
     const { messageId } = message.key;
-    if (message.content.status === "available") continue;
-    if (requested.has(messageId)) continue;
+    if (message.content.status === "available" || requested.has(messageId))
+      return;
     requested.add(messageId);
     client
       .ensureMessageContent(message.key)

@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 
+import { Provider, createStore } from "jotai";
+import {
+  commandDialogAtom,
+  mailCommandContextAtom,
+} from "@/store/command-palette";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShortcutHandlers } from "@/lib/shortcuts/registry";
@@ -52,8 +57,11 @@ vi.mock("@/providers/ComposeModalProvider", () => ({
   useComposeModal: () => ({ onOpen: vi.fn() }),
 }));
 vi.mock("@/components/Toast", () => ({ toastError: notifications.error }));
+const menuCommands = vi.hoisted(() =>
+  vi.fn(() => ({ commands: [], isLoading: false })),
+);
 vi.mock("@/hooks/useCommandPaletteCommands", () => ({
-  useCommandPaletteCommands: () => ({ commands: [], isLoading: false }),
+  useCommandPaletteCommands: menuCommands,
 }));
 vi.mock("@/lib/shortcuts/useShortcuts", () => ({
   useShortcuts: (handlers: ShortcutHandlers) => {
@@ -79,7 +87,7 @@ vi.mock("@/app/(app)/[emailAccountId]/mail/snooze-command-palette", () => ({
 vi.mock("@/lib/commands/fuzzy-search", () => ({ fuzzySearch: () => [] }));
 vi.mock("@/components/ui/command", () => ({
   CommandDialog: ({ children }: { children: React.ReactNode }) => children,
-  CommandEmpty: () => null,
+  CommandEmpty: ({ children }: { children: React.ReactNode }) => children,
   CommandGroup: ({ children }: { children: React.ReactNode }) => children,
   CommandInput: () => null,
   CommandItem: ({ children }: { children: React.ReactNode }) => children,
@@ -105,6 +113,55 @@ describe("CommandK side-panel actions", () => {
   });
 
   afterEach(cleanup);
+
+  it("does not load commands until asked, and closing the menu restores the viewer shortcuts", async () => {
+    const store = createStore();
+    const view = render(
+      <Provider store={store}>
+        <CommandK feedbackEnabled />
+      </Provider>,
+    );
+    expect(menuCommands).not.toHaveBeenCalled();
+    act(() => {
+      shortcuts.handlers?.commandPalette?.();
+    });
+    expect(shortcuts.handlers?.backToList).toBeUndefined();
+    await view.findByText("Send feedback");
+    act(() => {
+      shortcuts.handlers?.commandPalette?.();
+    });
+    expect(view.queryByText("Send feedback")).toBeNull();
+    expect(shortcuts.handlers?.backToList).toBeTypeOf("function");
+    expect(store.get(commandDialogAtom)).toBeNull();
+  });
+
+  it("only offers snooze for the current mail selection outside a side panel", async () => {
+    const store = createStore();
+    store.set(mailCommandContextAtom, {
+      actions: { archive: vi.fn(), snooze: vi.fn() },
+      hasRead: true,
+      hasUnread: false,
+      targetCount: 1,
+    });
+    const renderCommands = () => (
+      <Provider store={store}>
+        <CommandK feedbackEnabled={false} />
+      </Provider>
+    );
+    const view = render(renderCommands());
+    expect(shortcuts.handlers?.snooze).toBeUndefined();
+    displayedEmail.threadId = null;
+    view.rerender(renderCommands());
+    act(() => {
+      shortcuts.handlers?.snooze?.();
+    });
+    await view.findByText("Try a date like tomorrow at 3pm.");
+    act(() => {
+      store.set(mailCommandContextAtom, null);
+    });
+    expect(view.queryByText("Try a date like tomorrow at 3pm.")).toBeNull();
+    expect(view.queryByText("Send feedback")).toBeNull();
+  });
 
   it("queues archive through the engine before closing the viewer", async () => {
     const persisted = Promise.withResolvers<{ status: string }>();

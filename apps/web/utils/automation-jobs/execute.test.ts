@@ -41,7 +41,7 @@ const mockSendAutomationMessage = vi.mocked(sendAutomationMessage);
 describe("executeAutomationJobRun", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetUserPremium.mockResolvedValue({});
+    mockGetUserPremium.mockResolvedValue(null);
     mockIsActivePremium.mockReturnValue(true);
     mockCreateEmailProvider.mockResolvedValue({} as any);
     mockGetAutomationJobMessage.mockResolvedValue("Inbox summary");

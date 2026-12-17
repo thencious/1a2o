@@ -6,12 +6,14 @@
  * Gmail and Outlook.
  */
 
+import { vi } from "vitest";
+import * as gmailEndpoints from "@/utils/gmail/oauth";
 import { createEmulator, type Emulator } from "emulate";
 import { gmail, auth } from "@googleapis/gmail";
 import { Client } from "@microsoft/microsoft-graph-client";
 import { WebClient } from "@slack/web-api";
 import { createHmac } from "node:crypto";
-import { createServer } from "node:net";
+import { getAvailablePort } from "./port";
 import { createTestLogger } from "@/__tests__/helpers";
 import { GmailProvider } from "@/utils/email/google";
 import { OutlookProvider } from "@/utils/email/microsoft";
@@ -166,7 +168,27 @@ export async function createGmailTestHarness({
   );
   const threadIds = Object.fromEntries(entries);
 
-  return { emulator, gmailClient, provider, threadIds };
+  // The SDK uses rootUrl above. Attachments and multipart reads use fetch
+  // directly, so they need this same server even if SDK fallback would work.
+  const rest = vi
+    .spyOn(gmailEndpoints, "getGoogleGmailApiRootUrl")
+    .mockReturnValue(emulator.url);
+  const batch = vi
+    .spyOn(gmailEndpoints, "getGoogleGmailBatchUrl")
+    .mockReturnValue(new URL("/batch/gmail/v1", emulator.url).href);
+  return {
+    emulator: {
+      ...emulator,
+      async close() {
+        rest.mockRestore();
+        batch.mockRestore();
+        await emulator.close();
+      },
+    },
+    gmailClient,
+    provider,
+    threadIds,
+  };
 }
 
 /**
@@ -309,7 +331,7 @@ export async function createSlackTestHarness({
   const listedChannels = await client.conversations.list({
     types: "public_channel,private_channel",
   });
-  const listedUsers = await client.users.list();
+  const listedUsers = await client.users.list({});
 
   return {
     emulator,
@@ -352,31 +374,5 @@ export function createSignedSlackRequest({
       "x-slack-signature": signature,
     },
     body: requestBody,
-  });
-}
-
-export async function getAvailablePort() {
-  return new Promise<number>((resolve, reject) => {
-    const server = createServer();
-
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-
-      server.close((error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        if (typeof address === "object" && address?.port) {
-          resolve(address.port);
-          return;
-        }
-
-        reject(new Error("Failed to allocate an emulator port"));
-      });
-    });
   });
 }

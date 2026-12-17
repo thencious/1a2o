@@ -7,7 +7,6 @@ import {
 } from "@/utils/outlook/oauth";
 import { CALENDAR_SCOPES } from "@/utils/outlook/scopes";
 import { isInvalidGrantError, SafeError } from "@/utils/error";
-import prisma from "@/utils/prisma";
 import { saveCalendarTokens } from "@/utils/calendar/save-calendar-tokens";
 import { markCalendarAuthorizationExpired } from "@/utils/calendar/mark-authorization-expired";
 import {
@@ -62,7 +61,7 @@ export const getCalendarClientWithRefresh = async ({
   refreshToken: string | null;
   expiresAt: number | null;
   emailAccountId: string;
-  connectionId?: string;
+  connectionId?: string | null;
   logger: Logger;
 }): Promise<Client> => {
   if (!refreshToken) throw new SafeError("No refresh token");
@@ -106,32 +105,19 @@ export const getCalendarClientWithRefresh = async ({
       throw new Error("Token response missing expires_in field");
     }
 
-    // Find the calendar connection to update
-    const calendarConnection = await prisma.calendarConnection.findFirst({
-      where: {
-        emailAccountId,
-        provider: "microsoft",
-        ...(connectionId ? { id: connectionId } : {}),
+    await saveCalendarTokens({
+      emailAccountId,
+      provider: "microsoft",
+      connectionId,
+      previousRefreshToken: refreshToken,
+      expectedExpiresAt: expiresAt,
+      tokens: {
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token,
+        expiresAt: new Date(Date.now() + Number(tokens.expires_in) * 1000),
       },
-      select: { id: true },
+      logger,
     });
-
-    if (calendarConnection) {
-      await saveCalendarTokens({
-        tokens: {
-          accessToken: tokens.access_token,
-          refreshToken: tokens.refresh_token,
-          expiresAt: new Date(Date.now() + Number(tokens.expires_in) * 1000),
-        },
-        connectionId: calendarConnection.id,
-        expectedExpiresAt: expiresAt,
-        logger,
-      });
-    } else {
-      logger.warn("No calendar connection found to update tokens", {
-        emailAccountId,
-      });
-    }
 
     const authProvider = new CalendarAuthProvider(tokens.access_token);
     return Client.initWithMiddleware({

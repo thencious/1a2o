@@ -12,7 +12,7 @@ const searchHistory = vi.hoisted(() => ({ clear: vi.fn() }));
 vi.mock("@/utils/desktop-app", () => ({
   getInboxZeroDesktopApp: () => desktop.app,
 }));
-vi.mock("@/utils/mail-engine/wasm-sqlite", () => ({
+vi.mock("@/utils/mail-engine/opfs", () => ({
   wipeOpfsMailEngine: () => opfs.wipe(),
 }));
 vi.mock("@/store/sender-queue", () => ({

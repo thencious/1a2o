@@ -250,7 +250,7 @@ type ScenarioExpectation =
     }
   | {
       kind: "static_plus_ai";
-      senders: string[];
+      senders: readonly string[];
       instructionExpectation: string;
     };
 
@@ -357,7 +357,7 @@ function usesAiInstructionsOnly(
 
 function usesStaticFromAndInstructions(
   createCall: CreateRuleInput | null,
-  expectedSenders: string[],
+  expectedSenders: readonly string[],
   judgeResult: Awaited<ReturnType<typeof judgeAiInstructions>> | null,
 ) {
   if (!createCall) return false;

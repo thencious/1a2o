@@ -1,4 +1,5 @@
 "use client";
+import { SOURCE_REPOSITORY } from "@/utils/branding";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import QRCode from "qrcode";
@@ -108,7 +109,7 @@ export function MobileDevicesSettings() {
           Install the Android APK from{" "}
           <a
             className="underline"
-            href="https://github.com/thencious/1a2o/releases"
+            href={`${SOURCE_REPOSITORY}/releases`}
             target="_blank"
             rel="noopener noreferrer"
           >

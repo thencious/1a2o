@@ -12,9 +12,6 @@
       ],
       "@next/third-parties/google": [
         "./node_modules/@next/third-parties/dist/google"
-      ],
-      "sanity/*": [
-        "../node_modules/sanity/*"
       ]
     },
     "target": "ES2017",
@@ -29,6 +26,8 @@
   ],
   "exclude": [
     "node_modules",
+    ".next-releases",
+    ".next-candidate",
     "public/sw.js",
     "vendor/obsidian-editor/**"
   ]

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { sendBeeperMessageAction } from "@/utils/actions/beeper";
 import { getActionErrorMessage } from "@/utils/error";
@@ -12,28 +13,36 @@ import {
 import type { ChatMessage } from "@/utils/beeper/types";
 import type { MessageMention } from "@/utils/beeper/mentions";
 
+const emptyOutbox: OutgoingMessage[] = [];
 const queues = new Map<string, { settled: Promise<void>; lastTime: number }>();
 
 export function useMessageOutbox(
   chatId: string,
   onSubmitted: () => void,
-  memberIds?: string[],
+  members?: { id: string }[],
 ) {
   const { mutate } = useSWRConfig();
   const key = outboxKey;
-  const { data: all = [] } = useSWR<OutgoingMessage[]>(key, null, {
-    fallbackData: [],
+  const { data: all = emptyOutbox } = useSWR<OutgoingMessage[]>(key, null, {
+    fallbackData: emptyOutbox,
   });
   const update = (change: (entries: OutgoingMessage[]) => OutgoingMessage[]) =>
     mutate<OutgoingMessage[]>(key, (entries) => change(entries ?? []), {
       revalidate: false,
     });
-  const visible = new Set([chatId, ...(memberIds ?? [])]);
-  const outbox = all.filter(
-    (entry) =>
-      visible.has(entry.message.chatId) ||
-      (entry.receiptChatId && visible.has(entry.receiptChatId)),
-  );
+  const outbox = useMemo(() => {
+    if (!all.length) return emptyOutbox;
+    const visible = new Set([
+      chatId,
+      ...(members ?? []).map((member) => member.id),
+    ]);
+    const entries = all.filter(
+      (entry) =>
+        visible.has(entry.message.chatId) ||
+        (entry.receiptChatId && visible.has(entry.receiptChatId)),
+    );
+    return entries.length ? entries : emptyOutbox;
+  }, [all, chatId, members]);
   const pending = outbox.filter(
     (entry) => entry.pendingId && messageDelivery(entry.message) === "pending",
   );

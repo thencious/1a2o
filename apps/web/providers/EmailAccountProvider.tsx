@@ -1,15 +1,12 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import type { GetEmailAccountsResponse } from "@/app/api/user/email-accounts/route";
 import { setLastEmailAccountAction } from "@/utils/actions/email-account-cookie";
 import { unownedAccountRedirectUrl } from "@/utils/account-switch-url";
 import { ownedLastEmailAccountId } from "@/utils/cookies";
-import {
-  fetchEmailAccounts,
-  subscribeEmailAccounts,
-} from "@/utils/fetch-email-accounts";
+import { useAccounts } from "@/hooks/useAccounts";
 
 type Context = {
   emailAccount: GetEmailAccountsResponse["emailAccounts"][number] | undefined;
@@ -43,8 +40,8 @@ export function EmailAccountProvider({
   const params = useParams<{ emailAccountId: string | undefined }>();
   const emailAccountId = params.emailAccountId;
   const router = useRouter();
-  const [data, setData] = useState<GetEmailAccountsResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  // Own connection polling once per signed-in session, even when Mail is hidden.
+  const { data, isLoading } = useAccounts(true, true);
   const accountIds = data?.emailAccounts.map((account) => account.id) ?? [];
   const ownedRouteId = ownedLastEmailAccountId(
     emailAccountId ?? null,
@@ -54,19 +51,6 @@ export function EmailAccountProvider({
     data?.lastEmailAccountId ?? null,
     accountIds,
   );
-
-  useEffect(() => {
-    // This provider wraps SWRProvider, so it cannot useAccounts(). SWR mutate
-    // still revalidates through fetchEmailAccounts, which notifies listeners.
-    const unsubscribe = subscribeEmailAccounts(setData);
-    fetchEmailAccounts()
-      .then(setData)
-      .catch((error) => {
-        console.error("Error fetching accounts:", error);
-      })
-      .finally(() => setIsLoading(false));
-    return unsubscribe;
-  }, []);
 
   useEffect(() => {
     if (ownedRouteId && ownedRouteId !== lastKnownEmailAccountId) {
@@ -104,17 +88,20 @@ export function EmailAccountProvider({
   const resolvedEmailAccountId =
     ownedRouteId ?? (data ? (emailAccount?.id ?? "") : (emailAccountId ?? ""));
 
+  const value = useMemo<Context>(
+    () => ({
+      emailAccount,
+      isLoading,
+      emailAccountId: resolvedEmailAccountId,
+      userEmail: emailAccount?.email ?? "",
+      provider: emailAccount?.account?.provider ?? "",
+      providerRateLimit: emailAccount?.providerRateLimit ?? null,
+    }),
+    [emailAccount, isLoading, resolvedEmailAccountId],
+  );
+
   return (
-    <EmailAccountContext.Provider
-      value={{
-        emailAccount,
-        isLoading,
-        emailAccountId: resolvedEmailAccountId,
-        userEmail: emailAccount?.email ?? "",
-        provider: emailAccount?.account?.provider ?? "",
-        providerRateLimit: emailAccount?.providerRateLimit ?? null,
-      }}
-    >
+    <EmailAccountContext.Provider value={value}>
       {children}
     </EmailAccountContext.Provider>
   );

@@ -1,4 +1,5 @@
 import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
+import type { Rule, Action } from "@/generated/prisma/client";
 import type { GroupItemType } from "@/generated/prisma/enums";
 import prisma from "@/utils/__mocks__/prisma";
 import {
@@ -17,7 +18,22 @@ type RuleGroupItem = {
   exclude: boolean;
 };
 
-type RuleRow = ReturnType<typeof buildDefaultSystemRuleRows>[number];
+export type RuleRow = Pick<
+  Rule,
+  | "id"
+  | "name"
+  | "enabled"
+  | "instructions"
+  | "from"
+  | "to"
+  | "subject"
+  | "systemType"
+  | "updatedAt"
+  | "conditionalOperator"
+  | "runOnThreads"
+> & {
+  actions: (Pick<Action, "type"> & Partial<Action>)[];
+};
 type RuleMutationMocks = {
   mockCreateRule: AnyMock;
   mockPartialUpdateRule: AnyMock;
@@ -205,7 +221,7 @@ export function configureRuleEvalProvider({
 
 export function senderListMatchesExactly(
   senderList: string,
-  expectedSenders: string[],
+  expectedSenders: readonly string[],
 ) {
   const normalizedValues = splitSenderValues(senderList).sort();
   const normalizedExpected = expectedSenders.map(normalizeSender).sort();

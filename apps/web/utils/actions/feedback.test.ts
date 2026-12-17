@@ -31,7 +31,9 @@ describe("submitFeedbackAction", () => {
     envMock.FEEDBACK_WEBHOOK_URL = undefined;
     fetchMock.mockResolvedValue({ ok: true });
     trackProductFeedbackMock.mockResolvedValue(undefined);
-    vi.mocked(after).mockImplementation((callback) => callback());
+    vi.mocked(after).mockImplementation((task) => {
+      if (typeof task === "function") task();
+    });
   });
 
   it("sends feedback to PostHog for the authenticated user", async () => {

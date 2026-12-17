@@ -19,6 +19,70 @@ The account route selects a workspace. The workspace renders provider-neutral da
 
 Paths starting with `utils/`, `hooks/` or `components/` are under `apps/web/`. Workspace route names above are under `apps/web/app/(app)/[emailAccountId]/`.
 
+## What belongs in a shared layer
+
+Start with the feature that owns the behavior. Extract a shared boundary when two consumers must agree on data, identity or timing. Keep the provider client and its credentials out of rendering code.
+
+```text
+Account session
+  AppProviders
+    SWRProvider                  one cache and account request per signed-in user
+    WorkspaceRetentionProvider  mounted pages, active route, focus and scroll
+    ChatProvider                 editor state and a separate command interface
+  Workspace route
+    list / selection / detail    stable row keys, derived indexes and local edits
+    action or API                validate the owner, input and revision
+    domain service               reconcile, query or write
+      provider adapter           Gmail, Outlook, messaging, calendars, AI
+      local storage              encrypted files or the mailbox database
+  Background workers             queues, notifications and private sync
+```
+
+### Rendering and data ownership
+
+- **Session and accounts** use the scoped SWR cache. Read accounts with `useAccounts` and invalidate from `useSWRConfig` inside the same provider. The mail engine keeps its cache through a failed refresh and restarts sync on a successful reconnect. Keep the provider keyed by user so two sessions cannot share live data.
+- **Workspace retention** separates page registration, navigation and visible location. Read only the context a component needs. A list row should receive its own stable data and handlers. Never rescan the workspace for every keypress or send a complete transcript to components that only launch Chat.
+- **Mail** builds its row index once in `mail/thread-list-behavior.ts`. Selection, keyboard navigation and neighbor warmup use that index. The warm path loads the latest received content ahead of an existing draft. The open reader can request the rest.
+- **Replies** defer converting a provider draft into editable HTML until the composer opens. `compose/initial-compose-content.ts` preserves a local edit over the provider copy, including an intentionally cleared draft. Keep parsing and sanitizing inside the editor boundary.
+- **Filter tabs** use `components/workspace/FilterTabs.tsx` for keyboard selection, context menus and drag ordering. The component measures movement between rows during a drag and respects reduced motion. Mail, Messages and Contacts share the interaction.
+- **Messages and Contacts** share selection behavior and `components/workspace/CombineMenu.tsx`. The conversation list owns visibility observation. `ConversationTranscript` renders the history independently of the composer. Identify a message by its conversation and provider message ID. Use `useMessagingStatus` for connection state. The background runtime owns polling.
+- **Chat** exposes `useChatCommands` for launchers in other workspaces. Only components showing live editor state need `useChat`. The account owns the transport, so editing a prompt does not recreate it.
+- **Authentication** loads signup and mailbox-linking logic only on those flows. A session check should never initialize a provider to provision an account.
+- **Provider routes** use `withEmailProvider` for owner-only access. `getProviderMailbox` selects the email, provider and credential fields together under the session user ID and mailbox ID. Only the provider factory receives the connection. Keep credentials out of request metadata, logs and the shared account cache. Read-only account and organization routes retain their separate permission and consent checks.
+- **Calendar connections** pass the connection ID from the provider to event and availability requests. `utils/calendar/save-calendar-tokens.ts` limits credential refreshes to that mailbox, provider and connection. When an older caller lacks the ID the store requires one unambiguous match. A concurrent reconnect wins over an outdated refresh.
+- **Drive attachments** use `utils/drive/connection.ts` for the credential selection. Refreshes share one request for one connection revision and condition every update on that same revision. A temporary service failure leaves the connection intact. Attachment rules consult the existing document index before loading a Drive SDK or requesting credentials.
+- **Optional integrations** load on first use. `utils/messaging/chat-sdk/adapters.ts` initializes one registry, shares concurrent setup and permits a retry after failure. Only configured networks load their SDKs. `utils/queue/dispatch.ts` loads the selected transport. Keep these imports out of the synchronous workspace startup path.
+
+### Mail storage
+
+- `packages/mail-core` defines the provider changes, mailbox queries, queued operations and optimistic effects. Keep provider-specific version handling at ingestion. Never issue a send from a renderer or infer delivery from a refreshed list.
+- `packages/mail-sqlite/src/store.ts` owns transactions, checkpoint checks and revision publication. `message-projection.ts` folds changes in provider order for each account and message. Confirmed writes, pending operations and the visible rows are committed together. A change that only touches read status does not require rebuilding contact suggestions or full-text search.
+- The projection handles one bounded page at a time. A single column map supplies the stored and optimistic representations. SQLite copies confirmed rows directly when no pending operation affects them. For the others `deriveEffectiveMessage` applies unsettled effects in queue order. Never merge two accounts using a message ID alone.
+- `message-search-index.ts` checks index availability and completeness inside the read transaction. Search falls back to substring matches when the optional index is missing. `contact-suggestions.ts` maintains counts and recency from the underlying interactions, including other spellings still supported by older messages.
+- `driver.ts` owns the transaction queues, rollback and bounded prepared statements. Node and browser drivers adapt their SQLite bindings to this interface. A file-backed Node reader can use its own WAL connection. A browser or in-memory reader shares the writer's queue. Both hosts run the same driver contract.
+
+### Local data and background jobs
+
+- `utils/storage/encrypted-json.ts` owns per-user paths and encrypted JSON. Only a missing file yields an absent value. Reject malformed data and opt into legacy decoding only where older installations actually used it.
+- `utils/storage/files.mjs` owns file revisions, atomic replacement and write ordering. Use `runInSequence` for an entire read-modify-write operation inside Next. For a file also edited by another process, use `withFileLock` alone. It queues local edits and takes the interprocess lock. Keep network requests outside the lock. On Windows only the affected filesystem operation is retried, so an edit is never replayed.
+- `shareInFlight` joins identical simultaneous reads. `fileProjection` is for derived indexes with a known, bounded set of source files. It invalidates on replacement and expiry. The contact resolver can read cached names without pulling provider clients into a message request.
+- `scripts/sync/workspace-sync.mjs` handles one encrypted document. The worker schedules both documents, persists status and maintains local history. The web editor, offline shell and sync worker use the same merge policy. See [Sync](SYNC.md).
+- `scripts/local-openrouter/local.mjs` dispatches the Windows commands. `local-services.mjs` manages services, `service-process.mjs` verifies owners and worker inputs, `release-build.mjs` coordinates deployment, and `release-storage.mjs` owns packaging and retention. `web-runtime.mjs` starts the candidate. `web-drain.mjs` lets the previous server stop accepting requests while existing work finishes. See [Builds and performance](PERFORMANCE.md).
+
+## AI requests
+
+All four entry points in `utils/llms/index.ts` share the same provider metadata and tool protections. A feature supplies its label, account, prompt and permitted tools. Use the existing entry points so changes to usage limits, provider selection and data protections reach every feature.
+
+| Module under `utils/llms/` | Responsibility |
+| --- | --- |
+| `generation-policy.ts` | Resolve feature overrides, trial and spend checks, model candidates and fallback eligibility. |
+| `provider-options.ts` | Build provider settings, feature headers, cache breakpoints and trace fields. |
+| `tool-bridge.ts` | Guard tool calls after cancellation, enforce output policy and bridge tools for CLI models. |
+| `object-repair.ts` | Recover structured responses and record diagnostics without saving the prompt. |
+| `generation-metrics.ts` | Count usage from a response and its steps, deduplicate request IDs and handle optional telemetry. |
+
+Text and structured calls share one generation loop. Protect the prompt once, retry eligible provider failures, and record billable validation failures before retrying. Keep successful usage writes and model attribution outside the retry loop. Losing a local analytics write must never repeat a paid request. Chat and tool streams share model resolution, cancellation and completion handling.
+
 ## Rules across tabs
 
 `utils/automation/workspace.ts` defines the rule schema, trigger context and destination actions. `action-catalog.ts` maps native mail operations and task policies to that schema. Both the Mail editor and the workspace editor render `automation/ActionPicker.tsx`. A trigger supplies context and a possible target. The destination owns the action list. Keep provider and feature checks in `mail-options.ts` so enabling an action makes it available from every trigger.
@@ -42,13 +106,27 @@ Use Node 24 and the pnpm version pinned in the root package. Run the following f
 
 | Check | Command |
 | --- | --- |
+| Provider emulators, mailbox catch-up, push and rules | `pnpm -F inbox-zero-ai test-integration --maxWorkers=2` |
 | Mail wire protocol and route responses | `pnpm -F inbox-zero-ai exec vitest run app/api/mail/v1 utils/mail-api` |
 | Workspace behavior, combined conversations and contacts | `pnpm -F inbox-zero-ai exec vitest run utils/workspace utils/messages utils/contacts utils/agents` |
+| Mailbox persistence, replay, indexes and host compatibility | `pnpm -F @inboxzero/mail-sqlite exec vitest run` and `pnpm -F inbox-zero-ai exec vitest run utils/mail-engine` |
 | Chat rule changes | `pnpm -F inbox-zero-ai exec vitest run utils/ai/assistant/chat-rule-tools` |
+| Generation, retry and usage accounting | `pnpm -F inbox-zero-ai exec vitest run utils/llms utils/ai-routing` |
+| Web types including unit and integration fixtures | `pnpm -F inbox-zero-ai exec tsc -p tsconfig.json --noEmit` |
 | Native desktop shell and bundled mailbox | `pnpm -F @inboxzero/desktop test` |
 | Scheduling and timezones | `pnpm -F @inboxzero/scheduling test` |
-| Queue retry and cloud merge | `node --test scripts/local-openrouter/queue.test.mjs scripts/sync/core.test.mjs` |
+| Launcher, packaging, queue retry and private sync | `node --test "scripts/local-openrouter/*.test.mjs" "scripts/sync/*.test.mjs"` |
 | Editor autosave, stale refreshes and cloud writer ownership | `node scripts/sync/autosave-browser-test.mjs` |
+| Offline Tasks and Notes after a build | `node scripts/editor/offline-browser-test.mjs .next-releases/<installed-build>` |
 | UI using fictional accounts | `node scripts/screenshots/capture.mjs mail messages contacts calendar agents chat` |
+
+Mail integration tests use a disposable Redis server and the app's HTTP adapter. The default runner starts a Redis 7 container on loopback and removes only the container it created. With the Windows tools from [Local setup](../LOCAL-SETUP.md), run the same tests without Docker from the repository root.
+
+```powershell
+$env:TEST_GARNET_EXE = (Resolve-Path ../tools/garnet/net10.0/GarnetServer.exe).Path
+pnpm -F inbox-zero-ai test-integration --maxWorkers=2
+```
+
+Each mail suite gets a new port and credentials. The fixture owns the process and its temporary files. Never point a test that clears Redis at a running workspace.
 
 For private visual checks, set `SCREENSHOT_OUTPUT_DIR` to a directory under `.context/qa/` before running the gallery. [Screenshot fixtures and commands](FEATURES.md)

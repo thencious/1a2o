@@ -11,6 +11,7 @@ import type {
   CalendarEvent,
   CalendarEventCancelInput,
   CalendarEventProvider,
+  CalendarConnectionParams,
   CalendarEventUpdateInput,
   CalendarEventWriteInput,
   CalendarEventWriteResult,
@@ -26,13 +27,6 @@ const APPOINTMENT_SEQUENCE_PROPERTY =
 const APPOINTMENT_SEQUENCE_EXPAND = `singleValueExtendedProperties($filter=id eq '${APPOINTMENT_SEQUENCE_PROPERTY}')`;
 const ONLINE_MEETING_JOIN_URL_POLL_DELAYS_MS = [500, 1000, 2000] as const;
 const MICROSOFT_TEAMS_PROVIDER = "teamsForBusiness";
-
-export interface MicrosoftCalendarConnectionParams {
-  accessToken: string | null;
-  emailAccountId: string;
-  expiresAt: number | null;
-  refreshToken: string | null;
-}
 
 type MicrosoftEvent = {
   id?: string;
@@ -69,20 +63,17 @@ type MicrosoftOnlineMeetingFields = {
 };
 
 export class MicrosoftCalendarEventProvider implements CalendarEventProvider {
-  private readonly connection: MicrosoftCalendarConnectionParams;
+  private readonly connection: CalendarConnectionParams;
   private readonly logger: Logger;
 
-  constructor(connection: MicrosoftCalendarConnectionParams, logger: Logger) {
+  constructor(connection: CalendarConnectionParams, logger: Logger) {
     this.connection = connection;
     this.logger = logger;
   }
 
   private async getClient(): Promise<Client> {
     return getCalendarClientWithRefresh({
-      accessToken: this.connection.accessToken,
-      refreshToken: this.connection.refreshToken,
-      expiresAt: this.connection.expiresAt,
-      emailAccountId: this.connection.emailAccountId,
+      ...this.connection,
       logger: this.logger,
     });
   }

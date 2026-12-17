@@ -42,8 +42,8 @@ describe("getMessagingAdapterRegistry", () => {
     resetMockEnv();
   });
 
-  it("configures Teams as a single-tenant bot", () => {
-    getMessagingAdapterRegistry();
+  it("configures Teams as a single-tenant bot", async () => {
+    await getMessagingAdapterRegistry();
 
     expect(createTeamsAdapterMock).toHaveBeenCalledWith({
       appId: "teams-app-id",
@@ -53,13 +53,31 @@ describe("getMessagingAdapterRegistry", () => {
     });
   });
 
-  it("does not create the Teams adapter without a tenant id", () => {
+  it("does not create the Teams adapter without a tenant id", async () => {
     mockEnv.TEAMS_BOT_APP_TENANT_ID = undefined;
 
-    const registry = getMessagingAdapterRegistry();
+    const registry = await getMessagingAdapterRegistry();
 
     expect(createTeamsAdapterMock).not.toHaveBeenCalled();
     expect(registry.typedAdapters.teams).toBeUndefined();
+  });
+
+  it("shares initialization between concurrent webhooks and retries a failed attempt", async () => {
+    createTeamsAdapterMock.mockImplementationOnce(() => {
+      throw new Error("Adapter unavailable");
+    });
+    const first = getMessagingAdapterRegistry();
+    const concurrent = getMessagingAdapterRegistry();
+    expect(concurrent).toBe(first);
+    await expect(first).rejects.toThrow("Adapter unavailable");
+
+    const [retry, shared] = await Promise.all([
+      getMessagingAdapterRegistry(),
+      getMessagingAdapterRegistry(),
+    ]);
+    expect(retry).toBe(shared);
+    expect(retry.adapters.teams).toBe(retry.typedAdapters.teams);
+    expect(createTeamsAdapterMock).toHaveBeenCalledTimes(2);
   });
 });
 

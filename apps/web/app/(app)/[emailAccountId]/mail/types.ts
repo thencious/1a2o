@@ -58,3 +58,29 @@ export function getListThreadSelection(
 export function getThreadSelectionKey(selection: ThreadSelection | null) {
   return selection ? `${selection.emailAccountId}:${selection.threadId}` : null;
 }
+
+// One immutable view of a list snapshot for navigation, selection and actions.
+// In a combined inbox the same provider ID can occur in several accounts.
+export function indexMailRows(threads: ListThread[], accountId: string) {
+  const rows = new Map<
+    string,
+    {
+      index: number;
+      key: string;
+      thread: ListThread;
+      messages: ListThread["messages"];
+      selection: ThreadSelection;
+    }
+  >();
+  threads.forEach((thread, index) => {
+    const key = getListThreadKey(thread);
+    rows.set(key, {
+      index,
+      key,
+      thread,
+      messages: thread.messages,
+      selection: getListThreadSelection(thread, accountId),
+    });
+  });
+  return rows;
+}

@@ -1,5 +1,5 @@
 import type { gmail_v1 } from "@googleapis/gmail";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { parseMessage } from "./message";
 import { getGmailAttachment, getGmailAttachmentStream } from "./attachment";
 import { parsedMessageBodyObservation } from "@/utils/mail-api/observations";
@@ -11,9 +11,10 @@ describe("embedded Gmail inline MIME images", () => {
     const message = rawMessage(bytes);
     const parsed = parseMessage(message);
     const body = parsedMessageBodyObservation("account", parsed);
-    const image = body?.attachments.find(
+    const image = body?.attachments?.find(
       (part) => part.contentId === "logo@example.test",
     );
+    assert.isDefined(image);
     expect(image).toMatchObject({
       attachmentId: "gmail-part:1.2",
       inline: true,
@@ -27,7 +28,7 @@ describe("embedded Gmail inline MIME images", () => {
     const stream = await getGmailAttachmentStream(
       gmail,
       "message",
-      image!.attachmentId,
+      image.attachmentId,
     );
     expect(Buffer.from(await new Response(stream).arrayBuffer())).toEqual(
       bytes,
@@ -38,7 +39,7 @@ describe("embedded Gmail inline MIME images", () => {
     );
     expect(getAttachment).not.toHaveBeenCalled();
     expect(
-      (await getGmailAttachment(gmail, "message", image!.attachmentId)).data,
+      (await getGmailAttachment(gmail, "message", image.attachmentId)).data,
     ).toBe(bytes.toString("base64url"));
   });
 
@@ -55,7 +56,9 @@ describe("embedded Gmail inline MIME images", () => {
       },
     };
     const body = parsedMessageBodyObservation("account", parseMessage(message));
-    expect(body?.attachments[0]).toMatchObject({
+    const image = body?.attachments?.[0];
+    assert.isDefined(image);
+    expect(image).toMatchObject({
       attachmentId: "gmail-part:",
       contentId: "root@example.test",
       inline: true,
@@ -68,7 +71,7 @@ describe("embedded Gmail inline MIME images", () => {
     const stream = await getGmailAttachmentStream(
       gmail,
       "message",
-      body!.attachments[0].attachmentId,
+      image.attachmentId,
     );
     expect(Buffer.from(await new Response(stream).arrayBuffer())).toEqual(
       bytes,

@@ -78,7 +78,9 @@ describe("digest route action ownership", () => {
     "missing-action-id",
   ])("skips %s without summarizing or reserving quota", async (actionId) => {
     prisma.executedAction.findFirst.mockResolvedValue(null);
-    const response = await POST(createRequest(actionId));
+    const response = await POST(createRequest(actionId), {
+      params: Promise.resolve({}),
+    });
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("OK");
@@ -109,15 +111,15 @@ describe("digest route action ownership", () => {
   it("summarizes and stores an action belonging to the requested account", async () => {
     prisma.executedAction.findFirst.mockResolvedValue({
       executedRule: { rule: { name: "Newsletters" } },
-    } as unknown as Awaited<
-      ReturnType<typeof prisma.executedAction.findFirst>
-    >);
+    });
     prisma.digest.findFirst.mockResolvedValue({
       id: "digest-a",
       items: [],
-    } as unknown as Awaited<ReturnType<typeof prisma.digest.findFirst>>);
+    });
 
-    const response = await POST(createRequest("owned-action-id"));
+    const response = await POST(createRequest("owned-action-id"), {
+      params: Promise.resolve({}),
+    });
 
     expect(response.status).toBe(200);
     expect(mockAiSummarizeEmailForDigest).toHaveBeenCalledWith(

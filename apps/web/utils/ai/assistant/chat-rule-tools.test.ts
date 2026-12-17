@@ -1,3 +1,4 @@
+import { executeTool } from "@/__tests__/tool-execution";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ActionType,
@@ -106,22 +107,25 @@ describe("createRuleTool overlap guard", () => {
     "google",
     "microsoft",
   ])("preserves requested archive delays for %s", async (provider) => {
-    const result = await createRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider,
-      logger,
-    }).execute({
-      name: "Archive invoices tomorrow",
-      condition: {
-        aiInstructions: "Invoices",
-        static: null,
-        conditionalOperator: null,
+    const result = await executeTool(
+      createRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider,
+        logger,
+      }),
+      {
+        name: "Archive invoices tomorrow",
+        condition: {
+          aiInstructions: "Invoices",
+          static: null,
+          conditionalOperator: null,
+        },
+        actions: [
+          { type: ActionType.ARCHIVE, fields: null, delayInMinutes: 1440 },
+        ],
       },
-      actions: [
-        { type: ActionType.ARCHIVE, fields: null, delayInMinutes: 1440 },
-      ],
-    });
+    );
     expect(result.success).toBe(true);
     expect(mockCreateRule).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -137,26 +141,29 @@ describe("createRuleTool overlap guard", () => {
       needsConfirmation: true,
       riskMessages: ["Review the generated recipients and content"],
     });
-    const result = await createRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-    }).execute({
-      name: "Forward invoices",
-      condition: {
-        aiInstructions: "Invoices",
-        static: null,
-        conditionalOperator: null,
-      },
-      actions: [
-        {
-          type: ActionType.FORWARD,
-          fields: { to: "{{invoice destination}}" },
-          delayInMinutes: null,
+    const result = await executeTool(
+      createRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+      }),
+      {
+        name: "Forward invoices",
+        condition: {
+          aiInstructions: "Invoices",
+          static: null,
+          conditionalOperator: null,
         },
-      ],
-    });
+        actions: [
+          {
+            type: ActionType.FORWARD,
+            fields: { to: "{{invoice destination}}" },
+            delayInMinutes: null,
+          },
+        ],
+      },
+    );
     expect(result).toMatchObject({
       requiresConfirmation: true,
       confirmationState: "pending",
@@ -165,20 +172,23 @@ describe("createRuleTool overlap guard", () => {
   });
 
   it("blocks overlapping sender-only rules", async () => {
-    const result = await createRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-    }).execute({
-      name: "Action Mail",
-      condition: {
-        aiInstructions: null,
-        static: { from: "@company.example" },
-        conditionalOperator: null,
+    const result = await executeTool(
+      createRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+      }),
+      {
+        name: "Action Mail",
+        condition: {
+          aiInstructions: null,
+          static: { from: "@company.example" },
+          conditionalOperator: null,
+        },
+        actions: defaultActions,
       },
-      actions: defaultActions,
-    });
+    );
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('overlaps the existing "Team Mail"');
@@ -186,20 +196,23 @@ describe("createRuleTool overlap guard", () => {
   });
 
   it("allows sender rules narrowed by semantic instructions", async () => {
-    const result = await createRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-    }).execute({
-      name: "Urgent Action Mail",
-      condition: {
-        aiInstructions: "Only urgent requests from this sender domain.",
-        static: { from: "@company.example" },
-        conditionalOperator: null,
+    const result = await executeTool(
+      createRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+      }),
+      {
+        name: "Urgent Action Mail",
+        condition: {
+          aiInstructions: "Only urgent requests from this sender domain.",
+          static: { from: "@company.example" },
+          conditionalOperator: null,
+        },
+        actions: defaultActions,
       },
-      actions: defaultActions,
-    });
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -243,32 +256,36 @@ describe("updateRuleTool", () => {
   });
 
   it("preserves omitted static fields when patching one static condition", async () => {
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        condition: {
-          conditionalOperator: null,
-          static: {
-            subject: null,
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          condition: {
+            conditionalOperator: null,
+            static: {
+              subject: null,
+            },
           },
         },
       },
-    });
+    );
 
     expect(result.success).toBe(true);
-    expect(result.currentRule).toEqual(
+    expect(result).toHaveProperty(
+      "currentRule",
       expect.objectContaining({
         name: "Vendor Billing",
         conditions: expect.objectContaining({
@@ -286,35 +303,38 @@ describe("updateRuleTool", () => {
   });
 
   it("strips copied rule fields from status-only updates before writing", async () => {
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        name: "Vendor Billing",
-        enabled: false,
-        condition: {
-          aiInstructions: "Billing notices.",
-          clearAiInstructions: true,
-          static: {
-            from: "billing@vendor.example",
-            subject: "invoice",
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          name: "Vendor Billing",
+          enabled: false,
+          condition: {
+            aiInstructions: "Billing notices.",
+            clearAiInstructions: true,
+            static: {
+              from: "billing@vendor.example",
+              subject: "invoice",
+            },
+            conditionalOperator: "AND",
           },
-          conditionalOperator: "AND",
+          actions: [],
         },
-        actions: [],
       },
-    });
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -339,33 +359,36 @@ describe("updateRuleTool", () => {
       vendorBillingRuleWithActions(),
     );
 
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        name: "Vendor Billing",
-        condition: {
-          aiInstructions: "Billing notices.",
-          static: {
-            from: "billing@vendor.example",
-            subject: "invoice",
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          name: "Vendor Billing",
+          condition: {
+            aiInstructions: "Billing notices.",
+            static: {
+              from: "billing@vendor.example",
+              subject: "invoice",
+            },
+            conditionalOperator: "AND",
           },
-          conditionalOperator: "AND",
+          actions: vendorBillingActionsInput(),
         },
-        actions: vendorBillingActionsInput(),
       },
-    });
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -386,27 +409,30 @@ describe("updateRuleTool", () => {
       vendorBillingRuleWithActions(),
     );
 
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        condition: {
-          aiInstructions: "Billing notices that need finance review.",
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          condition: {
+            aiInstructions: "Billing notices that need finance review.",
+          },
+          actions: vendorBillingActionsInput(),
         },
-        actions: vendorBillingActionsInput(),
       },
-    });
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -417,7 +443,8 @@ describe("updateRuleTool", () => {
         updatedActions: undefined,
       }),
     );
-    expect(result.alreadyApplied).toBeUndefined();
+    if ("alreadyApplied" in result)
+      expect(result.alreadyApplied).toBeUndefined();
     expect(mockPartialUpdateRule).toHaveBeenCalledWith({
       ruleId: "rule-id",
       emailAccountId: "email-account-id",
@@ -433,31 +460,34 @@ describe("updateRuleTool", () => {
       vendorBillingRuleWithActions(),
     );
 
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        condition: {
-          aiInstructions: "Billing notices.",
-          static: {
-            from: "accounts@vendor.example",
-            subject: "invoice",
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          condition: {
+            aiInstructions: "Billing notices.",
+            static: {
+              from: "accounts@vendor.example",
+              subject: "invoice",
+            },
+            conditionalOperator: "AND",
           },
-          conditionalOperator: "AND",
         },
       },
-    });
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -472,7 +502,8 @@ describe("updateRuleTool", () => {
         },
       }),
     );
-    expect(result.alreadyApplied).toBeUndefined();
+    if ("alreadyApplied" in result)
+      expect(result.alreadyApplied).toBeUndefined();
     expect(mockPartialUpdateRule).toHaveBeenCalledWith({
       ruleId: "rule-id",
       emailAccountId: "email-account-id",
@@ -486,25 +517,28 @@ describe("updateRuleTool", () => {
   });
 
   it("blocks updates after deletion is pending for the same rule", async () => {
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
+        hasPendingRuleDeletion: (ruleName) => ruleName === "Vendor Billing",
       }),
-      hasPendingRuleDeletion: (ruleName) => ruleName === "Vendor Billing",
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        enabled: false,
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          enabled: false,
+        },
       },
-    });
+    );
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Deletion is already pending");
@@ -512,27 +546,30 @@ describe("updateRuleTool", () => {
   });
 
   it("keeps replacement AI instructions when clear flag is also present", async () => {
-    const result = await updateRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      provider: "google",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      updateRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        provider: "google",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Vendor Billing", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Vendor Billing",
-      updates: {
-        condition: {
-          aiInstructions: "Updated billing instructions.",
-          clearAiInstructions: true,
+      {
+        ruleName: "Vendor Billing",
+        updates: {
+          condition: {
+            aiInstructions: "Updated billing instructions.",
+            clearAiInstructions: true,
+          },
         },
       },
-    });
+    );
 
     expect(result.success).toBe(true);
     expect(mockPartialUpdateRule).toHaveBeenCalledWith({
@@ -648,11 +685,11 @@ describe("updateRuleTool", () => {
         ruleReadState = state;
       },
     });
-    const marketingUpdate = tool.execute({
+    const marketingUpdate = executeTool(tool, {
       ruleName: "Marketing",
       updates: { enabled: false },
     });
-    const newsletterUpdate = tool.execute({
+    const newsletterUpdate = executeTool(tool, {
       ruleName: "Newsletter",
       updates: { enabled: false },
     });
@@ -686,20 +723,23 @@ describe("deleteRuleTool", () => {
   });
 
   it("returns a pending confirmation for deleting a custom rule", async () => {
-    const result = await deleteRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["Team Mail", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      deleteRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["Team Mail", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "Team Mail",
-    });
+      {
+        ruleName: "Team Mail",
+      },
+    );
 
     expect(result).toEqual({
       success: true,
@@ -723,20 +763,23 @@ describe("deleteRuleTool", () => {
       emailAccount: { rulesRevision: 3 },
     });
 
-    const result = await deleteRuleTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-id",
-      logger,
-      getRuleReadState: () => ({
-        readAt: Date.now(),
-        rulesRevision: 3,
-        ruleUpdatedAtByName: new Map([
-          ["To Reply", "2026-04-27T00:00:00.000Z"],
-        ]),
+    const result = await executeTool(
+      deleteRuleTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-id",
+        logger,
+        getRuleReadState: () => ({
+          readAt: Date.now(),
+          rulesRevision: 3,
+          ruleUpdatedAtByName: new Map([
+            ["To Reply", "2026-04-27T00:00:00.000Z"],
+          ]),
+        }),
       }),
-    }).execute({
-      ruleName: "To Reply",
-    });
+      {
+        ruleName: "To Reply",
+      },
+    );
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Default rules cannot be deleted");

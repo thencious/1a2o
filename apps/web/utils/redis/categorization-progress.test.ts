@@ -146,28 +146,26 @@ describe("categorization progress", () => {
     // Simulate real Redis: each eval invocation runs atomically end-to-end,
     // but concurrent invocations are serialized by the Redis server.
     let serial: Promise<unknown> = Promise.resolve();
-    vi.mocked(redis.eval).mockImplementation(
-      async (_script: string, _keys: string[], argv: string[]) => {
-        const next = serial.then(async () => {
-          if (!stored) return null;
-          const increment = Number(argv[0]);
-          const now = argv[1];
-          const newCompleted = Math.min(
-            stored.totalItems,
-            stored.completedItems + increment,
-          );
-          stored = {
-            ...stored,
-            completedItems: newCompleted,
-            status: newCompleted >= stored.totalItems ? "completed" : "running",
-            updatedAt: now,
-          };
-          return JSON.stringify(stored);
-        });
-        serial = next;
-        return next as Promise<string | null>;
-      },
-    );
+    vi.mocked(redis.eval).mockImplementation(async (_script, _keys, argv) => {
+      const next = serial.then(async () => {
+        if (!stored) return null;
+        const increment = Number(argv[0]);
+        const now = String(argv[1]);
+        const newCompleted = Math.min(
+          stored.totalItems,
+          stored.completedItems + increment,
+        );
+        stored = {
+          ...stored,
+          completedItems: newCompleted,
+          status: newCompleted >= stored.totalItems ? "completed" : "running",
+          updatedAt: now,
+        };
+        return JSON.stringify(stored);
+      });
+      serial = next;
+      return next as Promise<string | null>;
+    });
 
     await Promise.all([
       saveCategorizationProgress({

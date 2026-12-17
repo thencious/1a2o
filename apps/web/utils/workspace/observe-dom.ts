@@ -62,14 +62,14 @@ export function observeWorkspaceDom(
     doc.addEventListener("focusout", focus, true);
     doc.addEventListener("selectionchange", selection);
     doc.addEventListener("pointerdown", pointer, true);
-    doc.addEventListener("keydown", pointer, true);
+    doc.addEventListener("keydown", interact, true);
     doc.addEventListener("scroll", scroll, true);
     documents.set(doc, () => {
       doc.removeEventListener("focusin", focus, true);
       doc.removeEventListener("focusout", focus, true);
       doc.removeEventListener("selectionchange", selection);
       doc.removeEventListener("pointerdown", pointer, true);
-      doc.removeEventListener("keydown", pointer, true);
+      doc.removeEventListener("keydown", interact, true);
       doc.removeEventListener("scroll", scroll, true);
     });
   };
@@ -102,7 +102,8 @@ export function observeWorkspaceDom(
   function visitFrames(node: Node, visit: (frame: HTMLIFrameElement) => void) {
     if (!(node instanceof Element)) return;
     if (node instanceof HTMLIFrameElement) visit(node);
-    else node.querySelectorAll("iframe").forEach(visit);
+    else if (node.childElementCount)
+      node.querySelectorAll("iframe").forEach(visit);
   }
   bindDocument(container.ownerDocument);
   visitFrames(container, bindFrame);

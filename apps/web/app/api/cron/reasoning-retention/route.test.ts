@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -58,7 +59,7 @@ describe("reasoning retention cron route", () => {
 
   it("rejects GET requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/reasoning-retention"),
+      new NextRequest("http://localhost:3000/api/cron/reasoning-retention"),
     );
 
     expect(response.status).toBe(401);
@@ -70,7 +71,7 @@ describe("reasoning retention cron route", () => {
 
   it("runs retention for GET requests with the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/reasoning-retention", {
+      new NextRequest("http://localhost:3000/api/cron/reasoning-retention", {
         headers: { authorization: "Bearer cron-secret" },
       }),
     );
@@ -98,7 +99,7 @@ describe("reasoning retention cron route", () => {
 
   it("rejects POST requests without the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/reasoning-retention", {
+      new NextRequest("http://localhost:3000/api/cron/reasoning-retention", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "wrong-secret" }),
       }),
@@ -113,7 +114,7 @@ describe("reasoning retention cron route", () => {
 
   it("runs retention for POST requests with the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/reasoning-retention", {
+      new NextRequest("http://localhost:3000/api/cron/reasoning-retention", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "cron-secret" }),
       }),

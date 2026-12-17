@@ -173,6 +173,20 @@ export type ProviderMailboxSearch = {
   excludedRoles?: Array<Extract<MailPredicate, { kind: "role" }>["role"]>;
 };
 
+export type MessagePageOptions = {
+  query?: string;
+  /** Use metadata for polling. Omit to retain full content for mail and rules. */
+  format?: "full" | "metadata";
+  maxResults?: number;
+  pageToken?: string;
+  folderId?: string;
+  before?: Date;
+  after?: Date;
+  inboxOnly?: boolean;
+  unreadOnly?: boolean;
+  includeDrafts?: boolean;
+};
+
 export interface EmailProvider {
   addDraftAttachment(
     draftId: string,
@@ -294,6 +308,14 @@ export interface EmailProvider {
   getForwardingAddresses(): Promise<string[]>;
   getInboxMessages(maxResults?: number): Promise<ParsedMessage[]>;
   getInboxStats(): Promise<{ total: number; unread: number }>;
+  /** Optional fast path for providers with a native ID-only arrival query. */
+  getIncomingMessageIds?(options: {
+    after: Date;
+    pageToken?: string;
+  }): Promise<{
+    messages: { id: string; threadId: string }[];
+    nextPageToken?: string;
+  }>;
   getLabelById(labelId: string): Promise<EmailLabel | null>;
   getLabelByName(name: string): Promise<EmailLabel | null>;
   getLabels(options?: { includeHidden?: boolean }): Promise<EmailLabel[]>;
@@ -334,17 +356,7 @@ export interface EmailProvider {
     messages: ParsedMessage[];
     nextPageToken?: string;
   }>;
-  getMessagesWithPagination(options: {
-    query?: string;
-    maxResults?: number;
-    pageToken?: string;
-    folderId?: string;
-    before?: Date;
-    after?: Date;
-    inboxOnly?: boolean;
-    unreadOnly?: boolean;
-    includeDrafts?: boolean;
-  }): Promise<{
+  getMessagesWithPagination(options: MessagePageOptions): Promise<{
     messages: ParsedMessage[];
     nextPageToken?: string;
   }>;

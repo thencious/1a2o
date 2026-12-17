@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { envMock, captureExceptionMock, getAccountsMock, enqueueMock } =
@@ -46,7 +47,7 @@ describe("draft cleanup cron route", () => {
 
   it("rejects GET requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/draft-cleanup"),
+      new NextRequest("http://localhost:3000/api/cron/draft-cleanup"),
     );
 
     expect(response.status).toBe(401);
@@ -57,7 +58,7 @@ describe("draft cleanup cron route", () => {
 
   it("enqueues one cleanup job per account for GET requests with the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/draft-cleanup", {
+      new NextRequest("http://localhost:3000/api/cron/draft-cleanup", {
         headers: { authorization: "Bearer cron-secret" },
       }),
     );
@@ -73,7 +74,7 @@ describe("draft cleanup cron route", () => {
 
   it("rejects POST requests without the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/draft-cleanup", {
+      new NextRequest("http://localhost:3000/api/cron/draft-cleanup", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "wrong-secret" }),
       }),
@@ -87,7 +88,7 @@ describe("draft cleanup cron route", () => {
 
   it("enqueues one cleanup job per account for POST requests with the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/draft-cleanup", {
+      new NextRequest("http://localhost:3000/api/cron/draft-cleanup", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "cron-secret" }),
       }),
@@ -110,7 +111,7 @@ describe("draft cleanup cron route", () => {
       .mockResolvedValueOnce("vercel");
 
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/draft-cleanup", {
+      new NextRequest("http://localhost:3000/api/cron/draft-cleanup", {
         headers: { authorization: "Bearer cron-secret" },
       }),
     );

@@ -1,17 +1,13 @@
 "use client";
 
+import { useCallback, useMemo, useEffect, useRef } from "react";
+import { SWRConfig, useSWRConfig } from "swr";
 import {
-  useCallback,
-  useState,
-  createContext,
-  useMemo,
-  useEffect,
-  useRef,
-} from "react";
-import { SWRConfig, mutate, useSWRConfig } from "swr";
-import { useAccount } from "@/providers/EmailAccountProvider";
+  EmailAccountProvider,
+  useAccount,
+} from "@/providers/EmailAccountProvider";
 import { swrFetcher } from "./swr-fetcher";
-import { EMAIL_ACCOUNTS_KEY } from "@/utils/fetch-email-accounts";
+import { EMAIL_ACCOUNTS_KEY } from "@/hooks/useAccounts";
 import {
   accountIdFromSnapshotKey,
   clearPersistedSwrCacheForAccount,
@@ -25,43 +21,24 @@ import {
   getDevSWRErrorRetryMs,
 } from "@/utils/swr";
 
-interface Context {
-  resetCache: () => void;
+const sessionCache = { provider: () => new Map(), ...getDevOnlySWRConfig() };
+
+// Account discovery and all account-bound fetchers must share the same cache.
+// Only the inner fetcher needs the currently selected mailbox's header.
+export function SWRProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <SWRConfig value={sessionCache}>
+      <SWRRequestConfig>
+        <EmailAccountProvider>
+          <MailboxRequests>{children}</MailboxRequests>
+        </EmailAccountProvider>
+      </SWRRequestConfig>
+    </SWRConfig>
+  );
 }
 
-const defaultContextValue = {
-  resetCache: () => {},
-};
-
-export const SWRContext = createContext<Context>(defaultContextValue);
-
-export const SWRProvider = (props: { children: React.ReactNode }) => {
-  const [provider, setProvider] = useState(new Map());
+function MailboxRequests({ children }: { children: React.ReactNode }) {
   const { emailAccountId } = useAccount();
-  const previousEmailAccountIdRef = useRef<string | null>(null);
-
-  const resetCache = useCallback(() => {
-    // based on: https://swr.vercel.app/docs/mutation#mutate-multiple-items
-    mutate(() => true, undefined, { revalidate: false });
-
-    // not sure we also need this approach anymore to clear cache but keeping both for now
-    setProvider(new Map());
-  }, []);
-
-  // Replace the provider Map on account switch. Empty → id is handled inside
-  // SWRConfig: module-level mutate() talks to SWR's default cache, not this
-  // custom Map, so it cannot drop a first-paint 403.
-  useEffect(() => {
-    const previousEmailAccountId = previousEmailAccountIdRef.current;
-    if (
-      shouldResetSwrCacheForAccountId(previousEmailAccountId, emailAccountId) &&
-      previousEmailAccountId !== ""
-    ) {
-      resetCache();
-    }
-    previousEmailAccountIdRef.current = emailAccountId;
-  }, [emailAccountId, resetCache]);
-
   const enhancedFetcher = useCallback(
     async (keyOrUrl: string | [string, string], init?: RequestInit) => {
       if (Array.isArray(keyOrUrl)) {
@@ -73,25 +50,17 @@ export const SWRProvider = (props: { children: React.ReactNode }) => {
     [emailAccountId],
   );
 
-  const value = useMemo(() => ({ resetCache }), [resetCache]);
-
-  return (
-    <SWRContext.Provider value={value}>
-      <SWRConfig
-        value={{
-          fetcher: enhancedFetcher,
-          provider: () => provider,
-          ...getDevOnlySWRConfig(),
-        }}
-      >
-        <SWRRequestConfig>
-          <PersistedSwrCache />
-          {props.children}
-        </SWRRequestConfig>
-      </SWRConfig>
-    </SWRContext.Provider>
+  const config = useMemo(
+    () => ({ fetcher: enhancedFetcher }),
+    [enhancedFetcher],
   );
-};
+  return (
+    <SWRConfig value={config}>
+      <PersistedSwrCache />
+      {children}
+    </SWRConfig>
+  );
+}
 
 function SWRRequestConfig({ children }: { children: React.ReactNode }) {
   const { mutate: scopedMutate } = useSWRConfig();
@@ -156,17 +125,17 @@ function PersistedSwrCache() {
       hydratedForRef.current = "";
       return;
     }
-    const isAccountSwitch = hydratedForRef.current !== null;
+    const isAccountSwitch = shouldResetSwrCacheForAccountId(
+      hydratedForRef.current,
+      emailAccountId,
+    );
     hydratedForRef.current = emailAccountId;
     const persisted = readPersistedSwrEntries(emailAccountId);
     for (const key of PERSISTED_SWR_KEYS) {
       const data = persisted.get(key)?.data;
       if (isAccountSwitch) {
-        // The provider reset doesn't reach the live scoped cache (SWR only
-        // initializes its provider once), so the previous account's values
-        // still occupy these keys. Replace them with this account's snapshot
-        // (or clear them) so they can't render or get persisted under the
-        // wrong account.
+        // Always clear or replace account-specific values before reusing
+        // these unscoped keys under the new mailbox.
         scopedMutate(key, data, { populateCache: true, revalidate: false });
       } else if (data !== undefined && cache.get(key)?.data === undefined) {
         scopedMutate(key, data, { populateCache: true, revalidate: false });

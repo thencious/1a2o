@@ -1,4 +1,3 @@
-import { send } from "@vercel/queue";
 import { env } from "@/env";
 import type { Logger } from "@/utils/logger";
 import {
@@ -6,8 +5,12 @@ import {
   publishToQstashQueue,
 } from "@/utils/upstash";
 import { isVercelQueueDispatchEnabled } from "@/utils/queue/vercel";
-import { enqueueBullmqHttpJob } from "@/utils/queue/bullmq";
 import { getQueueBackend } from "@/utils/queue/backend";
+
+const loadQueue = {
+  vercel: () => import("@vercel/queue"),
+  bullmq: () => import("@/utils/queue/bullmq"),
+};
 
 export async function enqueueBackgroundJob<T>({
   topic,
@@ -33,6 +36,7 @@ export async function enqueueBackgroundJob<T>({
 }) {
   if (isVercelQueueDispatchEnabled()) {
     try {
+      const { send } = await loadQueue.vercel();
       await send(topic, body, { delaySeconds: vercel?.delaySeconds });
       return "vercel";
     } catch (error) {
@@ -47,6 +51,7 @@ export async function enqueueBackgroundJob<T>({
 
   if (backend === "bullmq") {
     if (env.REDIS_URL) {
+      const { enqueueBullmqHttpJob } = await loadQueue.bullmq();
       await enqueueBullmqHttpJob({
         queueName: qstash.queueName,
         path: qstash.path,

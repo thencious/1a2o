@@ -66,7 +66,10 @@ import {
   getSlackTeamId,
   getTelegramChatId,
 } from "@/utils/messaging/action-event-identifiers";
-import { getMessagingAdapterRegistry } from "@/utils/messaging/chat-sdk/adapters";
+import {
+  getMessagingAdapterRegistry,
+  type MessagingAdapters,
+} from "@/utils/messaging/chat-sdk/adapters";
 import { markdownToTelegramText } from "@/utils/messaging/providers/telegram/format";
 import { getMessagingRoute } from "@/utils/messaging/routes";
 import {
@@ -603,12 +606,11 @@ async function sendTelegramRuleNotificationWithContext({
     return { delivered: false, kind: "none" };
   }
 
-  let telegramAdapter: ReturnType<
-    typeof getMessagingAdapterRegistry
-  >["typedAdapters"]["telegram"];
+  let telegramAdapter: MessagingAdapters["telegram"];
 
   try {
-    telegramAdapter = getMessagingAdapterRegistry().typedAdapters.telegram;
+    telegramAdapter = (await getMessagingAdapterRegistry()).typedAdapters
+      .telegram;
   } catch {
     telegramAdapter = undefined;
   }
@@ -2443,7 +2445,8 @@ async function replaceMessagingDraftNotificationWithTerminalState({
           return;
         }
 
-        const teamsAdapter = getMessagingAdapterRegistry().typedAdapters.teams;
+        const teamsAdapter = (await getMessagingAdapterRegistry()).typedAdapters
+          .teams;
         if (!teamsAdapter) {
           logger.warn(
             "Skipping Teams draft notification cleanup without adapter",
@@ -2476,8 +2479,8 @@ async function replaceMessagingDraftNotificationWithTerminalState({
           return;
         }
 
-        const telegramAdapter =
-          getMessagingAdapterRegistry().typedAdapters.telegram;
+        const telegramAdapter = (await getMessagingAdapterRegistry())
+          .typedAdapters.telegram;
         if (!telegramAdapter) {
           logger.warn(
             "Skipping Telegram draft notification cleanup without adapter",

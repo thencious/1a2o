@@ -1,11 +1,13 @@
 import { actionCompletion } from "@/utils/ai-routing/dispatch";
-import { localWorkspaceRoot } from "@/utils/local-workspace";
 import "server-only";
+import {
+  readEncryptedJson,
+  writeEncryptedJson,
+  userDataFile,
+} from "@/utils/storage/encrypted-json";
+import { runInSequence } from "@/utils/storage/files.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { after } from "next/server";
-import { encryptToken, decryptToken } from "@/utils/encryption";
 import { SafeError } from "@/utils/error";
 import {
   defaultRules,
@@ -24,7 +26,6 @@ import {
   type WorkflowUpdate,
 } from "./workspace-store";
 
-const locks = new Map<string, Promise<unknown>>();
 const active = new Set<string>();
 function path(userId: string, domain: RuleDomain) {
   if (
@@ -34,12 +35,7 @@ function path(userId: string, domain: RuleDomain) {
     throw new SafeError(
       "Rules are available only to this installation's owner.",
     );
-  const root = localWorkspaceRoot();
-  return resolve(
-    root,
-    ".context/automation",
-    `${createHash("sha256").update(userId).digest("hex")}-${domain}.json`,
-  );
+  return userDataFile("automation", userId, `-${domain}`);
 }
 async function read(userId: string, domain: RuleDomain): Promise<RuleSettings> {
   const [state, { classification }] = await Promise.all([
@@ -57,32 +53,18 @@ async function readState(
   userId: string,
   domain: RuleDomain,
 ): Promise<RuleSettings> {
-  const file = path(userId, domain);
-  try {
-    const encrypted = await readFile(file, "utf8");
-    const plaintext = decryptToken(encrypted);
-    if (!plaintext) throw new Error("Invalid rule storage");
-    return JSON.parse(plaintext);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return {
+  return (
+    (await readEncryptedJson<RuleSettings>(path(userId, domain), {
+      allowLegacy: true,
+    })) ?? {
       revision: "initial",
       enabled: true,
       rules: defaultRules(domain),
       history: [],
       results: {},
       retryAt: 0,
-    };
-  }
-}
-async function write(userId: string, domain: RuleDomain, state: RuleSettings) {
-  const file = path(userId, domain);
-  await mkdir(resolve(file, ".."), { recursive: true });
-  const encrypted = encryptToken(JSON.stringify(state));
-  if (!encrypted) throw new Error("Encryption is unavailable.");
-  const temp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temp, encrypted, { mode: 0o600 });
-  await rename(temp, file);
+    }
+  );
 }
 async function update<T>(
   userId: string,
@@ -90,21 +72,12 @@ async function update<T>(
   change: (state: RuleSettings) => Promise<T>,
 ) {
   const key = path(userId, domain);
-  const previous = locks.get(key) ?? Promise.resolve();
-  const next = previous
-    .catch(() => undefined)
-    .then(async () => {
-      const state = await read(userId, domain);
-      const result = await change(state);
-      await write(userId, domain, state);
-      return result;
-    });
-  locks.set(key, next);
-  try {
-    return await next;
-  } finally {
-    if (locks.get(key) === next) locks.delete(key);
-  }
+  return runInSequence(key, async () => {
+    const state = await read(userId, domain);
+    const result = await change(state);
+    await writeEncryptedJson(key, state);
+    return result;
+  });
 }
 export async function getLocalRules(userId: string, domain: RuleDomain) {
   const state = await read(userId, domain);

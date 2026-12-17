@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mockedEnv } = vi.hoisted(() => ({
   mockedEnv: {
     NODE_ENV: "production",
-    REDIS_HTTP_URL: "https://redis.example.com",
-    REDIS_HTTP_TOKEN: "token",
+    REDIS_HTTP_URL: "https://redis.example.com" as string | undefined,
+    REDIS_HTTP_TOKEN: "token" as string | undefined,
     AUTH_SECRET: "test-auth-secret",
     NEXTAUTH_SECRET: undefined as string | undefined,
     EMAIL_ENCRYPT_SECRET: "test-email-encrypt-secret",
@@ -136,7 +136,7 @@ describe("rate limit utilities", () => {
     );
   });
 
-  it.each([
+  it.each<{ name: string; headers: Record<string, string>; expected: string }>([
     {
       name: "rightmost forwarded IP",
       headers: {

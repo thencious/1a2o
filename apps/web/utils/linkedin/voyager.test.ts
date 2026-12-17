@@ -12,14 +12,14 @@ const session = () => ({
     {
       name: "li_at",
       value: "private-session-value",
-      domain: ".linkedin.com",
+      domain: ".linkedin.com" as const,
       path: "/",
       expires: -1,
     },
     {
       name: "JSESSIONID",
       value: '"ajax:test-csrf"',
-      domain: ".linkedin.com",
+      domain: ".linkedin.com" as const,
       path: "/",
       expires: -1,
     },
@@ -215,8 +215,14 @@ describe("direct LinkedIn connections", () => {
     expect(never).not.toHaveBeenCalled();
   });
   it("rejects cookies outside LinkedIn and header injection", () => {
-    const invalid = session();
-    invalid.cookies[0].domain = ".example.org";
+    const valid = session();
+    const invalid = {
+      ...valid,
+      cookies: [
+        { ...valid.cookies[0], domain: ".example.org" },
+        ...valid.cookies.slice(1),
+      ],
+    };
     expect(linkedInBrowserSession.safeParse(invalid).success).toBe(false);
     expect(
       linkedInBrowserSession.safeParse({

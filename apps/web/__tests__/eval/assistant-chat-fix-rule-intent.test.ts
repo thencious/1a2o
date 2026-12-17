@@ -13,6 +13,7 @@ import {
   configureRuleEvalPrisma,
   configureRuleEvalProvider,
   configureRuleMutationMocks,
+  type RuleRow,
 } from "@/__tests__/eval/assistant-chat-rule-eval-test-utils";
 import { judgeEvalOutput } from "@/__tests__/eval/semantic-judge";
 import { getMockMessage } from "@/__tests__/helpers";
@@ -247,7 +248,7 @@ function buildContext(scenario: (typeof fixRuleIntentScenarios)[number]) {
   });
 }
 
-function buildExistingRule() {
+function buildExistingRule(): RuleRow {
   const template = buildDefaultSystemRuleRows(
     new Date("2026-01-01T00:00:00Z"),
   )[0];

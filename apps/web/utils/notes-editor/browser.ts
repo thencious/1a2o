@@ -13,99 +13,65 @@ import "../../vendor/obsidian-editor/src/obsidian/footnotes.css";
 import "../../vendor/obsidian-editor/src/obsidian/inlineTitle.css";
 import "../../vendor/obsidian-editor/src/obsidian/linkFixes.css";
 import "../../vendor/obsidian-editor/src/obsidian/math.css";
+import { createEditorToolbar } from "./toolbar";
 import "./host.css";
 
 declare global {
   interface Window {
-    toastui: {
-      Editor: new (options: Record<string, unknown>) => { destroy: () => void };
-    };
     WorkspaceMarkdownEditor: typeof WorkspaceMarkdownEditor;
   }
 }
 
 class WorkspaceMarkdownEditor {
   view: EditorView;
-  mode = new Compartment();
+  readonly toolbar: HTMLElement;
+  readonly mode = new Compartment();
+  // Reuse the extensions while giving each document an independent undo history.
+  private readonly formatted;
+  private readonly markdown;
   source = false;
   listeners = new Set<() => void>();
   options: {
     placeholder?: string;
+    label?: string;
     el: HTMLElement;
     documents?: () => { title: string; notes: string; id: string }[];
     openDocument?: (id: string) => void;
   };
   constructor(options: WorkspaceMarkdownEditor["options"]) {
     this.options = options;
-    // Keep the existing toolbar's markup, icons and sizing while replacing
-    // the editing engine. Destroy its old editor so there is only one live doc.
-    const legacy = new window.toastui.Editor({
-      ...options,
-      initialEditType: "wysiwyg",
-      hideModeSwitch: true,
-      theme: "dark",
-      usageStatistics: false,
-      autofocus: false,
-      toolbarItems: [
-        ["heading", "bold", "italic"],
-        ["ul", "ol", "task"],
-        ["link", "code", "quote"],
-      ],
-    });
-    const toolbar = options.el
-      .querySelector(".toastui-editor-defaultUI-toolbar")!
-      .cloneNode(true) as HTMLElement;
-    // Notes initializes inside a hidden pane; discard the old editor's
-    // zero-width overflow calculation rather than cloning hidden controls.
-    for (const group of toolbar.querySelectorAll<HTMLElement>(
-      ".toastui-editor-toolbar-group",
-    ))
-      group.style.removeProperty("display");
-    toolbar.replaceChildren(
-      ...[
-        ...toolbar.querySelectorAll<HTMLElement>(
-          ".toastui-editor-toolbar-group",
-        ),
-      ].filter((group) => !group.querySelector(".more")),
-    );
-    for (const button of toolbar.querySelectorAll<HTMLButtonElement>("button"))
-      button.title = button.getAttribute("aria-label") || "";
-    legacy.destroy();
+    this.formatted = this.live();
+    this.markdown = this.raw();
+    this.toolbar = createEditorToolbar((command) => this.exec(command));
     const frame = document.createElement("div");
-    frame.className =
-      "toastui-editor-defaultUI toastui-editor-dark workspace-markdown";
+    frame.className = "workspace-markdown";
     const main = document.createElement("div");
-    main.className = "toastui-editor-main md-obsidian";
-    frame.append(toolbar, main);
+    main.className = "editor-body md-obsidian";
+    frame.append(this.toolbar, main);
     options.el.replaceChildren(frame);
-    toolbar.addEventListener("mousedown", (event) => {
-      if ((event.target as Element).closest(".toastui-editor-toolbar-icons"))
-        event.preventDefault();
-    });
-    toolbar.addEventListener("click", (event) => {
-      const button = (event.target as Element).closest(
-        ".toastui-editor-toolbar-icons",
-      );
-      if (!button) return;
-      const commands: Record<string, string> = {
-        heading: "heading",
-        bold: "bold",
-        italic: "italic",
-        "bullet-list": "ul",
-        "ordered-list": "ol",
-        "task-list": "task",
-        link: "link",
-        code: "code",
-        quote: "quote",
-      };
-      const command = Object.entries(commands).find(([name]) =>
-        button.classList.contains(name),
-      )?.[1];
-      if (command) this.exec(command);
-    });
     this.view = new EditorView({ parent: main, state: this.state("") });
     this.view.dom.dataset.empty = "true";
-    this.view.contentDOM.setAttribute("aria-label", "Note text");
+    this.view.contentDOM.setAttribute(
+      "aria-label",
+      options.label ?? "Note text",
+    );
+    main.addEventListener(
+      "keydown",
+      (event) => {
+        if (
+          event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey &&
+          !event.isComposing &&
+          event.key.toLowerCase() === "y"
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          redo(this.view);
+        }
+      },
+      true,
+    );
     this.view.contentDOM.setAttribute("role", "textbox");
     this.view.contentDOM.setAttribute("aria-multiline", "true");
     const dropHint = document.createElement("div");
@@ -302,13 +268,14 @@ class WorkspaceMarkdownEditor {
         EditorView.contentAttributes.of({
           "data-placeholder": this.options.placeholder || "Title",
         }),
-        this.mode.of(this.source ? this.raw() : this.live()),
+        this.mode.of(this.source ? this.markdown : this.formatted),
         EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
+          const doc = update.state.doc;
           update.view.dom.dataset.empty = String(
-            ["", "#"].includes(update.state.doc.toString().trim()),
+            doc.length <= 2 && ["", "#"].includes(doc.toString().trim()),
           );
-          if (update.docChanged)
-            for (const listener of this.listeners) listener();
+          for (const listener of this.listeners) listener();
         }),
       ],
     });
@@ -329,9 +296,6 @@ class WorkspaceMarkdownEditor {
     this.view.setState(this.state(value));
     this.view.dom.dataset.empty = String(["", "#"].includes(value.trim()));
   }
-  setHTML(_value: string) {
-    this.setMarkdown("# ");
-  }
   on(event: string, listener: () => void) {
     if (event === "change") this.listeners.add(listener);
   }
@@ -339,9 +303,12 @@ class WorkspaceMarkdownEditor {
     return this.source;
   }
   changeMode(mode: string) {
+    if (this.source === (mode === "markdown")) return;
     this.source = mode === "markdown";
     this.view.dispatch({
-      effects: this.mode.reconfigure(this.source ? this.raw() : this.live()),
+      effects: this.mode.reconfigure(
+        this.source ? this.markdown : this.formatted,
+      ),
     });
     this.view.focus();
   }

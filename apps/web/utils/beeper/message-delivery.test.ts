@@ -90,7 +90,7 @@ describe("message delivery", () => {
       "read",
     );
   });
-  it.each([
+  it.each<ChatMessage["seen"]>([
     undefined,
     false,
     "",
@@ -196,7 +196,7 @@ it("renders one bubble when history wins the race against both acknowledgement a
 it("reconciles a transaction before acknowledgement, keeping incoming and repeated sends independent", () => {
   const entries = ["a", "b"].map((requestId) => ({
     requestId,
-    message: message("local:" + requestId, { status: "PENDING" }),
+    message: message(`local:${requestId}`, { status: "PENDING" }),
   }));
   const rows = mergeMessageOutbox(
     [

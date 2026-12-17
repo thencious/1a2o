@@ -108,6 +108,7 @@ export function createMicrosoftAvailabilityProvider(
       refreshToken,
       expiresAt,
       emailAccountId,
+      connectionId,
       calendarIds,
       timeMin,
       timeMax,
@@ -118,6 +119,7 @@ export function createMicrosoftAvailabilityProvider(
         refreshToken,
         expiresAt,
         emailAccountId,
+        connectionId,
         logger,
       });
 

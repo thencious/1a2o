@@ -70,14 +70,14 @@ describe("persistent LinkedIn auto sync", () => {
         {
           name: "li_at",
           value: "secret-browser-cookie",
-          domain: ".linkedin.com",
+          domain: ".linkedin.com" as const,
           path: "/",
           expires: -1,
         },
         {
           name: "JSESSIONID",
           value: "ajax:secret",
-          domain: ".linkedin.com",
+          domain: ".linkedin.com" as const,
           path: "/",
           expires: -1,
         },

@@ -34,7 +34,7 @@ const candidates = [
     id: "acme-tone",
     content:
       "For Acme, keep replies concise and include the support ticket number.",
-    kind: ReplyMemoryKind.INSTRUCTION,
+    kind: ReplyMemoryKind.PREFERENCE,
     scopeType: ReplyMemoryScopeType.SENDER,
     scopeValue: "acme.example",
   },

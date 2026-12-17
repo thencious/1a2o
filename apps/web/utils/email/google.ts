@@ -104,6 +104,7 @@ import {
 import { watchGmail, unwatchGmail } from "@/utils/gmail/watch";
 import type {
   EmailProvider,
+  MessagePageOptions,
   EmailThread,
   EmailLabel,
   EmailFilter,
@@ -298,9 +299,16 @@ export class GmailProvider implements EmailProvider {
 
   async getMessage(
     messageId: string,
-    options?: { includeCalendarContent?: boolean },
+    options?: {
+      includeCalendarContent?: boolean;
+      format?: MessagePageOptions["format"];
+    },
   ): Promise<ParsedMessage> {
-    const message = await getMessage(messageId, this.client, "full");
+    const message = await getMessage(
+      messageId,
+      this.client,
+      options?.format ?? "full",
+    );
     return parseMessage(message, options);
   }
 
@@ -331,6 +339,30 @@ export class GmailProvider implements EmailProvider {
       logger: this.logger,
     });
     return messages.messages;
+  }
+
+  async getIncomingMessageIds({
+    after,
+    pageToken,
+  }: {
+    after: Date;
+    pageToken?: string;
+  }) {
+    const { data } = await this.client.users.messages.list(
+      {
+        userId: "me",
+        maxResults: 100,
+        pageToken,
+        q: `after:${Math.floor(after.getTime() / 1000) - 1} -in:sent -in:drafts -in:spam -in:trash`,
+      },
+      { timeout: 10_000 },
+    );
+    return {
+      messages: (data.messages ?? []).flatMap(({ id, threadId }) =>
+        id && threadId ? [{ id, threadId }] : [],
+      ),
+      nextPageToken: data.nextPageToken ?? undefined,
+    };
   }
 
   async getSentMessageIds(options: {
@@ -1419,17 +1451,7 @@ export class GmailProvider implements EmailProvider {
     return deleteFilter({ gmail: this.client, id });
   }
 
-  async getMessagesWithPagination(options: {
-    query?: string;
-    maxResults?: number;
-    pageToken?: string;
-    folderId?: string;
-    before?: Date;
-    after?: Date;
-    inboxOnly?: boolean;
-    unreadOnly?: boolean;
-    includeDrafts?: boolean;
-  }): Promise<{
+  async getMessagesWithPagination(options: MessagePageOptions): Promise<{
     messages: ParsedMessage[];
     nextPageToken?: string;
   }> {
@@ -1462,15 +1484,7 @@ export class GmailProvider implements EmailProvider {
       pageToken: options.pageToken || undefined,
     });
 
-    const messages = response.messages || [];
-    const messagePromises = messages.map((message) =>
-      this.getMessage(message.id!),
-    );
-
-    return {
-      messages: await Promise.all(messagePromises),
-      nextPageToken: response.nextPageToken || undefined,
-    };
+    return this.readMessagePage(response, options.format);
   }
 
   async searchMessages(options: {
@@ -1511,15 +1525,19 @@ export class GmailProvider implements EmailProvider {
         ),
     });
 
-    const messages = response.messages || [];
-    const messagePromises = messages.map((message) =>
-      this.getMessage(message.id!),
-    );
+    return this.readMessagePage(response);
+  }
 
-    return {
-      messages: await Promise.all(messagePromises),
-      nextPageToken: response.nextPageToken || undefined,
-    };
+  private async readMessagePage(
+    page: Awaited<ReturnType<typeof getMessages>>,
+    format?: MessagePageOptions["format"],
+  ) {
+    const messages = await Promise.all(
+      (page.messages ?? []).map((message) =>
+        this.getMessage(message.id, { format }),
+      ),
+    );
+    return { messages, nextPageToken: page.nextPageToken || undefined };
   }
 
   async getMessagesWithAttachments(options: {

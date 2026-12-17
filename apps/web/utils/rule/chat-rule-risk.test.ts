@@ -92,6 +92,11 @@ describe("actionsNeedChatRiskConfirmation", () => {
   });
 
   it("returns needsConfirmation true when an integration action uses AI-filled args", () => {
+    const generatedFields = {
+      content: null,
+      description: null,
+      dueString: null,
+    };
     const result = actionsNeedChatRiskConfirmation({
       name: "x",
       condition: {
@@ -102,11 +107,7 @@ describe("actionsNeedChatRiskConfirmation", () => {
       actions: [
         {
           type: ActionType.INTEGRATION,
-          fields: {
-            content: null,
-            description: null,
-            dueString: null,
-          },
+          fields: generatedFields,
           delayInMinutes: null,
         },
       ],
@@ -119,6 +120,11 @@ describe("actionsNeedChatRiskConfirmation", () => {
   });
 
   it("returns needsConfirmation false for integration actions with static args", () => {
+    const staticFields = {
+      content: "Review the contract",
+      description: "Sent by the contracts team",
+      dueString: "today",
+    };
     const result = actionsNeedChatRiskConfirmation({
       name: "x",
       condition: {
@@ -129,11 +135,7 @@ describe("actionsNeedChatRiskConfirmation", () => {
       actions: [
         {
           type: ActionType.INTEGRATION,
-          fields: {
-            content: "Review the contract",
-            description: "Sent by the contracts team",
-            dueString: "today",
-          },
+          fields: staticFields,
           delayInMinutes: null,
         },
       ],

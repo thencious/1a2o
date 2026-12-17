@@ -7,6 +7,7 @@ import { getResponseTimeStats } from "@/utils/stats/response-time/controller";
 import { toRuleWriteInput } from "@/app/api/v1/rules/request";
 import { apiRuleSelect, serializeRule } from "@/app/api/v1/rules/serializers";
 import { ruleRequestBodySchema } from "@/app/api/v1/rules/validation";
+import startCase from "lodash/startCase";
 import { BRAND_NAME } from "@/utils/branding";
 import { createEmailProvider } from "@/utils/email/provider";
 import { createScopedLogger } from "@/utils/logger";
@@ -506,9 +507,14 @@ export async function handleMcpServerRequest(
   for (const [name, action] of Object.entries(
     zenroRegistry(userId, toolLogger),
   )) {
+    const title = name
+      .split(".")
+      .map((part) => startCase(part))
+      .join(" · ");
     server.registerTool(
       `zenro_${name.replaceAll(".", "_")}`,
       {
+        title,
         description: `${action.description}\nInput JSON schema: ${JSON.stringify(z.toJSONSchema(action.schema, { unrepresentable: "any" }))}`,
         inputSchema: {
           input: z
@@ -518,6 +524,7 @@ export async function handleMcpServerRequest(
             ),
         },
         annotations: {
+          title,
           readOnlyHint: !action.writes,
           destructiveHint: action.writes,
           openWorldHint: true,

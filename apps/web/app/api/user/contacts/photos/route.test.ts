@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestLogger } from "@/__tests__/helpers";
 
 const { envMock, getContactPhotosMock, redisMock } = vi.hoisted(() => ({
   envMock: { NEXT_PUBLIC_CONTACTS_ENABLED: true },
@@ -11,23 +10,21 @@ const { envMock, getContactPhotosMock, redisMock } = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/env", () => ({ env: envMock }));
 vi.mock("@/utils/redis", () => ({ redis: redisMock }));
-vi.mock("@/utils/middleware", () => ({
-  withEmailProvider:
-    (
-      _scope: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-      ) => Promise<Response>,
-    ) =>
-    (request: NextRequest) =>
-      handler(
-        Object.assign(request, {
-          auth: { emailAccountId: "account-1" },
-          emailProvider: { getContactPhotos: getContactPhotosMock },
-          logger: createTestLogger(),
-        }),
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailProviderTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailProviderTestMiddleware(
+    { getContactPhotos: getContactPhotosMock },
+    {
+      auth: {
+        emailAccountId: "account-1",
+        userId: "user-1",
+        email: "user@example.com",
+      },
+    },
+  );
+});
 
 import { GET } from "./route";
 

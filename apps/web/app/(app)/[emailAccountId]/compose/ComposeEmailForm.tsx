@@ -79,12 +79,13 @@ import { ComposeAttachmentList } from "./ComposeAttachmentList";
 import { ComposeHeaderFields } from "./ComposeHeaderFields";
 import {
   createInitialComposeContent,
+  type InitialReplyContent,
   findSelectableSendAs,
   getSendAsSignatureHtml,
   withSentWithFooter,
 } from "./initial-compose-content";
 
-export type ReplyingToEmail = {
+export type ReplyingToEmail = InitialReplyContent & {
   threadId?: string;
   headerMessageId?: string;
   messageId?: string;
@@ -109,9 +110,6 @@ export type ReplyingToEmail = {
   fromHint?: string;
   cc?: string;
   bcc?: string;
-  draftHtml?: string;
-  quotedContentHtml?: string;
-  signatureHtml?: string;
   date?: string;
 };
 

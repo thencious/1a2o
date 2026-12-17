@@ -6,7 +6,7 @@ const FIXED_DATE = new Date("2026-05-03T10:01:18.695Z");
 
 const { healthEnv } = vi.hoisted(() => ({
   healthEnv: {
-    HEALTH_API_KEY: "health-secret",
+    HEALTH_API_KEY: "health-secret" as string | undefined,
   },
 }));
 
@@ -44,6 +44,8 @@ describe("health route", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("x-workspace-app")).toBe("1a2o");
+    expect(response.headers.get("cache-control")).toContain("no-store");
     await expect(response.json()).resolves.toEqual({ status: "ok" });
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
@@ -77,6 +79,17 @@ describe("health route", () => {
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("does not query the database with an arbitrary key on an unconfigured installation", async () => {
+    healthEnv.HEALTH_API_KEY = undefined;
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/health", {
+        headers: { "x-health-api-key": "not-configured" },
+      }),
+    );
+    expect(response.status).toBe(401);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 

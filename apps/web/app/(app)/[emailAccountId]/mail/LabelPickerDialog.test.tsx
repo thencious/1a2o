@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { stubResizeObserver } from "@/__tests__/resize-observer";
 import React from "react";
 import {
   cleanup,
@@ -52,14 +53,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-class MockResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-(globalThis as { ResizeObserver?: typeof MockResizeObserver }).ResizeObserver =
-  MockResizeObserver;
+stubResizeObserver();
 
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};

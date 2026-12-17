@@ -9,13 +9,7 @@ vi.mock("@/utils/posthog", () => ({
   trackUserSignedUp: vi.fn(),
 }));
 
-vi.mock("@/utils/prisma", () => ({
-  default: {
-    user: {
-      findUnique: vi.fn(),
-    },
-  },
-}));
+vi.mock("@/utils/prisma");
 
 vi.mock("@/utils/redis", () => ({
   redis: {
@@ -30,7 +24,7 @@ import {
 } from "@/utils/analytics/server-conversions";
 import { sendCompleteRegistrationEvent } from "@/utils/fb";
 import { trackUserSignedUp } from "@/utils/posthog";
-import prisma from "@/utils/prisma";
+import prisma from "@/utils/__mocks__/prisma";
 import { redis } from "@/utils/redis";
 
 describe("server conversion tracking", () => {
@@ -46,7 +40,7 @@ describe("server conversion tracking", () => {
     vi.mocked(sendCompleteRegistrationEvent).mockResolvedValue({
       success: true,
     });
-    vi.mocked(trackUserSignedUp).mockResolvedValue(undefined);
+    vi.mocked(trackUserSignedUp).mockResolvedValue(true);
   });
 
   it("tracks each server registration conversion destination once", async () => {

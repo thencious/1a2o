@@ -138,6 +138,33 @@ describe("requestMissingMessageContent", () => {
     ).toEqual(["newest", "older"]);
   });
 
+  it("warms the received message shown in the reader even when a saved draft comes last", () => {
+    const ensureMessageContent = vi
+      .fn()
+      .mockResolvedValue({ status: "scheduled" });
+    const missing = view({
+      messages: [
+        message({ messageId: "older" }),
+        message({ messageId: "received" }),
+        message({ messageId: "saved-draft", roles: ["draft"] }),
+      ].map((entry) => ({ ...entry, content: { status: "not_requested" } })),
+    });
+    requestMissingMessageContent(
+      { ensureMessageContent },
+      missing,
+      new Set(),
+      true,
+    );
+    expect(
+      ensureMessageContent.mock.calls.map(([key]) => key.messageId),
+    ).toEqual(["received"]);
+    ensureMessageContent.mockClear();
+    requestMissingMessageContent({ ensureMessageContent }, missing, new Set());
+    expect(
+      ensureMessageContent.mock.calls.map(([key]) => key.messageId),
+    ).toEqual(["received", "saved-draft", "older"]);
+  });
+
   it("requests each missing body once and retries one the engine rejected", async () => {
     const ensureMessageContent = vi
       .fn()

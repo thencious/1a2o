@@ -85,7 +85,7 @@ describe("getDefaultMailSplitDrafts", () => {
 function rule(
   systemType: SystemType | null,
   labelId: string | null,
-  type = ActionType.LABEL,
+  type: ActionType = ActionType.LABEL,
 ) {
   return {
     systemType,

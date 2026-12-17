@@ -47,7 +47,7 @@ export async function handleSlackAppUninstalled({
   });
 
   try {
-    const { bot, adapters } = getMessagingChatSdkBot();
+    const { bot, adapters } = await getMessagingChatSdkBot();
     if (adapters.slack) {
       await bot.initialize();
       await adapters.slack.deleteInstallation(teamId);

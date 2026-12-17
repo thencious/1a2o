@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { useSWRConfig } from "swr";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { captureException } from "@/utils/error";
 import { toastError } from "@/components/Toast";
 import { convertToUIMessages } from "@/components/assistant-chat/helpers";
@@ -76,6 +77,27 @@ type ChatContextType = {
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
+// Launchers in held workspaces only issue commands. They should not receive
+// every input change, tool result, and token streamed by the chat editor.
+type ChatCommands = Pick<
+  ChatContextType,
+  | "setInput"
+  | "setContext"
+  | "setChatId"
+  | "setSourceContext"
+  | "submitTextMessage"
+> & {
+  canSubmit: () => boolean;
+};
+const Commands = createContext<ChatCommands | undefined>(undefined);
+
+export function useChatCommands() {
+  const value = useContext(Commands);
+  if (!value)
+    throw new Error("useChatCommands must be used within a ChatProvider");
+  return value;
+}
+
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const { emailAccountId } = useAccount();
   const { mutate } = useSWRConfig();
@@ -119,26 +141,30 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport<ChatMessage>({
+        api: "/api/chat",
+        headers: {
+          [EMAIL_ACCOUNT_HEADER]: emailAccountId,
+        },
+        prepareSendMessagesRequest({ messages, id, body }) {
+          return {
+            body: {
+              id,
+              message: messages.at(-1),
+              supportsInlineEmailCards: true,
+              inlineActions: pendingInlineActionsRef.current ?? undefined,
+              ...body,
+            },
+          };
+        },
+      }),
+    [emailAccountId],
+  );
   const chat = useAiChat<ChatMessage>({
     id: chatId ?? undefined,
-    transport: new DefaultChatTransport({
-      api: "/api/chat",
-      headers: {
-        [EMAIL_ACCOUNT_HEADER]: emailAccountId,
-      },
-      prepareSendMessagesRequest({ messages, id, body }) {
-        return {
-          body: {
-            id,
-            message: messages.at(-1),
-            supportsInlineEmailCards: true,
-            inlineActions: pendingInlineActionsRef.current ?? undefined,
-            ...body,
-          },
-        };
-      },
-    }),
-    // messages: initialMessages, // NOTE: couldn't get this to work
+    transport,
     experimental_throttle: 100,
     generateId: generateUUID,
     onFinish: async ({ isAbort, message }) => {
@@ -528,6 +554,27 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     sourceContext,
   ]);
 
+  const switchChat = useStableCallback(setChatId);
+  const submit = useStableCallback(submitTextMessage);
+  const canSubmit = useStableCallback(
+    () => chat.status === "ready" || chat.status === "error",
+  );
+  const commands = useMemo<ChatCommands>(
+    () => ({
+      setInput,
+      setContext,
+      setChatId: switchChat,
+      submitTextMessage: submit,
+      setSourceContext,
+      canSubmit,
+    }),
+    [switchChat, submit, canSubmit],
+  );
+  const inlineCommands = useMemo(
+    () => ({ queueAction: queueInlineAction }),
+    [queueInlineAction],
+  );
+
   return (
     <ChatContext.Provider
       value={{
@@ -549,9 +596,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         setAttachments,
       }}
     >
-      <InlineEmailActionProvider value={{ queueAction: queueInlineAction }}>
-        {children}
-      </InlineEmailActionProvider>
+      <Commands.Provider value={commands}>
+        <InlineEmailActionProvider value={inlineCommands}>
+          {children}
+        </InlineEmailActionProvider>
+      </Commands.Provider>
     </ChatContext.Provider>
   );
 }
@@ -564,8 +613,10 @@ export function useChat(): ChatContextType {
   return context;
 }
 
-// NOTE: not sure why we don't just use the default from AI SDK
 function generateUUID(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function")
+    return crypto.randomUUID();
+  // Self-hosted non-secure origins may not expose randomUUID.
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     const v = c === "x" ? r : (r & 0x3) | 0x8;

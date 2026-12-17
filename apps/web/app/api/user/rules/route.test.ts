@@ -2,25 +2,20 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SystemType } from "@/generated/prisma/enums";
 import prisma from "@/utils/__mocks__/prisma";
-import { createScopedLogger } from "@/utils/logger";
 
 vi.mock("@/utils/prisma");
-vi.mock("@/utils/middleware", () => ({
-  withEmailAccount:
-    (
-      _name: string,
-      handler: (
-        request: NextRequest & Record<string, unknown>,
-      ) => Promise<Response>,
-    ) =>
-    (request: NextRequest) =>
-      handler(
-        Object.assign(request, {
-          auth: { emailAccountId: "email-account-1", userId: "user-1" },
-          logger: createScopedLogger("test"),
-        }),
-      ),
-}));
+vi.mock("@/utils/middleware", async () => {
+  const { createWithEmailAccountTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+  return createWithEmailAccountTestMiddleware({
+    auth: {
+      emailAccountId: "email-account-1",
+      userId: "user-1",
+      email: "user@example.com",
+    },
+  });
+});
 
 import { GET } from "./route";
 

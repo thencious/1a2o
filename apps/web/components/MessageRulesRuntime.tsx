@@ -1,39 +1,29 @@
 "use client";
 
-import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import useSWR from "swr";
+import {
+  conversationListUrl,
+  readMessages,
+  useMessagingStatus,
+} from "@/hooks/useMessagingStatus";
 
 export function MessageRulesRuntime() {
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      let retry = true;
-      try {
-        if (!window.location.pathname.endsWith("/messages")) {
-          const options = {
-            cache: "no-store" as const,
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(15_000),
-            ]),
-          };
-          const response = await fetch("/api/user/messages/status", options);
-          if (response.status === 403) retry = false;
-          else if (response.ok && (await response.json()).running)
-            await fetch("/api/user/messages/conversations", options);
-        }
-      } catch {
-        // Beeper or the local server can be unavailable during startup.
-      } finally {
-        if (!controller.signal.aborted && retry)
-          timer = setTimeout(poll, 15_000);
-      }
-    };
-    poll();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
+  const pathname = usePathname();
+  const { data: status } = useMessagingStatus({ poll: true });
+
+  // The first page also queues classifications. Reuse it when switching to
+  // Messages, where the visible list takes over with a faster refresh rate.
+  useSWR(
+    status?.running && !pathname.endsWith("/messages")
+      ? conversationListUrl
+      : null,
+    readMessages,
+    {
+      refreshInterval: 15_000,
+      refreshWhenHidden: true,
+      revalidateOnFocus: false,
+    },
+  );
   return null;
 }
