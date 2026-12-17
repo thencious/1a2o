@@ -224,3 +224,14 @@ it("streams through the public Responses endpoint with storage disabled and the 
     tools: [{ type: "function", name: "searchInbox" }],
   });
 });
+
+it("uses an action-specific model while preserving the Chat tab provider and model", async () => {
+  state.account = {
+    ...state.account!, enabled:false, model:"chat-model", catalogAt:Date.now(),
+    models:["chat-model","task-model"].map(id=>({id,name:id,reasoningLevels:[]})),
+  };
+  expect(await chatGPTModel("owner")).toBeUndefined();
+  expect((await chatGPTModel("owner","task-model"))?.modelName).toBe("task-model");
+  expect(state.account).toMatchObject({enabled:false,model:"chat-model"});
+  await expect(chatGPTModel("owner","unavailable")).rejects.toThrow("no longer available");
+});

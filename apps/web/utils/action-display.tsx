@@ -18,6 +18,7 @@ import {
   StarIcon,
   Trash2Icon,
 } from "lucide-react";
+import { ruleIntegrationLabel } from "@/utils/automation/mail-action";
 import { truncate } from "@/utils/string";
 import {
   getIntegrationActionDisplayValue,
@@ -124,7 +125,7 @@ export function getActionDisplay(
     case ActionType.NOTIFY_SENDER:
       return "Notify Sender";
     case ActionType.INTEGRATION: {
-      const label = getIntegrationActionLabel(action);
+      const label = ruleIntegrationLabel(action);
       const displayValue = getIntegrationActionDisplayValue(action);
       return displayValue ? `${label}: '${truncate(displayValue, 20)}'` : label;
     }

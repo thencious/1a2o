@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskOverrides } from "@/utils/todo/task-rules";
 
 export const todoTask = z
   .object({
@@ -6,6 +7,7 @@ export const todoTask = z
     title: z.string().max(250),
     notes: z.string().max(250_000),
     createdAt: z.number().finite(),
+    rulePolicy: taskOverrides.optional(),
     completedAt: z.number().finite().nullable().optional(),
   })
   .passthrough();

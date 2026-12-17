@@ -12,13 +12,21 @@ import { type SubmitHandler, useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { usePostHog } from "posthog-js/react";
 import { env } from "@/env";
-import { isDeleteEmailActionEnabled } from "@/utils/delete-email-action";
-import { PencilIcon, TrashIcon, InboxIcon, ZapIcon } from "lucide-react";
+import { mailOperations } from "@/utils/automation/action-catalog";
+import { ConditionType } from "@/utils/config";
+import type { Trigger } from "@/utils/automation/workspace";
+import { RuleTrigger } from "../automation/RuleTrigger";
+import {
+  PencilIcon,
+  TrashIcon,
+  MessageSquareText,
+  ZapIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { TypographyH3 } from "@/components/Typography";
-import { ActionType, SystemType } from "@/generated/prisma/enums";
+import { ActionType, type SystemType } from "@/generated/prisma/enums";
 import {
   createRuleAction,
   deleteRuleAction,
@@ -65,10 +73,7 @@ import {
 } from "@/components/ui/select";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import { RuleLoader } from "@/app/(app)/[emailAccountId]/assistant/RuleLoader";
-import {
-  getAvailableActionsForRuleEditor,
-  getExtraAvailableActionsForRuleEditor,
-} from "@/utils/ai/rule/action-availability";
+import { mailboxActions } from "@/utils/automation/mail-options";
 import { handleRuleAttachmentSourceSave } from "@/utils/attachments/rule";
 import type { AttachmentSourceInput } from "@/utils/attachments/source-schema";
 import type { GetMessagingChannelsResponse } from "@/app/api/user/messaging-channels/route";
@@ -103,6 +108,7 @@ export function Rule({
 export function RuleForm({
   rule,
   alwaysEditMode = false,
+  onWorkspaceTrigger,
   onSuccess,
   isDialog = false,
   mutate,
@@ -119,6 +125,11 @@ export function RuleForm({
     }>;
   };
   alwaysEditMode?: boolean;
+  onWorkspaceTrigger?: (
+    trigger: Trigger,
+    name: string,
+    prompt?: string,
+  ) => void;
   onSuccess?: () => void;
   isDialog?: boolean;
   // biome-ignore lint/suspicious/noExplicitAny: existing loose external shape
@@ -393,7 +404,7 @@ export function RuleForm({
 
   return (
     <Form {...form}>
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-10">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
         {isSubmitted && formErrors.length > 0 && (
           <div className="mt-4">
             <AlertError
@@ -430,11 +441,29 @@ export function RuleForm({
           )}
         </div>
 
+        <RuleTrigger
+          domain="mail"
+          value={watch("runOnThreads") ? "inbox" : "thread"}
+          offerMailbox
+          optionsOnly={!onWorkspaceTrigger}
+          onChange={(trigger) => {
+            if (trigger === "inbox" || trigger === "thread")
+              setValue("runOnThreads", trigger === "inbox", {
+                shouldDirty: true,
+              });
+            else if (trigger !== "policy")
+              onWorkspaceTrigger?.(
+                trigger,
+                watch("name"),
+                conditions.find((c) => c.type === ConditionType.AI)
+                  ?.instructions ?? undefined,
+              );
+          }}
+        />
         <RuleSectionCard
-          icon={InboxIcon}
-          color="blue"
-          title="When I get an email"
-          className="!mt-6"
+          icon={MessageSquareText}
+          color="violet"
+          title="Prompt"
           errors={
             errors.conditions?.root?.message ? (
               <AlertError
@@ -461,7 +490,7 @@ export function RuleForm({
         <RuleSectionCard
           icon={ZapIcon}
           color="green"
-          title="Then"
+          title="Action"
           errors={
             actionErrors.length > 0 ? (
               <AlertError
@@ -508,27 +537,6 @@ export function RuleForm({
           <CollapsibleContent>
             {isAdvancedOpen ? (
               <div className="rounded-md border divide-y">
-                <AdvancedRow
-                  title="Apply to threads"
-                  description="Run on every reply in a conversation, not just the first message."
-                >
-                  <Tooltip
-                    content="This can't be changed for this rule type."
-                    hide={allowMultipleConditions(rule.systemType)}
-                  >
-                    <span>
-                      <Toggle
-                        name="runOnThreads"
-                        enabled={watch("runOnThreads") || false}
-                        onChange={(enabled) => {
-                          setValue("runOnThreads", enabled);
-                        }}
-                        disabled={!allowMultipleConditions(rule.systemType)}
-                      />
-                    </span>
-                  </Tooltip>
-                </AdvancedRow>
-
                 {env.NEXT_PUBLIC_DIGEST_ENABLED && (
                   <AdvancedRow
                     title="Include in digest"
@@ -817,13 +825,6 @@ function AdvancedRow({
   );
 }
 
-function allowMultipleConditions(systemType: SystemType | null | undefined) {
-  return (
-    systemType !== SystemType.COLD_EMAIL &&
-    !isConversationStatusType(systemType)
-  );
-}
-
 type ActionTypeOption = {
   label: string;
   value: ActionType;
@@ -843,115 +844,20 @@ export function getRuleActionTypeOptions({
   existingActionTypes: ActionType[];
   integrationActionsEnabled: boolean;
 }): ActionTypeOption[] {
-  const availableActions = new Set(
-    getAvailableActionsForRuleEditor({
-      provider,
-      existingActionTypes,
-    }),
-  );
-  const extraActions = new Set(
-    getExtraAvailableActionsForRuleEditor({
-      existingActionTypes,
-      integrationActionsEnabled,
-    }),
-  );
-
-  return [
-    {
-      label: labelActionText,
-      value: ActionType.LABEL,
-    },
-    ...(availableActions.has(ActionType.MOVE_FOLDER)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.MOVE_FOLDER],
-            value: ActionType.MOVE_FOLDER,
-          },
-        ]
-      : []),
-    ...(availableActions.has(ActionType.DRAFT_EMAIL)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.DRAFT_EMAIL],
-            value: ActionType.DRAFT_EMAIL,
-          },
-        ]
-      : []),
-    {
-      label: ACTION_TYPE_LABELS[ActionType.ARCHIVE],
-      value: ActionType.ARCHIVE,
-    },
-    ...(isDeleteEmailActionEnabled() ||
-    existingActionTypes.includes(ActionType.DELETE)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.DELETE],
-            value: ActionType.DELETE,
-          },
-        ]
-      : []),
-    {
-      label: ACTION_TYPE_LABELS[ActionType.MARK_READ],
-      value: ActionType.MARK_READ,
-    },
-    {
-      label: ACTION_TYPE_LABELS[ActionType.STAR],
-      value: ActionType.STAR,
-    },
-    ...(availableActions.has(ActionType.REPLY)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.REPLY],
-            value: ActionType.REPLY,
-          },
-        ]
-      : []),
-    ...(availableActions.has(ActionType.SEND_EMAIL)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.SEND_EMAIL],
-            value: ActionType.SEND_EMAIL,
-          },
-        ]
-      : []),
-    ...(availableActions.has(ActionType.FORWARD)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.FORWARD],
-            value: ActionType.FORWARD,
-          },
-        ]
-      : []),
-    {
-      label: ACTION_TYPE_LABELS[ActionType.MARK_SPAM],
-      value: ActionType.MARK_SPAM,
-    },
-    ...(extraActions.has(ActionType.CALL_WEBHOOK)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.CALL_WEBHOOK],
-            value: ActionType.CALL_WEBHOOK,
-          },
-        ]
-      : []),
-    ...(extraActions.has(ActionType.INTEGRATION)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.INTEGRATION],
-            value: ActionType.INTEGRATION,
-            dividerBefore: true,
-          },
-        ]
-      : []),
-    ...((systemType === SystemType.COLD_EMAIL &&
-      env.NEXT_PUBLIC_IS_RESEND_CONFIGURED) ||
-    existingActionTypes.includes(ActionType.NOTIFY_SENDER)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.NOTIFY_SENDER],
-            value: ActionType.NOTIFY_SENDER,
-          },
-        ]
-      : []),
-  ];
+  return mailboxActions({
+    provider,
+    systemType,
+    existingActionTypes,
+    integrationActionsEnabled,
+  }).map((kind) => {
+    const value = mailOperations[kind].type;
+    return {
+      value,
+      label:
+        value === ActionType.LABEL
+          ? labelActionText
+          : ACTION_TYPE_LABELS[value],
+      ...(value === ActionType.INTEGRATION && { dividerBefore: true }),
+    };
+  });
 }

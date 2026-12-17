@@ -129,6 +129,11 @@
   if (transferChannel)
     transferChannel.onmessage = (event) => {
       if (event.data?.workspace === "tasks") refreshExternal();
+      if (event.data?.workspace === "task-preferences") {
+        Object.assign(preferences, event.data.preferences);
+        localStorage.setItem("still.alerts.v1", JSON.stringify({topic: preferences.ntfyTopic || ""}));
+        checkedCalendars.clear();
+      }
     };
   window.addEventListener("onea2o-cloud-merge", (event) => {
     if (event.detail.workspace !== "tasks") return;
@@ -171,6 +176,7 @@
         timer = setTimeout(flush, 500);
       }
     },
+    ntfyTopic: () => preferences.ntfyTopic || "",
     policy: () =>
       bootstrap.preferences?.policy || {
         autoAnalyze: true,
@@ -366,7 +372,7 @@
               )))
         )
           continue;
-        const policy = InboxTodoHost.policy();
+        const policy = { ...InboxTodoHost.policy(), ...task.rulePolicy };
         if (
           task.deadlineOverride ||
           task.aiEvidence?.arguments?.calendar_explicit_time
@@ -377,6 +383,7 @@
         const signature = JSON.stringify([
           task.title,
           task.aiEvidence?.arguments,
+          task.rulePolicy,
           task.deadlineOverride,
           task.deadline,
         ]);
@@ -392,6 +399,7 @@
             result = await call("calendar", { taskId: task.id, target });
           }
           checkedCalendars.set(task.id, signature);
+          if (result.kind === "created") transferChannel?.postMessage({ workspace: "calendars" });
           calendarStatus(
             result.kind === "created"
               ? "Calendar event saved."

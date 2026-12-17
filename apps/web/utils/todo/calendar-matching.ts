@@ -38,10 +38,29 @@ export function taskCalendarProposal(
       : task.aiEvidence,
   );
   if (!parsed.success) return null;
-  const args = parsed.data.arguments,
-    timezone = parsed.data.timeContext.sender_timezone;
-  const allDay = !args.calendar_explicit_time;
-  if (allDay ? !policy.calendarAllDay : !policy.calendarTimed) return null;
+  const args = parsed.data.arguments;
+  const timing = manual
+    ? z
+        .object({
+          start: z.string(),
+          end: z.string(),
+          allDay: z.boolean(),
+          timezone: z.string(),
+        })
+        .safeParse(task.calendarTiming).data
+    : undefined;
+  const timezone = timing?.timezone ?? parsed.data.timeContext.sender_timezone;
+  const deadline = z.object({ at: z.number() }).safeParse(task.deadline).data;
+  const localDeadline =
+    timing && deadline ? new TZDate(deadline.at, timing.timezone) : null;
+  const allDay =
+    timing?.allDay && localDeadline
+      ? localDeadline.getHours() === 0 && localDeadline.getMinutes() === 0
+      : !args.calendar_explicit_time;
+  const enabled = allDay
+    ? (task.rulePolicy?.calendarAllDay ?? policy.calendarAllDay)
+    : (task.rulePolicy?.calendarTimed ?? policy.calendarTimed);
+  if (!enabled) return null;
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone });
     const fallback = z
@@ -71,13 +90,29 @@ export function taskCalendarProposal(
       return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
     };
     const calendarStart = allDay ? dateString(start) : start;
-    let calendarEnd = end;
+    let calendarEnd =
+      timing && !allDay && !timing.allDay
+        ? new Date(
+            Date.parse(start) +
+              Date.parse(timing.end) -
+              Date.parse(timing.start),
+          ).toISOString()
+        : end;
     if (allDay) {
       const day = date(start),
         next = new TZDate(
           day.getFullYear(),
           day.getMonth(),
-          day.getDate() + 1,
+          day.getDate() +
+            (timing?.allDay
+              ? Math.max(
+                  1,
+                  Math.round(
+                    (Date.parse(timing.end) - Date.parse(timing.start)) /
+                      86_400_000,
+                  ),
+                )
+              : 1),
           12,
           0,
           0,

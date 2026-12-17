@@ -1,3 +1,5 @@
+import type { Counters } from "@/utils/ai-usage/meter.mjs";
+
 export const VoiceProviderId = {
   OPENAI: "openai",
   GROQ: "groq",
@@ -20,6 +22,7 @@ export type VoiceCatalogEntry = {
 };
 
 export type VoiceTranscribeRequest = {
+  counters?: Counters;
   audio: Uint8Array;
   mimeType: string;
   signal?: AbortSignal;

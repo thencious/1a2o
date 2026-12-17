@@ -5,6 +5,8 @@ export type OutgoingMessage = {
   message: ChatMessage;
   pendingId?: string;
   receiptChatId?: string;
+  providerAliases?: string[];
+  receiptStartedAt?: number;
   error?: string;
   attachmentName?: string;
 };
@@ -67,35 +69,139 @@ export function applyReadReceiptPositions<T extends ChatMessage>(
   });
 }
 
+export type HistoryRow = ChatMessage & {
+  awaitingSendIds?: string[];
+  observedAt?: number;
+};
+export const outboxKey = "beeper-message-outbox";
+const providerKey = (chatId: string, id: string) =>
+  JSON.stringify([chatId, id]);
+
+export function applySendReceipt(
+  entry: OutgoingMessage,
+  message: ChatMessage,
+  receiptStartedAt?: number,
+): OutgoingMessage {
+  if (messageDelivery(entry.message) !== "pending") return entry;
+  const aliases = new Set(entry.providerAliases);
+  if (!entry.message.id.startsWith("local:"))
+    aliases.add(providerKey(entry.message.chatId, entry.message.id));
+  return {
+    ...entry,
+    receiptStartedAt,
+    providerAliases: [...aliases],
+    message: {
+      ...message,
+      replyToMessageId:
+        message.replyToMessageId ?? entry.message.replyToMessageId,
+      replyToPreview: message.replyToPreview ?? entry.message.replyToPreview,
+    },
+    error: undefined,
+  };
+}
+
+// History and send receipts are independent streams. Remember which sends could
+// own a newly observed outgoing row until the provider identifies their echoes.
+export function stageOutgoingHistory(
+  previous: HistoryRow[],
+  incoming: HistoryRow[],
+  outbox: OutgoingMessage[],
+): HistoryRow[] {
+  const active = outbox.filter(
+    (entry) => !entry.error && messageDelivery(entry.message) === "pending",
+  );
+  const known = new Map(
+    previous.map((row) => [providerKey(row.chatId, row.id), row]),
+  );
+  const observedAt = performance.now();
+  return incoming.map((row) => {
+    const prior = known.get(providerKey(row.chatId, row.id));
+    if (prior)
+      return prior.awaitingSendIds
+        ? {
+            ...row,
+            awaitingSendIds: prior.awaitingSendIds,
+            observedAt: prior.observedAt,
+          }
+        : row;
+    if (!row.outgoing || row.transactionId || !active.length) return row;
+    const ids = active
+      .filter(
+        (entry) =>
+          entry.message.chatId === row.chatId ||
+          entry.receiptChatId === row.chatId,
+      )
+      .map((entry) => entry.requestId);
+    return ids.length ? { ...row, awaitingSendIds: ids, observedAt } : row;
+  });
+}
+
 export function mergeMessageOutbox(
-  messages: ChatMessage[],
+  messages: HistoryRow[],
   outbox: OutgoingMessage[],
 ) {
   const remote = new Map(
-    messages.map((message) => [`${message.chatId}:${message.id}`, message]),
+    messages.map((message) => [
+      providerKey(message.chatId, message.id),
+      message,
+    ]),
+  );
+  const transactions = new Map(
+    messages
+      .filter((m) => m.outgoing && m.transactionId)
+      .map((m) => [providerKey(m.chatId, m.transactionId!), m]),
+  );
+  const unresolved = new Map(
+    outbox
+      .filter(
+        (entry) => !entry.error && messageDelivery(entry.message) === "pending",
+      )
+      .map((entry) => [entry.requestId, entry.receiptStartedAt ?? -Infinity]),
   );
   const merged = outbox.map((local) => {
+    const chatId = local.receiptChatId ?? local.message.chatId;
+    const receiptKey = providerKey(local.message.chatId, local.message.id);
+    const pendingKey = local.pendingId
+      ? providerKey(chatId, local.pendingId)
+      : undefined;
+    const echoed = transactions.get(providerKey(chatId, local.requestId));
     const actual =
-      remote.get(`${local.message.chatId}:${local.message.id}`) ??
-      (local.pendingId
-        ? remote.get(`${local.message.chatId}:${local.pendingId}`)
-        : undefined);
-    remote.delete(`${local.message.chatId}:${local.message.id}`);
-    if (local.pendingId)
-      remote.delete(`${local.message.chatId}:${local.pendingId}`);
+      remote.get(receiptKey) ??
+      echoed ??
+      (pendingKey ? remote.get(pendingKey) : undefined);
+    const current =
+      actual &&
+      !(
+        messageDelivery(actual) === "pending" &&
+        messageDelivery(local.message) !== "pending"
+      )
+        ? actual
+        : local.message;
+    for (const key of local.providerAliases ?? []) remote.delete(key);
+    remote.delete(receiptKey);
+    if (pendingKey) remote.delete(pendingKey);
+    if (echoed) remote.delete(providerKey(echoed.chatId, echoed.id));
     return {
-      ...(actual ?? local.message),
+      ...current,
       replyToMessageId:
         actual?.replyToMessageId ?? local.message.replyToMessageId,
       replyToPreview: actual?.replyToPreview ?? local.message.replyToPreview,
       renderKey: `outgoing:${local.requestId}`,
       error: actual ? undefined : local.error,
-      attachmentName: (actual ?? local.message).attachments.length
+      attachmentName: current.attachments.length
         ? undefined
         : local.attachmentName,
     };
   });
   return [...remote.values()]
+    .filter(
+      (row) =>
+        !row.awaitingSendIds?.some(
+          (id) =>
+            unresolved.has(id) &&
+            unresolved.get(id)! <= (row.observedAt ?? Infinity),
+        ),
+    )
     .map((message) => ({
       ...message,
       renderKey: `${message.chatId}:${message.id}`,

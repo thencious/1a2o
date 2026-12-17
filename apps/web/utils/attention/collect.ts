@@ -1,4 +1,7 @@
 import "server-only";
+import type { Domain } from "@/utils/automation/workspace";
+import type { Observed } from "@/utils/automation/observe";
+import type { EmailForAction } from "@/utils/ai/types";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import { createEmailProvider } from "@/utils/email/provider";
@@ -23,16 +26,27 @@ import {
 import { readAttention, updateAttention } from "./store";
 import type { AttentionEvent, AttentionState } from "./types";
 
+type RuleCollector = {
+  sources: ReadonlySet<Domain>;
+  events: Observed[];
+  mail: (mail: EmailForAction, account: string) => Observed["item"];
+};
 const running = new Map<string, Promise<Awaited<ReturnType<typeof collect>>>>();
 const messageTitleSeparator = " \u00b7 ";
-export async function collectAttention(userId: string, logger: Logger) {
+export async function collectAttention(
+  userId: string,
+  logger: Logger,
+  rules?: RuleCollector,
+) {
   const pending = running.get(userId);
   if (pending) return pending;
-  const job = collect(userId, logger).finally(() => running.delete(userId));
+  const job = collect(userId, logger, rules).finally(() =>
+    running.delete(userId),
+  );
   running.set(userId, job);
   return job;
 }
-async function collect(userId: string, logger: Logger) {
+async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
   const state = await readAttention(userId);
   const now = Date.now();
   const accounts = await prisma.emailAccount.findMany({
@@ -65,7 +79,7 @@ async function collect(userId: string, logger: Logger) {
             after: new Date(Math.max(state.startedAt, cutoff - 60_000)),
             before: new Date(now),
             inboxOnly: true,
-            unreadOnly: true,
+            unreadOnly: !rules?.sources.has("mail"),
             includeDrafts: false,
             maxResults: 50,
             pageToken,
@@ -80,6 +94,17 @@ async function collect(userId: string, logger: Logger) {
               )
             )
               continue;
+            if (rules?.sources.has("mail")) {
+              rules.events.push({
+                trigger: "mail.received",
+                item: {
+                  ...rules.mail(mail, account.email),
+                  mailboxId: account.id,
+                  time: at,
+                },
+              });
+              if (!mail.labelIds?.includes("UNREAD")) continue;
+            }
             const path = `/${account.id}/mail?accountScope=all&thread-account-id=${encodeURIComponent(account.id)}&thread-id=${encodeURIComponent(mail.threadId || mail.id)}`;
             enqueueAttention(state, {
               id: eventId(source, mail.id),
@@ -101,7 +126,9 @@ async function collect(userId: string, logger: Logger) {
         state.checkpoints[source] = now;
       }),
     ),
-    guard("Messages", () => collectMessages(userId, state, primary, now)),
+    guard("Messages", () =>
+      collectMessages(userId, state, primary, now, rules),
+    ),
     guard("Tasks", async () => {
       if (!primary) return;
       const [{ tasks }, settings] = await Promise.all([
@@ -129,8 +156,19 @@ async function collect(userId: string, logger: Logger) {
     }),
     guard("Agents", async () => {
       if (!primary || process.env.LOCAL_AGENTS_ENABLED !== "true") return;
-      for (const agent of await readAgentAttention())
-        observeAgent(state, agent, `/${primary}/agents`, now);
+      for (const agent of await readAgentAttention()) {
+        const signal = observeAgent(state, agent, `/${primary}/agents`, now);
+        if (signal && rules?.sources.has("agents"))
+          rules.events.push({
+            trigger: signal.trigger,
+            item: {
+              id: signal.id,
+              title: agent.title,
+              text: signal.text,
+              time: now,
+            },
+          });
+      }
     }),
   ]);
   return updateAttention(userId, (current) => {
@@ -164,6 +202,7 @@ async function collectMessages(
   state: AttentionState,
   primary: string | undefined,
   now: number,
+  rules?: RuleCollector,
 ) {
   if (!primary || process.env.LOCAL_BEEPER_ENABLED !== "true") return;
   const { client, settings } = await beeperInbox(userId);
@@ -182,8 +221,11 @@ async function collectMessages(
     });
     for (const chat of chats.items) {
       if (
-        !chat.unreadCount ||
-        chat.isMuted ||
+        ((!chat.unreadCount || chat.isMuted) &&
+          !(
+            rules?.sources.has("messages") &&
+            Date.parse(chat.lastActivity ?? "") >= since
+          )) ||
         chat.merge ||
         !allowedConversation(chat, settings.groups)
       )
@@ -203,23 +245,41 @@ async function collectMessages(
             message.isSender ||
             message.isDeleted ||
             message.isHidden ||
-            message.isUnread === false ||
+            (!rules?.sources.has("messages") && message.isUnread === false) ||
             !Number.isFinite(at) ||
             at < since ||
             at > now
           )
             continue;
           if (title === undefined) {
-            const { displayName } = await (names ??= loadConversationNames(
+            names ??= loadConversationNames(
               userId,
               client.accounts.list().catch(() => []),
-            ));
+            );
+            const { displayName } = await names;
             title = displayName(chat);
           }
           const name =
             title ||
             messagingDisplayName(message.senderName ?? "", chat.network) ||
             "New message";
+          if (rules?.sources.has("messages")) {
+            rules.events.push({
+              trigger: "messages.received",
+              item: {
+                id: eventId(chat.id, message.id),
+                chatId: chat.id,
+                title: name,
+                text: (message.text ?? "").slice(0, 8000),
+                sender: message.senderName || name,
+                account: chat.accountID,
+                network: networkName(chat.network),
+                time: at,
+              },
+            });
+            if (chat.isMuted || !chat.unreadCount || message.isUnread === false)
+              continue;
+          }
           enqueueAttention(state, {
             id: eventId("messages", message.id),
             tab: "messages",

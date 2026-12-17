@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 7,
   "assets": [
     "/open-todo-zero/app.js",
     "/open-todo-zero/browser-cloud-client.js",
@@ -20,6 +20,7 @@
     "/open-todo-zero/offline-shell.js",
     "/open-todo-zero/offline.html",
     "/open-todo-zero/openrouter.js",
+    "/open-todo-zero/task-analysis.mjs",
     "/open-todo-zero/styles.css",
     "/open-todo-zero/vendor/purify.js",
     "/open-todo-zero/vendor/toastui-editor-dark.css",

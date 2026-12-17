@@ -25,18 +25,8 @@ export const taskRuleList = z
   .superRefine((rules, ctx) => {
     if (new Set(rules.map((rule) => rule.id)).size !== rules.length)
       ctx.addIssue({ code: "custom", message: "Rule IDs must be unique." });
-    if (
-      !rules.some(
-        (rule) =>
-          rule.id === "duplicates" &&
-          rule.action === "duplicates" &&
-          rule.enabled,
-      )
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Duplicate review is required before adding calendar events.",
-      });
+    // Calendar sync always checks for duplicates, independently of whether
+    // a user also runs a review as a separate rule.
     if (
       rules.some(
         (rule) =>
@@ -165,7 +155,36 @@ export function defaultTaskRules(): TaskRule[] {
     },
   ];
 }
-export function taskPolicy(rules: TaskRule[] = defaultTaskRules()) {
+export const taskOverrides = z.object({
+  instruction: z.string().trim().max(8000).optional(),
+  lateNightHour: z.number().int().min(0).max(23).optional(),
+  urgentHours: z.number().min(0).max(10_080).optional(),
+  reminderLeadMinutes: z.number().min(0).max(10_080).optional(),
+  estimateWork: z.literal(true).optional(),
+  autoAnalyze: z.literal(true).optional(),
+  manualOverrides: z.literal(true).optional(),
+  calendarTimed: z.literal(true).optional(),
+  calendarAllDay: z.literal(true).optional(),
+});
+
+export function taskPolicy(
+  configured: TaskRule[] = defaultTaskRules(),
+  overrides: z.infer<typeof taskOverrides> = {},
+) {
+  let rules = configured;
+  if (overrides.lateNightHour !== undefined) {
+    rules = [
+      {
+        id: "task-cutoff",
+        enabled: true,
+        name: "Task cutoff",
+        condition: "",
+        action: "tomorrow",
+        value: overrides.lateNightHour,
+      },
+      ...rules.filter((rule) => rule.action !== "tomorrow"),
+    ];
+  }
   const first = (action: TaskRule["action"]) =>
     rules.find((rule) => rule.action === action && rule.enabled);
   const tomorrow = first("tomorrow");
@@ -183,16 +202,21 @@ export function taskPolicy(rules: TaskRule[] = defaultTaskRules()) {
             : [],
     );
   return {
-    autoAnalyze: Boolean(first("analyze")),
-    estimateWork: Boolean(first("estimate")),
-    calendarTimed: Boolean(first("timed")),
-    calendarAllDay: Boolean(first("all_day")),
-    urgentEnabled: Boolean(first("urgent")),
-    urgentHours: first("urgent")?.value ?? 12,
-    remindersEnabled: Boolean(first("remind")),
-    reminderLeadMinutes: first("remind")?.value ?? 0,
-    manualOverrides: Boolean(first("manual")),
+    autoAnalyze: overrides.autoAnalyze ?? Boolean(first("analyze")),
+    estimateWork: overrides.estimateWork ?? Boolean(first("estimate")),
+    calendarTimed: overrides.calendarTimed ?? Boolean(first("timed")),
+    calendarAllDay: overrides.calendarAllDay ?? Boolean(first("all_day")),
+    urgentEnabled:
+      overrides.urgentHours !== undefined || Boolean(first("urgent")),
+    urgentHours: overrides.urgentHours ?? first("urgent")?.value ?? 12,
+    remindersEnabled:
+      overrides.reminderLeadMinutes !== undefined || Boolean(first("remind")),
+    reminderLeadMinutes:
+      overrides.reminderLeadMinutes ?? first("remind")?.value ?? 0,
+    manualOverrides: overrides.manualOverrides ?? Boolean(first("manual")),
     lateNightHour: tomorrow?.value ?? 0,
-    aiInstructions: instructions.join("\n\n"),
+    aiInstructions: [overrides.instruction, ...instructions]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }

@@ -1,11 +1,24 @@
 "use client";
 
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
+import { useSearchParams } from "next/navigation";
+import { TabSelect } from "@/components/TabSelect";
+import { AIActionSettings } from "./AIActionSettings";
+import { ChatGPTConnection } from "@/components/assistant-chat/ChatGPTConnection";
+import { LinkedInContactsConnection } from "@/components/LinkedInContactsConnection";
+import { ConversationSettings } from "@/app/(app)/[emailAccountId]/messages/ConversationSettings";
 import Link from "next/link";
 import { MobileDevicesSettings } from "./MobileDevicesSettings";
+import { TaskPreferences } from "./TaskPreferences";
 import { CloudSyncSettings } from "./CloudSyncSettings";
 import type { MouseEvent } from "react";
-import { useCallback, useMemo, useState } from "react";
+import {
+  Activity,
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ChevronRightIcon,
   CalendarIcon,
@@ -60,9 +73,72 @@ import { useAccount } from "@/providers/EmailAccountProvider";
 import { cn } from "@/utils";
 import { env } from "@/env";
 import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
+import { WorkspaceViewSetting } from "./WorkspaceViewSetting";
 import { CalendarSettingsSection } from "./CalendarSettingsSection";
 
+const sections = [
+  { id: "general", label: "General" },
+  { id: "mail", label: "Mail" },
+  { id: "messages", label: "Messages" },
+  { id: "calendars", label: "Calendars" },
+  { id: "tasks", label: "Tasks & Notes" },
+  { id: "contacts", label: "Contacts" },
+  { id: "chat", label: "Chat" },
+  { id: "agents", label: "Agents" },
+  { id: "ai", label: "AI actions" },
+  { id: "tools", label: "Tools" },
+] as const;
+type Section = (typeof sections)[number]["id"];
+
+function subscribeHashChange(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    window.removeEventListener("hashchange", listener);
+    window.removeEventListener("popstate", listener);
+  };
+}
+function SettingsPanel({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  if (!visited && !active) return null;
+  return (
+    <Activity mode={active ? "visible" : "hidden"}>
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl space-y-12 px-4 py-9 sm:px-8">
+          {children}
+        </div>
+      </div>
+    </Activity>
+  );
+}
+
 export function SettingsContent() {
+  const params = useSearchParams();
+  const hash = useSyncExternalStore(
+    subscribeHashChange,
+    () => window.location.hash,
+    () => "",
+  );
+  const requested = params.get("section");
+  const section: Section =
+    sections.find((item) => item.id === requested)?.id ??
+    (params.has("calendarAccount") || hash === "#calendar-settings"
+      ? "calendars"
+      : params.has("slack_email_account_id") || hash === "#email-updates"
+        ? "mail"
+        : "general");
+  const { mutate } = useSWRConfig();
+  const refreshContacts = useCallback(
+    () => mutate("/api/user/messages/contacts"),
+    [mutate],
+  );
   const { emailAccountId: activeEmailAccountId } = useAccount();
   const { data, isLoading, error } = useAccounts();
   const { canManageBilling } = usePremium();
@@ -91,7 +167,7 @@ export function SettingsContent() {
   );
 
   useSlackNotifications({
-    enabled: true,
+    enabled: section === "mail",
     onSlackConnected: handleSlackConnected,
   });
 
@@ -105,128 +181,241 @@ export function SettingsContent() {
   }, [activeEmailAccountId, data?.emailAccounts]);
 
   return (
-    <div className="space-y-10">
-      <LinkBrowserSetting />
-      <MobileDevicesSettings />
-      <CloudSyncSettings />
-      <SettingsGroup
-        icon={<MailIcon className="size-5" />}
-        title="Email Accounts"
+    <div
+      data-theme="settings"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+    >
+      <header className="mx-auto w-full max-w-5xl shrink-0 pt-3">
+        <h1 className="sr-only">Settings</h1>
+        <nav aria-label="Settings sections" className="overflow-x-auto">
+          <TabSelect<Section>
+            variant="pill"
+            className="w-max min-w-full gap-1 whitespace-nowrap px-4 py-2 sm:px-8"
+            options={[...sections]}
+            selected={section}
+            onSelect={(id: Section) => {
+              if (id !== section)
+                window.history.pushState(
+                  null,
+                  "",
+                  id === "general" ? "/settings" : "/settings?section=" + id,
+                );
+            }}
+          />
+        </nav>
+      </header>
+      <div
+        className="min-h-0 flex-1 overflow-hidden"
+        aria-label="Settings content"
       >
-        <LoadingContent loading={isLoading} error={error}>
-          {emailAccounts.length > 0 && (
-            <div className="space-y-4">
-              {emailAccounts.map((emailAccount) => (
-                <EmailAccountSettingsCard
-                  key={emailAccount.id}
-                  emailAccount={emailAccount}
-                  allAccounts={emailAccounts}
-                  expanded={expandedAccountId === emailAccount.id}
-                  onToggle={() =>
-                    setExpandedAccountId((current) =>
-                      current === emailAccount.id ? null : emailAccount.id,
-                    )
-                  }
-                />
-              ))}
+        <SettingsPanel active={section === "mail"}>
+          <SettingsGroup
+            icon={<MailIcon className="size-5" />}
+            title="Email Accounts"
+          >
+            <LoadingContent loading={isLoading} error={error}>
+              <div className="space-y-3">
+                {emailAccounts.map((emailAccount) => (
+                  <EmailAccountSettingsCard
+                    key={emailAccount.id}
+                    emailAccount={emailAccount}
+                    allAccounts={emailAccounts}
+                    expanded={expandedAccountId === emailAccount.id}
+                    onToggle={() =>
+                      setExpandedAccountId((current) =>
+                        current === emailAccount.id ? null : emailAccount.id,
+                      )
+                    }
+                  />
+                ))}
 
+                <Button asChild variant="outline">
+                  <Link href="/accounts">
+                    <MailIcon className="mr-2 size-4" />
+                    Add Account
+                  </Link>
+                </Button>
+              </div>
+            </LoadingContent>
+          </SettingsGroup>
+        </SettingsPanel>
+        <SettingsPanel active={section === "ai"}>
+          <AIActionSettings />
+        </SettingsPanel>
+        <SettingsPanel active={section === "messages"}>
+          <ConversationSettings />
+        </SettingsPanel>
+        <SettingsPanel active={section === "contacts"}>
+          <SettingsGroup title="Contact sources">
+            <ItemCard>
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>LinkedIn connections</ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <LinkedInContactsConnection onChange={refreshContacts} />
+                </ItemActions>
+              </Item>
+            </ItemCard>
+            {activeEmailAccountId && (
               <Button asChild variant="outline">
-                <Link href="/accounts">
-                  <MailIcon className="mr-2 size-4" />
-                  Add Account
+                <Link href={`/${activeEmailAccountId}/contacts`}>
+                  Manage contact sources
                 </Link>
               </Button>
-            </div>
-          )}
-        </LoadingContent>
-      </SettingsGroup>
-
-      <SettingsGroup
-        id="calendar-settings"
-        icon={<CalendarIcon className="size-5" />}
-        title="Calendars"
-      >
-        <LoadingContent loading={isLoading} error={error}>
-          <CalendarSettingsSection accounts={emailAccounts} />
-        </LoadingContent>
-      </SettingsGroup>
-
-      {!env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS && canManageBilling && (
-        <SettingsGroup
-          icon={<CreditCardIcon className="size-5" />}
-          title="Billing"
-        >
-          <ItemCard>
-            <BillingSection />
-          </ItemCard>
-        </SettingsGroup>
-      )}
-
-      {canInviteMembers && (
-        <SettingsGroup icon={<UsersIcon className="size-5" />} title="Team">
-          <ItemCard>
-            <TeamSection
-              organizationId={organizationMembership?.organizationId}
-            />
-          </ItemCard>
-        </SettingsGroup>
-      )}
-
-      {!env.NEXT_PUBLIC_AI_MODEL_SETTINGS_DISABLED && (
-        <SettingsGroup
-          icon={<SparklesIcon className="size-5" />}
-          title="AI Model"
-        >
-          <ItemCard className="p-4">
-            <ModelSection />
-          </ItemCard>
-          {user?.isDecisionModelAvailable && (
-            <ItemCard>
-              <DecisionModelSection />
-            </ItemCard>
-          )}
-        </SettingsGroup>
-      )}
-
-      <SettingsGroup icon={<UserIcon className="size-5" />} title="Account">
-        <ItemCard>
-          {env.NEXT_PUBLIC_EXTERNAL_API_ENABLED && <McpSection />}
-          <EmailOtpSection hasMultipleAccounts={emailAccounts.length > 1} />
-          <ItemSeparator />
-          <AppearanceSection />
-          <ItemSeparator />
-          <Item size="sm">
-            <ItemContent>
-              <ItemTitle>Beta Features</ItemTitle>
-            </ItemContent>
-            <ItemActions>
-              <Button asChild size="sm" variant="outline">
-                <Link href="/early-access">Open</Link>
-              </Button>
-            </ItemActions>
-          </Item>
-        </ItemCard>
-        <ItemCard>
-          <DeleteSection />
-        </ItemCard>
-      </SettingsGroup>
-
-      {(env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false ||
-        env.NEXT_PUBLIC_EXTERNAL_API_ENABLED) && (
-        <SettingsGroup
-          icon={<WebhookIcon className="size-5" />}
-          title="Developer"
-        >
-          <ItemCard>
-            {env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false && (
-              <WebhookSection />
             )}
-            {env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false &&
-              env.NEXT_PUBLIC_EXTERNAL_API_ENABLED && <ItemSeparator />}
-            {env.NEXT_PUBLIC_EXTERNAL_API_ENABLED && <ApiKeysSection />}
+          </SettingsGroup>
+        </SettingsPanel>
+        <SettingsPanel active={section === "tasks"}>
+          <TaskPreferences />
+          <CloudSyncSettings />
+          {activeEmailAccountId && (
+            <SettingsGroup title="Task automation">
+              <div className="rounded-lg border bg-card p-4">
+                <Button asChild variant="outline">
+                  <Link
+                    href={`/${activeEmailAccountId}/automation?domain=tasks`}
+                  >
+                    Edit task, deadline and calendar rules
+                  </Link>
+                </Button>
+              </div>
+            </SettingsGroup>
+          )}
+        </SettingsPanel>
+        <SettingsPanel active={section === "agents"}>
+          <ItemCard>
+            <WorkspaceViewSetting section="agents" />
           </ItemCard>
-        </SettingsGroup>
-      )}
+        </SettingsPanel>
+        <SettingsPanel active={section === "chat"}>
+          <ItemCard className="space-y-3 p-4">
+            <ChatGPTConnection inlineAccount />
+          </ItemCard>
+        </SettingsPanel>
+        <SettingsPanel active={section === "calendars"}>
+          <SettingsGroup
+            id="calendar-settings"
+            icon={<CalendarIcon className="size-5" />}
+            title="Calendars"
+          >
+            <ItemCard>
+              <WorkspaceViewSetting section="calendars" />
+            </ItemCard>
+            <LoadingContent loading={isLoading} error={error}>
+              <CalendarSettingsSection
+                key={params.get("calendarAccount") ?? ""}
+                accounts={emailAccounts}
+              />
+            </LoadingContent>
+          </SettingsGroup>
+        </SettingsPanel>
+        <SettingsPanel active={section === "general"}>
+          <SettingsGroup title="Preferences">
+            <ItemCard>
+              <AppearanceSection />
+              <ItemSeparator />
+              <LinkBrowserSetting />
+            </ItemCard>
+          </SettingsGroup>
+          {!env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS && canManageBilling && (
+            <SettingsGroup
+              icon={<CreditCardIcon className="size-5" />}
+              title="Billing"
+            >
+              <ItemCard>
+                <BillingSection />
+              </ItemCard>
+            </SettingsGroup>
+          )}
+
+          {canInviteMembers && (
+            <SettingsGroup icon={<UsersIcon className="size-5" />} title="Team">
+              <ItemCard>
+                <TeamSection
+                  organizationId={organizationMembership?.organizationId}
+                />
+              </ItemCard>
+            </SettingsGroup>
+          )}
+
+          <SettingsGroup icon={<UserIcon className="size-5" />} title="Account">
+            <ItemCard>
+              <EmailOtpSection hasMultipleAccounts={emailAccounts.length > 1} />
+              <ItemSeparator />
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Beta Features</ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/early-access">Open</Link>
+                  </Button>
+                </ItemActions>
+              </Item>
+            </ItemCard>
+            <ItemCard>
+              <DeleteSection />
+            </ItemCard>
+          </SettingsGroup>
+
+          <MobileDevicesSettings />
+        </SettingsPanel>
+        <SettingsPanel active={section === "tools"}>
+          {activeEmailAccountId && (
+            <SettingsGroup title="Automation">
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline">
+                  <Link href={`/${activeEmailAccountId}/automation`}>
+                    Rules
+                  </Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href={`/${activeEmailAccountId}/usage`}>AI usage</Link>
+                </Button>
+              </div>
+            </SettingsGroup>
+          )}
+          {!env.NEXT_PUBLIC_AI_MODEL_SETTINGS_DISABLED && (
+            <SettingsGroup
+              icon={<SparklesIcon className="size-5" />}
+              title="AI Model"
+            >
+              <ItemCard className="p-4">
+                <ModelSection />
+              </ItemCard>
+              {user?.isDecisionModelAvailable && (
+                <ItemCard>
+                  <DecisionModelSection />
+                </ItemCard>
+              )}
+            </SettingsGroup>
+          )}
+
+          {(env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false ||
+            env.NEXT_PUBLIC_EXTERNAL_API_ENABLED) && (
+            <SettingsGroup
+              icon={<WebhookIcon className="size-5" />}
+              title="Developer"
+            >
+              <ItemCard>
+                {env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false && (
+                  <WebhookSection />
+                )}
+                {env.NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED !== false &&
+                  env.NEXT_PUBLIC_EXTERNAL_API_ENABLED && <ItemSeparator />}
+                {env.NEXT_PUBLIC_EXTERNAL_API_ENABLED && (
+                  <>
+                    <ApiKeysSection />
+                    <ItemSeparator />
+                    <McpSection />
+                  </>
+                )}
+              </ItemCard>
+            </SettingsGroup>
+          )}
+        </SettingsPanel>
+      </div>
     </div>
   );
 }
@@ -368,13 +557,11 @@ function SettingsGroup({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="space-y-4">
+    <section id={id} className="space-y-3">
       {title && (
         <div className="flex items-center gap-2 text-muted-foreground">
           {icon}
-          <h2 className="text-sm font-medium uppercase tracking-wide">
-            {title}
-          </h2>
+          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         </div>
       )}
       {children}
@@ -389,11 +576,11 @@ function LinkBrowserSetting() {
   const [error, setError] = useState("");
   if (!data?.choices.length) return null;
   return (
-    <div>
-      <label className="flex items-center justify-between gap-3">
+    <div className="px-3 py-2">
+      <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-medium">
         Desktop link browser
         <select
-          className="rounded border bg-background p-2"
+          className="h-9 rounded-md border bg-background px-2 text-sm"
           disabled={saving}
           value={data.selected}
           onChange={async (e) => {

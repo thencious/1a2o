@@ -4,6 +4,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TagIcon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SidebarGroupsProvider } from "@/components/SidebarTabNavigation";
 import { MailSidebar, type MailSidebarProps } from "./MailSidebar";
 
 (globalThis as { React?: typeof React }).React = React;
@@ -68,7 +69,7 @@ function sidebar(overrides: Partial<MailSidebarProps> = {}) {
 }
 
 function renderSidebar(overrides: Partial<MailSidebarProps> = {}) {
-  return render(sidebar(overrides));
+  return render(sidebar(overrides), { wrapper: SidebarGroupsProvider });
 }
 
 describe("MailSidebar", () => {

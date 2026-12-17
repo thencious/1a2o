@@ -98,7 +98,7 @@ export async function matrixJSON(path: string, method = "GET", data?: unknown) {
 export async function provision(
   key: string,
   path: string,
-  body?: Record<string, string>,
+  body?: Record<string, string | string[]>,
   loginId?: string,
   timeout = 100000,
 ) {

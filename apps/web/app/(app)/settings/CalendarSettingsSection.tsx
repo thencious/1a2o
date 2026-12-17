@@ -1,14 +1,12 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { SWRConfig } from "swr";
 import type { GetEmailAccountsResponse } from "@/app/api/user/email-accounts/route";
 import {
   EmailAccountScopeProvider,
   useAccount,
 } from "@/providers/EmailAccountProvider";
-import { swrFetcher } from "@/providers/swr-fetcher";
 import { CalendarConnections } from "@/app/(app)/[emailAccountId]/calendars/CalendarConnections";
 import { BookingLinksSection } from "@/app/(app)/[emailAccountId]/calendars/BookingLinksSection";
 import { AvailabilitySection } from "@/app/(app)/[emailAccountId]/calendars/AvailabilitySection";
@@ -41,7 +39,7 @@ export function CalendarSettingsSection({
     <div className="space-y-5">
       <CalendarDefaultsSettings />
       <CalendarArchiveSettings />
-      <div className="space-y-2">
+      <section className="space-y-2 rounded-lg border bg-card p-4">
         <label htmlFor={selectId} className="block text-sm font-medium">
           Mailbox for calendar settings
         </label>
@@ -61,38 +59,16 @@ export function CalendarSettingsSection({
           Manage connections, booking links, availability, and timezone for this
           mailbox. The calendar month view combines all accounts.
         </p>
-      </div>
-      <EmailAccountScopeProvider emailAccount={account}>
-        <ScopedCalendarSettings key={account.id} emailAccountId={account.id} />
+      </section>
+      <EmailAccountScopeProvider key={account.id} emailAccount={account}>
+        <div className="space-y-4">
+          <TimezoneDetector />
+          <CalendarConnections />
+          <BookingLinksSection />
+          <AvailabilitySection />
+          <CalendarSettings />
+        </div>
       </EmailAccountScopeProvider>
     </div>
-  );
-}
-
-function ScopedCalendarSettings({
-  emailAccountId,
-}: {
-  emailAccountId: string;
-}) {
-  // Calendar hooks use unscoped URL keys. Keep each selected mailbox's reads
-  // isolated so switching here cannot reuse another account's settings.
-  const [cache] = useState(() => new Map());
-  const fetcher = useCallback(
-    (key: string | [string, string]) => {
-      if (Array.isArray(key)) return swrFetcher(key[0], undefined, key[1]);
-      return swrFetcher(key, undefined, emailAccountId);
-    },
-    [emailAccountId],
-  );
-  return (
-    <SWRConfig value={{ provider: () => cache, fetcher }}>
-      <div className="space-y-4">
-        <TimezoneDetector />
-        <CalendarConnections />
-        <BookingLinksSection />
-        <AvailabilitySection />
-        <CalendarSettings />
-      </div>
-    </SWRConfig>
   );
 }

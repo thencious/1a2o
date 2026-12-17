@@ -42,6 +42,7 @@ const SENT_REPLY_HANDOFF_TIMEOUT_MS = 1000;
 export function EmailThread({
   messages: liveMessages,
   missingBodyIds,
+  bodyLoadFailed,
   outgoing = NO_OUTGOING,
   sendOperationIds,
   refetch,
@@ -61,6 +62,7 @@ export function EmailThread({
 }: {
   messages: ThreadMessage[];
   missingBodyIds?: Set<string>;
+  bodyLoadFailed?: boolean;
   /** Sends queued on this device, shown after the thread until they sync. */
   outgoing?: OutgoingThreadMessage[];
   /** The send each confirmed message came from, so it replaces its outgoing copy in place. */
@@ -440,6 +442,7 @@ export function EmailThread({
               <EmailMessage
                 bodyAvailable={!missingBodyIds?.has(message.id)}
                 missingBodyIds={missingBodyIds}
+                bodyLoadFailed={bodyLoadFailed}
                 onNavigateMessage={
                   enableMessageNavigation && enableArrowNavigation
                     ? (direction) =>

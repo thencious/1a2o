@@ -91,7 +91,6 @@ export function MessageEditor({
     >
       <Textarea
         ref={field}
-        data-slash-native
         aria-label="Edit message text"
         value={text}
         disabled={busy}

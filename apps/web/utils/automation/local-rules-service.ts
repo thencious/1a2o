@@ -1,3 +1,4 @@
+import { actionCompletion } from "@/utils/ai-routing/dispatch";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
@@ -9,12 +10,19 @@ import { SafeError } from "@/utils/error";
 import {
   defaultRules,
   resolveRuleChoices,
+  type LocalRule,
   type RuleDomain,
   type RuleItem,
   type RuleSettings,
   type saveLocalRules,
 } from "./local-rules";
 import type { z } from "zod";
+import {
+  activationTimes,
+  getRuleBook,
+  updateRuleBook,
+  type WorkflowUpdate,
+} from "./workspace-store";
 
 const locks = new Map<string, Promise<unknown>>();
 const active = new Set<string>();
@@ -34,6 +42,21 @@ function path(userId: string, domain: RuleDomain) {
   );
 }
 async function read(userId: string, domain: RuleDomain): Promise<RuleSettings> {
+  const [state, { classification }] = await Promise.all([
+    readState(userId, domain),
+    getRuleBook(userId, domain),
+  ]);
+  if (!classification) return state;
+  if (state.revision !== classification.revision) {
+    state.retryAt = 0;
+    state.lastError = undefined;
+  }
+  return { ...state, ...classification };
+}
+async function readState(
+  userId: string,
+  domain: RuleDomain,
+): Promise<RuleSettings> {
   const file = path(userId, domain);
   try {
     const encrypted = await readFile(file, "utf8");
@@ -89,6 +112,7 @@ export async function getLocalRules(userId: string, domain: RuleDomain) {
     revision: state.revision,
     enabled: state.enabled,
     rules: state.rules,
+    labels: [...new Set(Object.values(state.assignedLabels ?? {}))],
     history: state.history,
     lastError: state.lastError,
     retryAt: state.retryAt,
@@ -99,18 +123,34 @@ export async function setLocalRules(
   userId: string,
   input: z.infer<typeof saveLocalRules>,
 ) {
-  return update(userId, input.domain, async (state) => {
-    if (state.revision !== input.revision)
-      throw new SafeError(
-        "Rules changed in another window. Refresh before saving.",
-      );
-    state.rules = input.rules;
-    state.enabled = input.enabled;
-    state.revision = randomUUID();
-    state.retryAt = 0;
-    state.lastError = undefined;
-    return { saved: true };
-  });
+  await saveClassification(userId, input);
+  return { saved: true };
+}
+export function saveClassification(
+  userId: string,
+  input: z.infer<typeof saveLocalRules>,
+  workflows?: WorkflowUpdate,
+) {
+  return updateRuleBook(
+    userId,
+    input.domain,
+    workflows,
+    async ({ classification }) => {
+      const state = classification ?? (await readState(userId, input.domain));
+      if (state.revision !== input.revision)
+        throw new SafeError(
+          "Rules changed in another window. Refresh before saving.",
+        );
+      return {
+        classification: {
+          revision: randomUUID(),
+          enabled: input.enabled,
+          rules: input.rules,
+          activeSince: activationTimes(state, state.activeSince, input.rules),
+        },
+      };
+    },
+  );
 }
 function fingerprint(item: RuleItem) {
   return createHash("sha256").update(JSON.stringify(item)).digest("hex");
@@ -120,14 +160,15 @@ export async function matchLocalRules(
   rules: RuleSettings["rules"],
   items: RuleItem[],
   allowSplit = true,
+  userId = "",
 ): Promise<ReturnType<typeof resolveRuleChoices>> {
   const model = process.env.DEFAULT_LLMS?.split(",")[0]?.replace(
     /^openrouter:/,
     "",
   );
-  if (!model || !process.env.OPENROUTER_API_KEY)
-    throw new Error("OpenRouter is not configured.");
-  const response = await fetch(
+
+  const response = await actionCompletion(
+    userId,
     "http://127.0.0.1:3010/api/v1/chat/completions",
     {
       method: "POST",
@@ -176,8 +217,8 @@ export async function matchLocalRules(
     ) {
       const middle = Math.ceil(items.length / 2);
       const parts = await Promise.all([
-        matchLocalRules(domain, rules, items.slice(0, middle), false),
-        matchLocalRules(domain, rules, items.slice(middle), false),
+        matchLocalRules(domain, rules, items.slice(0, middle), false, userId),
+        matchLocalRules(domain, rules, items.slice(middle), false, userId),
       ]);
       return new Map(parts.flatMap((part) => [...part]));
     }
@@ -210,11 +251,30 @@ export async function matchLocalRules(
     );
   return resolveRuleChoices(parsed, rules, items);
 }
+// Explicit rule assignments take precedence over background predictions, even
+// when an older classification request finishes after the assignment.
+export async function assignRuleLabel(
+  userId: string,
+  domain: RuleDomain,
+  itemId: string,
+  label: string,
+) {
+  return update(userId, domain, async (state) => {
+    state.assignedLabels ??= {};
+    const assignments = state.assignedLabels;
+    const key = createHash("sha256").update(itemId).digest("hex");
+    delete assignments[key];
+    assignments[key] = label;
+    const keys = Object.keys(assignments);
+    for (let i = 0; i < keys.length - 10_000; i++) delete assignments[keys[i]];
+  });
+}
 export async function labelRuleItems(
   userId: string,
   domain: RuleDomain,
   items: RuleItem[],
   loadContext?: (item: RuleItem) => Promise<string>,
+  apply?: (rule: LocalRule, item: RuleItem, since: number) => Promise<void>,
 ) {
   const configuredOwner =
     process.env.LOCAL_BEEPER_OWNER_ID || process.env.LOCAL_AGENTS_OWNER_ID;
@@ -224,7 +284,11 @@ export async function labelRuleItems(
   const labels = Object.fromEntries(
     items.map((item) => {
       const result = state.results[item.id];
-      return [item.id, result?.label];
+      const assigned =
+        state.assignedLabels?.[
+          createHash("sha256").update(item.id).digest("hex")
+        ];
+      return [item.id, assigned ?? result?.label];
     }),
   );
   const today = Math.floor(Date.now() / 86_400_000);
@@ -280,9 +344,12 @@ export async function labelRuleItems(
           domain,
           state.rules,
           contextItems,
+          true,
+          userId,
         );
-        await update(userId, domain, async (current) => {
-          if (current.revision !== state.revision || !current.enabled) return;
+        const saved = await update(userId, domain, async (current) => {
+          if (current.revision !== state.revision || !current.enabled)
+            return false;
           for (const item of pending) {
             const choice = choices.get(item.id)!;
             const at = new Date().toISOString();
@@ -311,9 +378,21 @@ export async function labelRuleItems(
             );
           current.lastError = undefined;
           current.retryAt = 0;
+          return true;
         });
+        if (saved && apply) {
+          for (const item of pending) {
+            const rule = state.rules.find(
+              (r) => r.id === choices.get(item.id)?.ruleId,
+            );
+            const since = rule && state.activeSince?.[rule.id];
+            if (rule?.enabled && rule.steps?.length && since)
+              await apply(rule, item, since);
+          }
+        }
       } catch (error) {
         await update(userId, domain, async (current) => {
+          if (current.revision !== state.revision) return;
           current.lastError =
             error instanceof Error
               ? error.message
@@ -333,8 +412,12 @@ export async function testLocalRules(
   text: string,
 ) {
   const state = await read(userId, domain);
-  const result = await matchLocalRules(domain, state.rules, [
-    { id: "test", title: "Rule test", text, version: "test" },
-  ]);
+  const result = await matchLocalRules(
+    domain,
+    state.rules,
+    [{ id: "test", title: "Rule test", text, version: "test" }],
+    true,
+    userId,
+  );
   return result.get("test")!;
 }

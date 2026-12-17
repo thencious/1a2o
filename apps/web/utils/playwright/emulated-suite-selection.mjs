@@ -81,7 +81,7 @@ const sharedFeatureMappings = [
       "mail/command-palette.spec.ts",
       "mail/starring.spec.ts",
       "mail/theme.spec.ts",
-      "settings/settings-dialog.spec.ts",
+      "settings/settings-workspace.spec.ts",
     ],
   },
 ];
@@ -167,6 +167,9 @@ export function selectChangedPlaywrightTargets(changedFilesInput, appRoot) {
   const productFiles = [];
 
   for (const file of changedFiles) {
+    // Account changes still affect every mailbox when Settings lives on its own route.
+    if (accountLifecycleFiles.has(file.appPath))
+      targetFiles.add(getPlaywrightTargetPath("mail"));
     if (isTeamCommentsSource(file)) {
       targetFiles.add(getPlaywrightTargetPath("mail/team-comments.spec.ts"));
       targetFiles.add(
@@ -289,6 +292,12 @@ export function selectChangedPlaywrightTargets(changedFilesInput, appRoot) {
   };
 }
 
+const accountLifecycleFiles = new Set([
+  "utils/actions/organization.ts",
+  "utils/actions/user.ts",
+  "utils/user/delete.ts",
+]);
+
 function isTeamCommentsSource({ appPath }) {
   return (
     appPath.startsWith("utils/team-comments/") ||
@@ -298,9 +307,7 @@ function isTeamCommentsSource({ appPath }) {
     appPath.startsWith("utils/actions/team-comments.") ||
     /^prisma\/migrations\/\d+_team_comments\//.test(appPath) ||
     appPath === "prisma/schema.prisma" ||
-    appPath === "utils/actions/organization.ts" ||
-    appPath === "utils/actions/user.ts" ||
-    appPath === "utils/user/delete.ts"
+    accountLifecycleFiles.has(appPath)
   );
 }
 

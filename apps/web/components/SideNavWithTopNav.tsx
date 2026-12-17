@@ -34,6 +34,7 @@ function ContentWrapper({ children }: { children: React.ReactNode }) {
   const isAssistantRoute = pathname?.includes("/assistant");
   const isMailRoute = pathname?.includes("/mail");
   const isFullHeightRoute =
+    pathname === "/settings" ||
     pathname?.includes("/agents") ||
     pathname?.includes("/messages") ||
     pathname?.includes("/contacts") ||
@@ -153,7 +154,7 @@ export function SideNavWithTopNav({
       <SidebarTabNavigation />
       <MessageRulesRuntime />
       <AttentionRuntime />
-      <SlashCommandRuntime />
+      <SlashCommandRuntime key={segments[1]} />
       {!isAssistantRoute ? (
         <SidebarRight name="chat-sidebar" onResize={setChatSidebarWidth} />
       ) : null}

@@ -1,27 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
+import { openLedger } from "../../apps/web/utils/ai-usage/ledger.mjs";
 
 export function createUsage(path) {
-  const db = new DatabaseSync(path);
-  db.exec(`PRAGMA busy_timeout=5000;
-    CREATE TABLE IF NOT EXISTS usage_events (
-      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, feature TEXT NOT NULL,
-      model TEXT NOT NULL, counted INTEGER NOT NULL, outcome TEXT NOT NULL,
-      status INTEGER, duration_ms INTEGER, items INTEGER
-    );
-    CREATE INDEX IF NOT EXISTS usage_events_at ON usage_events(at);`);
-  const columns = new Set(db.prepare("PRAGMA table_info(usage_events)").all().map(column => column.name));
-  for (const column of ["provider", "error_category", "requested_model"]) {
-    if (!columns.has(column)) db.exec(`ALTER TABLE usage_events ADD COLUMN ${column} TEXT`);
-  }
+  const {db, start, finish, close}=openLedger(path);
   return {
-    start({feature, model, requestedModel = null, counted, outcome = "pending", status = null, items = null}, now = Date.now()) {
-      return Number(db.prepare("INSERT INTO usage_events(at,feature,model,counted,outcome,status,items,requested_model) VALUES(?,?,?,?,?,?,?,?)")
-        .run(now, feature, model, counted ? 1 : 0, outcome, status, items, requestedModel).lastInsertRowid);
-    },
-    finish(id, outcome, status, duration, details = {}) {
-      db.prepare("UPDATE usage_events SET outcome=?,status=?,duration_ms=?,provider=?,error_category=? WHERE id=?")
-        .run(outcome, status, duration, details.provider ?? null, details.category ?? null, id);
-    },
+    start, finish, close,
     report(day, now = Date.now()) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day) throw new Error("Invalid UTC date");
       const start = Date.parse(`${day}T00:00:00Z`), end = start + 86400000;
@@ -46,6 +28,5 @@ export function createUsage(path) {
         legacyUnattributed:legacy-legacyBackfill,groups,hourly,history,recent,
         firstTrackedAt:db.prepare("SELECT MIN(at) AS at FROM usage_events").get().at};
     },
-    close(){db.close();}
   };
 }

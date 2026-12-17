@@ -1,22 +1,5 @@
 "use client";
 import { retainWorkspacePage } from "@/components/retain-workspace-page";
+import { SettingsContent } from "./SettingsContent";
 
-import { SettingsContent } from "@/app/(app)/settings/SettingsContent";
-import { PageHeader } from "@/components/PageHeader";
-import { useSettingsDialog } from "@/hooks/useSettingsDialog";
-
-function SettingsPage() {
-  const { isSettingsOpen } = useSettingsDialog();
-
-  return (
-    <div className="content-container pb-12">
-      <div className="mx-auto max-w-5xl space-y-10 pt-4">
-        <PageHeader title="Settings" />
-        {/* The dialog renders the same content, so only mount one of them. */}
-        {!isSettingsOpen && <SettingsContent />}
-      </div>
-    </div>
-  );
-}
-
-export default retainWorkspacePage(SettingsPage);
+export default retainWorkspacePage(SettingsContent);

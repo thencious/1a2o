@@ -9,7 +9,7 @@ import { toastError, toastSuccess } from "@/components/Toast";
 import { MutedText } from "@/components/Typography";
 import { Card, CardContent } from "@/components/ui/card";
 import { useMessagingChannels } from "@/hooks/useMessagingChannels";
-import { useSettingsDialog } from "@/hooks/useSettingsDialog";
+import Link from "next/link";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import type { MessagingProvider } from "@/generated/prisma/enums";
 import { updateMessagingFeatureRouteAction } from "@/utils/actions/messaging-channels";
@@ -64,7 +64,6 @@ export function DeliveryChannelsSetting({
   connectSlackCta: string;
 }) {
   const { emailAccountId } = useAccount();
-  const { openSettings } = useSettingsDialog();
   const {
     data: channelsData,
     isLoading: isLoadingChannels,
@@ -118,13 +117,12 @@ export function DeliveryChannelsSetting({
           {!isLoadingChannels && !hasSlack && slackAvailable && (
             <MutedText className="text-xs">
               {connectSlackCta}{" "}
-              <button
-                type="button"
-                onClick={openSettings}
+              <Link
+                href="/settings?section=mail"
                 className="text-foreground underline"
               >
                 Connect Slack in Settings
-              </button>
+              </Link>
             </MutedText>
           )}
         </div>

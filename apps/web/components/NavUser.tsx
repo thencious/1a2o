@@ -33,13 +33,13 @@ import { EXTENSION_URL } from "@/utils/config";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { env } from "@/env";
 import { Referrals } from "@/components/ReferralDialog";
-import { useSettingsDialog } from "@/hooks/useSettingsDialog";
+import { useOpenSettings } from "@/hooks/useOpenSettings";
 
 export function NavUser() {
   const { emailAccountId, emailAccount, provider } = useAccount();
   const { closeMobileSidebar, isMobile, state } = useSidebar();
   const [isReferralDialogOpen, setIsReferralDialogOpen] = useState(false);
-  const { openSettings } = useSettingsDialog();
+  const openSettings = useOpenSettings();
 
   const currentEmailAccountId = emailAccount?.id || emailAccountId;
   const organization = useCurrentOrganization();

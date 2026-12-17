@@ -5,12 +5,14 @@ import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import pg from '../../apps/web/node_modules/pg/lib/index.js';
 import {initializeBatchQueue,enqueueMessages,claimEmailBatch,recordArrivalFailure} from './queue.mjs';
+import {storedRoute} from '../../apps/web/utils/ai-routing/files.mjs';
 import {jobRetryAt} from './retry-policy.mjs';
 
 const directory=resolve('.context/local-ai');
 mkdirSync(directory,{recursive:true});
 const db=new DatabaseSync(resolve(directory,'queue.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS lease(id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT NOT NULL,pid INTEGER NOT NULL,until INTEGER NOT NULL);');
+db.exec('CREATE TABLE IF NOT EXISTS backfill_budget(day TEXT PRIMARY KEY,calls INTEGER NOT NULL)');
 const owner=randomUUID();
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,max:2});
 const active=new Set();
@@ -70,7 +72,12 @@ function takeLease(){
 
 async function refreshAccounts(){
   if(Date.now()-refreshedAt<60000)return;
-  accounts=(await pool.query('SELECT e.id FROM "EmailAccount" e JOIN "Account" a ON a.id=e."accountId" WHERE a."disconnectedAt" IS NULL ORDER BY e."createdAt"')).rows;
+  accounts=(await pool.query('SELECT e.id,e."userId" FROM "EmailAccount" e JOIN "Account" a ON a.id=e."accountId" WHERE a."disconnectedAt" IS NULL ORDER BY e."createdAt"')).rows;
+  const preferences = new Map(await Promise.all([...new Set(accounts.map(a=>a.userId))].map(async userId=>{
+    const routes=await Promise.all(["Choose rule","Bulk inbox tags (up to 10)"].map(label=>storedRoute(process.cwd(),userId,label)));
+    return [userId,routes.map(route=>["chatgpt","agents"].includes(route?.provider))];
+  })));
+  for(const account of accounts)[account.independentPriority,account.independentBackfill]=preferences.get(account.userId);
   for(const account of accounts)db.prepare('INSERT OR IGNORE INTO accounts(id,head_after) VALUES(?,?)').run(account.id,Math.max(0,cutoff-60000));
   refreshedAt=Date.now();
 }
@@ -152,25 +159,37 @@ async function tick(){
   const quota=await fetch('http://127.0.0.1:3010/health',{signal:AbortSignal.timeout(5000)}).then(response=>{if(!response.ok)throw new Error('Quota gateway unavailable');return response.json();});
   status.quota=quota;
   if(stopping)return;
-  if(quota.dailyUsed>=quota.perDay){status.phase='daily_limit';heartbeat();await delay(1000);return;}
-  if(quota.cooldownUntil>Date.now()){status.phase='minute_pause';heartbeat();await delay(Math.min(1000,quota.cooldownUntil-Date.now()+50));return;}
+  const routerDailyLimit=quota.dailyUsed>=quota.perDay;
+  const routerCooling=quota.cooldownUntil>Date.now();
+  const routerReady=!routerDailyLimit && !routerCooling;
+  if(!routerReady && !accounts.some(a=>a.independentPriority || a.independentBackfill)){
+    status.phase=routerDailyLimit?'daily_limit':'minute_pause';heartbeat();await delay(1000);return;
+  }
   if(active.size>=6){await Promise.race([...active,delay(1000)]);return;}
   const priorityPaused=quota.pausedRoutes?.some(route=>route.feature==='Choose rule'&&route.until>Date.now());
   const backfillPaused=quota.pausedRoutes?.some(route=>route.feature==='Old email tagging'&&route.until>Date.now());
-  for(let i=0;!priorityPaused&&i<accounts.length;i++){
+  for(let i=0;i<accounts.length;i++){
     const account=accounts[nextAccount++%accounts.length];
+    if(!account.independentPriority && (!routerReady || priorityPaused))continue;
     const jobs=claimEmailBatch(db,{accountId:account.id,cutoff,priority:true,limit:1});
     if(jobs.length){dispatch(account,jobs,true);return;}
   }
-  if(!backfillPaused && quota.backfillRemaining>0 && bulkActive.size<4){
+  const day=quota.day;
+  const calls=Math.max(quota.backfillUsed, db.prepare("SELECT calls FROM backfill_budget WHERE day=?").get(day)?.calls ?? 0);
+  const routerCanBackfill=routerReady && !backfillPaused && quota.backfillRemaining>0;
+  if(calls<quota.backfillLimit && (routerCanBackfill || accounts.some(a=>a.independentBackfill)) && bulkActive.size<4){
     startBacklogScan();
     for(let i=0;i<accounts.length;i++){
       const account=accounts[nextAccount++%accounts.length];
+      if(!routerCanBackfill && !account.independentBackfill)continue;
       const state=db.prepare('SELECT * FROM accounts WHERE id=?').get(account.id);
       const count=db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE account_id=? AND done=0 AND retry_at<=? AND received_at<?').get(account.id,Date.now(),cutoff).count;
       if(count<10 && !state.exhausted)continue;
       const jobs=claimEmailBatch(db,{accountId:account.id,cutoff,priority:false,limit:10});
-      if(jobs.length){dispatch(account,jobs,false);return;}
+      if(jobs.length){
+        db.prepare("INSERT INTO backfill_budget(day,calls) VALUES(?,?) ON CONFLICT(day) DO UPDATE SET calls=excluded.calls").run(day,calls+1);
+        dispatch(account,jobs,false);return;
+      }
     }
   }
   const pending=db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE done=0').get().count;

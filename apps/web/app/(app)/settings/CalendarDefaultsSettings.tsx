@@ -42,7 +42,7 @@ export function CalendarDefaultsSettings() {
     }
   }
   return (
-    <section className="space-y-3 rounded-xl border p-4">
+    <section className="space-y-3 rounded-lg border bg-card p-4">
       <h3 className="text-sm font-medium">Calendar and meeting defaults</h3>
       <p className="text-xs text-muted-foreground">
         Used by /invite and New event in Calendars. Saved across restarts and
@@ -65,7 +65,7 @@ export function CalendarDefaultsSettings() {
             >
               <option value="">Automatic (writable primary calendar)</option>
               {value.defaultCalendarId &&
-                !catalog?.calendars.some(
+                !catalog?.calendars?.some(
                   (calendar) => calendar.id === value.defaultCalendarId,
                 ) && (
                   <option value={value.defaultCalendarId}>
@@ -73,7 +73,7 @@ export function CalendarDefaultsSettings() {
                   </option>
                 )}
               {catalog?.calendars
-                .filter((calendar) => calendar.writable)
+                ?.filter((calendar) => calendar.writable)
                 .map((calendar) => (
                   <option key={calendar.id} value={calendar.id}>
                     {calendar.name} — {calendar.accountEmail}

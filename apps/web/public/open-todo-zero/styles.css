@@ -314,23 +314,6 @@ body.is-dragging * {
   flex-direction: column;
   min-height: 0;
 }
-.detail-topline {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  margin-bottom: 11px;
-}
-.detail-title {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 0;
-  text-overflow: ellipsis;
-  font-size: 17px;
-  font-weight: 500;
-  color: var(--text);
-  background: none;
-  border: 0;
-}
 .notes-header {
   display: flex;
   gap: 10px;
@@ -647,9 +630,6 @@ body.is-dragging * {
     min-height: 340px;
     max-height: 75dvh;
   }
-  .detail-title {
-    font-size: 16px;
-  }
   .CodeMirror {
     min-height: 210px;
     font-size: 13px;
@@ -941,27 +921,6 @@ body.is-dragging * {
 .task-chevron {
   display: none;
 }
-.note-meta {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  min-width: 0;
-}
-.note-meta select {
-  max-width: 112px;
-  padding: 3px;
-  font: inherit;
-  font-size: 10px;
-  color: #bbb;
-  background: #222;
-  border: 1px solid #3c3c3c;
-  border-radius: 4px;
-}
-#estimate-label {
-  font-size: 10px;
-  color: #888;
-  white-space: nowrap;
-}
 .source-toggle {
   white-space: nowrap;
 }
@@ -1058,23 +1017,8 @@ dialog input {
   .priority-section {
     min-height: 90px;
   }
-  .priority-section:has(.mobile-open) {
-    flex: 2;
-    min-height: 240px;
-  }
-  .priority-urgent:has(.mobile-open) {
-    flex: 2;
-    max-height: 65%;
-  }
   .priority-tasks {
     overflow: auto;
-  }
-  .priority-tasks .detail-pane {
-    min-height: 320px;
-  }
-  #detail-content {
-    min-height: 280px;
-    max-height: 65dvh;
   }
   .task-countdown {
     min-width: 97px;
@@ -1082,15 +1026,6 @@ dialog input {
   }
   .task-row {
     gap: 7px;
-  }
-  .note-meta {
-    gap: 6px;
-  }
-  .note-meta select {
-    max-width: 100px;
-  }
-  #estimate-label {
-    font-size: 9px;
   }
 }
 .priority-completed {
@@ -1107,23 +1042,8 @@ dialog input {
   flex: 1;
   max-height: none;
 }
-.priority-completed:has(.mobile-open) {
-  flex: 2;
-  min-height: 240px;
-  max-height: 65%;
-}
 .notes-header {
   flex-wrap: wrap;
-}
-.notes-actions {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  margin-left: auto;
-}
-#update-ai:disabled {
-  cursor: wait;
-  opacity: 0.5;
 }
 .task-row.low-importance .task-title {
   color: #7d7d7d;
@@ -1242,64 +1162,10 @@ dialog input {
   font-size: 15px;
   color: #777;
 }
-.deadline-fields {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  gap: 9px;
-  align-items: center;
-  margin-bottom: 11px;
-}
-.deadline-fields label {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  font-size: 10px;
-  color: #888;
-}
-.deadline-fields input {
-  min-height: 27px;
-  padding: 4px 5px;
-  font: inherit;
-  font-size: 11px;
-  color: #ccc;
-  color-scheme: dark;
-  background: #202020;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-}
-.deadline-fields input[type="date"] {
-  width: 133px;
-}
-.deadline-fields input[type="time"] {
-  width: 112px;
-}
-.deadline-fields .icon-button {
-  width: 24px;
-  height: 26px;
-  font-size: 18px;
-}
-.deadline-fields .icon-button:disabled {
-  cursor: default;
-  opacity: 0.3;
-}
-#deadline-feedback {
-  font-size: 10px;
-  color: #aaa;
-}
 .task-countdown {
   min-width: 80px;
 }
 @media (max-width: 720px) {
-  .deadline-fields {
-    gap: 6px;
-  }
-  .deadline-fields input[type="date"] {
-    width: 126px;
-  }
-  .deadline-fields input[type="time"] {
-    width: 108px;
-  }
   .task-countdown {
     min-width: 73px;
   }
@@ -1452,19 +1318,6 @@ dialog input {
 }
 
 @media (max-width: 720px) {
-  .detail-pane.mobile-open #detail-content {
-    flex: none;
-    height: 480px;
-    min-height: 480px;
-    max-height: none;
-  }
-  .detail-pane.mobile-open .editor-box {
-    flex: 1;
-    min-height: 240px;
-  }
-}
-
-@media (max-width: 720px) {
   .task-pane {
     height: auto;
     min-height: 100dvh;
@@ -1474,10 +1327,7 @@ dialog input {
     display: block;
     overflow: visible;
   }
-  .priority-section,
-  .priority-section:has(.mobile-open),
-  .priority-urgent:has(.mobile-open),
-  .priority-completed:has(.mobile-open) {
+  .priority-section {
     display: block;
     flex: none;
     min-height: 0;

@@ -1,9 +1,11 @@
 "use server";
+import { runConfiguredCommand } from "@/utils/automation/run-command";
 
 import { z } from "zod";
 import { actionClient, actionClientUser } from "./safe-action";
 import { aiProcessAssistantChat } from "@/utils/ai/assistant/chat";
 import { assertBeeperOwner } from "@/utils/beeper/connection";
+import { readRuns, takeDraft } from "@/utils/automation/workspace-store";
 import { SafeError } from "@/utils/error";
 import { commandOriginText } from "@/utils/messages/slash-context";
 import {
@@ -149,14 +151,22 @@ export const draftConversationReplyAction = actionClientUser
   .inputSchema(
     z.object({
       chatId: z.string().min(1).max(2000),
+      command: z.string().max(100).default("/draft"),
       requirements: z.string().max(12_000),
     }),
   )
   .action(({ ctx: { userId }, parsedInput }) =>
-    generateConversationDraft(
+    runConfiguredCommand(
       userId,
-      parsedInput.chatId,
-      parsedInput.requirements,
+      parsedInput.command,
+      "messages.reply",
+      (options) =>
+        generateConversationDraft(
+          userId,
+          parsedInput.chatId,
+          parsedInput.requirements,
+          options,
+        ),
     ),
   );
 
@@ -177,9 +187,45 @@ const scheduledMessageSchema = z.object({
 
 export const scheduleLaterMessageAction = actionClientUser
   .metadata({ name: "scheduleLaterMessage" })
-  .inputSchema(scheduledMessageSchema)
-  .action(({ ctx: { userId }, parsedInput: { when, ...data } }) =>
-    scheduleConversationMessage({ userId, ...data, ...when }),
+  .inputSchema(
+    scheduledMessageSchema.extend({
+      command: z.string().max(100).default("/later"),
+      ruleRunId: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    }),
+  )
+  .action(
+    async ({
+      ctx: { userId },
+      parsedInput: { when, command, ruleRunId, ...data },
+    }) => {
+      const schedule = () =>
+        scheduleConversationMessage({ userId, ...data, ...when });
+      if (!ruleRunId)
+        return runConfiguredCommand(
+          userId,
+          command,
+          "messages.later",
+          schedule,
+        );
+      // A suggestion from another tab is independent of the user's typed /later binding.
+      const run = (await readRuns(userId)).find((r) => r.id === ruleRunId);
+      if (
+        run?.status !== "draft" ||
+        run.action !== "messages.later" ||
+        run.draft?.target !== data.chatId ||
+        run.draft.scheduleId !== data.id
+      )
+        throw new SafeError(
+          "This scheduled message draft is no longer available.",
+        );
+      const saved = await schedule();
+      if (saved.status === "PENDING" || saved.status === "SENDING")
+        await takeDraft(userId, ruleRunId, run.action, false);
+      return saved;
+    },
   );
 
 export const updateScheduledMessageAction = actionClientUser

@@ -21,7 +21,7 @@ test("creates, authorizes, lists, and revokes an API key", async ({
   const emailAccountId = await getEmailAccountId(page);
   emailAccountIdForCleanup = emailAccountId;
   await cleanupApiKeys(emailAccountId);
-  await openSettings(page);
+  await openSettings(page, "tools");
 
   await expect(
     page.getByRole("heading", { name: "Developer", exact: true }),

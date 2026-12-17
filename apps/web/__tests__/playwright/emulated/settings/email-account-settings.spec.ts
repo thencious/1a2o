@@ -25,7 +25,7 @@ test("persists draft cleanup settings and disables all account rules", async ({
 }) => {
   if (!fixture) throw new Error("The Settings fixture was not prepared");
   const settingsFixture = fixture;
-  await openSettings(page);
+  await openSettings(page, "mail");
 
   let accountCard = getEmailAccountSettingsCard(page, settingsFixture.email);
   await expect(accountCard.toggle).toBeVisible({ timeout: 60_000 });

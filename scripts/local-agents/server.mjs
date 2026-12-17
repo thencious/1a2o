@@ -36,14 +36,44 @@ panels=panels.map(panel=>({...panel,taskIds:panelTaskIds(panel)}));
 const terminals=new Map(), tickets=new Map(), clients=new Map();
 const cleanEnv=childEnvironment(process.env);
 const executable=process.env.LOCAL_AGENTS_CODEX_PATH || resolve(process.env.LOCALAPPDATA,'Programs/OpenAI/Codex/bin/codex.exe');
-const python=spawn(process.env.LOCAL_AGENTS_PYTHON || 'python',['-u',resolve(import.meta.dirname,'timer_bridge.py')],{
- windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...cleanEnv,LOCAL_AGENTS_TIMER_ROOT:process.env.LOCAL_AGENTS_TIMER_ROOT,LOCAL_AGENTS_CODEX_PATH:executable,LOCAL_AGENTS_DATA:data},
-});
-python.stderr.on('data',chunk=>process.stderr.write(chunk));
-const pending=new Map();let counter=0;
-createInterface({input:python.stdout}).on('line',line=>{
- try{const message=JSON.parse(line);if(message.event==='terminal_delivery'){deliverFirstPrompt(message);return;}const job=pending.get(message.id);if(job){clearTimeout(job.timeout);pending.delete(message.id);message.error?job.reject(new Error(message.error)):job.resolve(message.result);}}catch{}
-});
+const pending=new Map();
+let counter=0, timerBridge, bridgeFailures=0;
+let lastTasks=[];
+const bridgeUnavailable='The agent scheduler is reconnecting. Please try again shortly.';
+
+function startTimerBridge(){
+ const child=spawn(process.env.LOCAL_AGENTS_PYTHON || 'python',['-u',resolve(import.meta.dirname,'timer_bridge.py')],{
+  windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...cleanEnv,LOCAL_AGENTS_TIMER_ROOT:process.env.LOCAL_AGENTS_TIMER_ROOT,LOCAL_AGENTS_CODEX_PATH:executable,LOCAL_AGENTS_DATA:data},
+ });
+ timerBridge=child;
+ child.stderr.on('data',chunk=>process.stderr.write(chunk));
+ child.on('error',error=>console.error('Agent scheduler process:',error.message));
+ child.stdin.on('error',error=>console.error('Agent scheduler input:',error.message));
+ createInterface({input:child.stdout}).on('line',line=>{
+  let message;
+  try{message=JSON.parse(line);}catch{return;}
+  bridgeFailures=0;
+  if(message.event==='terminal_delivery'){void deliverFirstPrompt(message);return;}
+  const job=pending.get(message.id);
+  if(!job)return;
+  clearTimeout(job.timeout);
+  pending.delete(message.id);
+  if(message.error)job.reject(new Error(message.error));
+  else job.resolve(message.result);
+ });
+ child.on('close',()=>{
+  if(timerBridge!==child)return;
+  timerBridge=undefined;
+  for(const job of pending.values()){
+   clearTimeout(job.timeout);
+   job.reject(new Error(bridgeUnavailable));
+  }
+  pending.clear();
+  const retryTimer=setTimeout(startTimerBridge,Math.min(1000*2**bridgeFailures++,15000));
+  retryTimer.unref();
+ });
+}
+startTimerBridge();
 async function deliverFirstPrompt(message){
  let error='';
  try{
@@ -62,13 +92,16 @@ async function deliverFirstPrompt(message){
  }catch(failure){error=failure.message;}
  rpc('terminal_result',{deliveryId:message.deliveryId,error}).catch(()=>{});
 }
-python.on('exit',()=>{for(const job of pending.values()){clearTimeout(job.timeout);job.reject(new Error('Timer bridge stopped. Restart Local Agents.'));}pending.clear();});
 function rpc(method,args={}){
+ const input=timerBridge?.stdin;
+ if(!input?.writable)return Promise.reject(new Error(bridgeUnavailable));
  return new Promise((resolve,reject)=>{
   const id=++counter;
   const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Codex task request timed out. Check its status before retrying.'));},45000);
   pending.set(id,{resolve,reject,timeout});
-  python.stdin.write(JSON.stringify({id,method,args})+'\n',error=>{if(error){clearTimeout(timeout);pending.delete(id);reject(error);}});
+  input.write(JSON.stringify({id,method,args})+'\n',error=>{
+   if(error){clearTimeout(timeout);pending.delete(id);reject(new Error(bridgeUnavailable));}
+  });
  });
 }
 function save(){writeFileSync(file+'.tmp',JSON.stringify(panels));renameSync(file+'.tmp',file);}
@@ -87,6 +120,7 @@ function sizeTerminal(entry,cols,rows){
   if(entry.replay.terminal.cols===cols && entry.replay.terminal.rows===rows)return;
   entry.pty.resize(cols,rows);
   entry.replay.terminal.resize(cols,rows);
+  emit(entry.panelId,{type:'resize',cols,rows});
  });
 }
 function startTerminal(panel,cols=80,rows=24){
@@ -101,6 +135,11 @@ function startTerminal(panel,cols=80,rows=24){
  const child=pty.spawn(executable,args,{name:'xterm-256color',cols:fresh?120:cols,rows,cwd:panel.cwd,env:{...cleanEnv,TERM:'xterm-256color',COLORTERM:'truecolor'},useConpty:true});
  const replay=createTerminalReplay(fresh?120:cols,rows);
  const entry={panelId:panel.id,pty:child,replay,sessionOutput:'',exited:false,detectSession:fresh,pendingSize:null};terminals.set(panel.id,entry);
+ // Cursor queries use the PTY's geometry, even while a browser is attaching.
+ // Current browsers leave these queries to the headless terminal.
+ replay.terminal.onData(reply=>{
+  if(!entry.exited && terminals.get(panel.id)===entry) child.write(reply);
+ });
  child.onData(chunk=>{
   if(terminals.get(panel.id)!==entry)return;
   entry.replay.terminal.write(chunk,()=>{
@@ -160,9 +199,10 @@ async function command(input){
  }
  if(input.op==='connect'){
   await rpc('ensure_server');
+  if(input.view==='app'&&!panel.chat_id)throw new Error('Wait for the Codex chat to start.');
   const token=randomBytes(32).toString('hex');
   for(const [key,ticket] of tickets)if(ticket.expires<Date.now())tickets.delete(key);
-  tickets.set(token,{panelId:panel.id,expires:Date.now()+60000});
+  tickets.set(token,{panelId:panel.id,view:input.view,threadId:panel.chat_id,expires:Date.now()+60000});
   return {url:`ws://127.0.0.1:${port}/terminal?ticket=${token}`};
  }
  if(input.op==='restart'){stopTerminal(panel.id);return {restarted:true};}
@@ -207,7 +247,14 @@ handler=async(request,response)=>{
  try{
   let result;
   if(request.method==='GET' && request.url==='/health')result={ok:true};
-  else if(request.method==='GET' && request.url==='/state')result={panels,tasks:await rpc('state')};
+  else if(request.method==='GET' && request.url==='/state'){
+   try{
+    lastTasks=await rpc('state');
+    result={panels,tasks:lastTasks};
+   }catch{
+    result={panels,tasks:lastTasks,schedulerError:bridgeUnavailable};
+   }
+  }
   else if(request.method==='GET' && request.url==='/metadata')result=await rpc('metadata');
   else if(request.method==='POST' && request.url==='/command'){
    let body='';for await(const chunk of request){body+=chunk;if(body.length>300000)throw new Error('Agent request is too large.');}
@@ -235,6 +282,13 @@ server.on('upgrade',(request,socket,head)=>{
   client.on('error',()=>client.terminate());
   const id=ticket.panelId;const panel=panels.find(item=>item.id===id);
   if(!panel){client.close();return;}
+  if(ticket.view==='app'){
+   if(panel.chat_id!==ticket.threadId){client.close();return;}
+   responsiveClients.add(client);
+   client.on('pong',()=>responsiveClients.add(client));
+   connectConversation(client,panel);
+   return;
+  }
   let entry;
   try{entry=startTerminal(panel);}catch(error){client.send(JSON.stringify({type:'error',message:error.message}));client.close();return;}
   responsiveClients.add(client);
@@ -244,7 +298,7 @@ server.on('upgrade',(request,socket,head)=>{
    if(client.readyState!==1)return;
    if(terminals.get(id)!==entry){client.close();return;}
    if(!clients.has(id))clients.set(id,new Set());clients.get(id).add(client);
-   client.send(JSON.stringify(entry.replay.snapshot()));
+   client.send(JSON.stringify({...entry.replay.snapshot(),managedResize:true}));
    if(panel.chat_id)client.send(JSON.stringify({type:'session',panel}));
    if(entry.exitCode!==undefined)client.send(JSON.stringify({type:'exit',code:entry.exitCode}));
   });
@@ -258,4 +312,34 @@ server.on('upgrade',(request,socket,head)=>{
   client.on('close',()=>{clients.get(id)?.delete(client);if(!clients.get(id)?.size)for(const taskId of panelTaskIds(panel))rpc('editing',{taskId,active:false}).catch(()=>{});});
  });
 });
+function connectConversation(client,panel){
+ const threadId=panel.chat_id;
+ const bridge=spawn(process.env.LOCAL_AGENTS_PYTHON || 'python',['-u',resolve(import.meta.dirname,'conversation_bridge.py'),threadId],{
+  windowsHide:true,stdio:['pipe','pipe','ignore'],
+  env:{...cleanEnv,LOCAL_AGENTS_TIMER_ROOT:process.env.LOCAL_AGENTS_TIMER_ROOT,LOCAL_AGENTS_CODEX_PATH:executable},
+ });
+ const fail=()=>{
+  if(client.readyState===1){
+   client.send(JSON.stringify({type:'error',error:'The connection to Codex closed.'}));
+   client.close();
+  }
+ };
+ const lines=createInterface({input:bridge.stdout});
+ lines.on('line',line=>{
+  if(client.readyState===1)client.send(line);
+ });
+ bridge.on('error',fail);
+ bridge.on('close',fail);
+ bridge.stdin.on('error',fail);
+ client.on('message',raw=>{
+  if(!panels.includes(panel)||panel.chat_id!==threadId){client.close();return;}
+  try{bridge.stdin.write(JSON.stringify(JSON.parse(raw.toString()))+'\n');}catch{/* Discard invalid messages. */}
+ });
+ client.on('close',()=>{
+  bridge.stdin.end();
+  const timeout=setTimeout(()=>bridge.kill(),5000);
+  timeout.unref();
+  bridge.once('close',()=>clearTimeout(timeout));
+ });
+}
 console.log('Local Agents listening on loopback.');

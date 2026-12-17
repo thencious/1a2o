@@ -1,15 +1,22 @@
 import { z } from "zod";
+import { actionProblem, ruleAction } from "./workspace";
 
 export const ruleDomain = z.enum(["messages", "calendars"]);
 export type RuleDomain = z.infer<typeof ruleDomain>;
-export const localRule = z.object({
-  id: z.string().min(1).max(100),
-  name: z.string().trim().min(1).max(100),
-  condition: z.string().trim().min(1).max(4000),
-  action: z.literal("label"),
-  label: z.string().trim().min(1).max(60),
-  enabled: z.boolean(),
-});
+export const localRule = z
+  .object({
+    id: z.string().min(1).max(100),
+    name: z.string().trim().min(1).max(100),
+    condition: z.string().trim().min(1).max(4000),
+    action: z.enum(["label", "actions"]),
+    label: z.string().trim().max(60),
+    steps: z.array(ruleAction).max(8).optional(),
+    enabled: z.boolean(),
+  })
+  .refine(
+    (r) => (r.action === "label" ? Boolean(r.label) : Boolean(r.steps?.length)),
+    "Choose an action or enter a label.",
+  );
 export type LocalRule = z.infer<typeof localRule>;
 export const saveLocalRules = z
   .object({
@@ -22,7 +29,15 @@ export const saveLocalRules = z
     (value) =>
       new Set(value.rules.map((rule) => rule.id)).size === value.rules.length,
     "Rule IDs must be unique.",
-  );
+  )
+  .superRefine(({ domain, rules }, ctx) => {
+    for (const rule of rules) {
+      for (const action of rule.steps ?? []) {
+        const message = actionProblem(action, domain);
+        if (message) ctx.addIssue({ code: "custom", message });
+      }
+    }
+  });
 export type RuleItem = {
   id: string;
   title: string;
@@ -52,6 +67,8 @@ export type RuleSettings = {
   rules: LocalRule[];
   history: RuleHistory[];
   results: Record<string, RuleResult>;
+  activeSince?: Record<string, number>;
+  assignedLabels?: Record<string, string>;
   retryAt: number;
   lastError?: string;
 };
@@ -117,7 +134,7 @@ export function resolveRuleChoices(
       throw new Error("The classifier returned an unknown rule.");
     choices.set(item.id, {
       ruleId: rule?.id ?? null,
-      label: rule?.label ?? null,
+      label: rule?.action === "label" ? rule.label : null,
       ruleName: rule?.name ?? "No matching rule",
     });
   }

@@ -151,14 +151,6 @@ export function requestMissingMessageContent(
   }
 }
 
-export function missingConversationBodyIds(view: ConversationView) {
-  return new Set(
-    view.messages
-      .filter((message) => message.content.status !== "available")
-      .map((message) => message.key.messageId),
-  );
-}
-
 function descriptorToAttachment(
   attachment: MessageAttachmentDescriptor,
 ): Attachment {

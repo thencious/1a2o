@@ -5,7 +5,7 @@ import { CheckIcon } from "lucide-react";
 import { cn } from "@/utils";
 import {
   Popover,
-  PopoverContent,
+  PickerContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,7 @@ export function MultiSelectFilter<TData, TValue>({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[200px] p-0" align="start">
+      <PickerContent className="w-[200px]" align="start">
         <Command>
           <CommandInput placeholder={title} />
           <CommandList>
@@ -148,7 +148,7 @@ export function MultiSelectFilter<TData, TValue>({
             </CommandGroup>
           </CommandList>
         </Command>
-      </PopoverContent>
+      </PickerContent>
     </Popover>
   );
 }

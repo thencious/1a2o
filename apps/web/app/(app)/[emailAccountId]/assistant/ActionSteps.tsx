@@ -1,3 +1,16 @@
+import {
+  mailKind,
+  isMailOperation,
+  mailOperations,
+} from "@/utils/automation/action-catalog";
+import { ActionPicker } from "../automation/ActionPicker";
+import { ActionFields } from "../automation/ActionFields";
+import {
+  decodeWorkspaceAction,
+  encodeWorkspaceAction,
+  workspaceIntegration,
+} from "@/utils/automation/mail-action";
+import type { RuleAction } from "@/utils/automation/workspace";
 import Link from "next/link";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { AutosizeTextarea } from "@/components/ui/textarea";
@@ -32,7 +45,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectSeparator,
   SelectValue,
   SelectTrigger,
 } from "@/components/ui/select";
@@ -233,10 +245,22 @@ function ActionCard({
     ? ActionType.DRAFT_EMAIL
     : rawActionType;
   const fields = actionInputs[actionType].fields;
-  const selectedTypeOption = typeOptions.find(
-    (option) => option.value === actionType,
-  );
-  const SelectedTypeIcon = selectedTypeOption?.icon;
+  const workspaceAction =
+    primaryAction && actionType === ActionType.INTEGRATION
+      ? decodeWorkspaceAction(primaryAction)
+      : null;
+  function changeWorkspaceAction(action: RuleAction) {
+    setValue(
+      `actions.${index}`,
+      {
+        id: workspaceAction ? primaryAction.id : undefined,
+        type: ActionType.INTEGRATION,
+        ...encodeWorkspaceAction(action),
+      },
+      { shouldDirty: true },
+    );
+    if (draftMessagingIndexes.length) remove(draftMessagingIndexes);
+  }
   const [expandedFields, setExpandedFields] = useState(false);
   const [deliveryDialogOpen, setDeliveryDialogOpen] = useState(false);
   const [attachmentsDialogOpen, setAttachmentsDialogOpen] = useState(false);
@@ -335,48 +359,27 @@ function ActionCard({
 
   const leftContent = (
     <FormItem>
-      <Select
-        value={actionType}
-        onValueChange={(nextValue) =>
+      <ActionPicker
+        source="mail"
+        value={workspaceAction?.kind ?? mailKind(actionType) ?? "mail.label"}
+        onChange={(action) => {
+          const type = isMailOperation(action.kind)
+            ? mailOperations[action.kind].type
+            : null;
+          if (!type || !typeOptions.some((option) => option.value === type)) {
+            changeWorkspaceAction(action);
+            return;
+          }
           updateActionType({
-            nextType: nextValue as ActionType,
+            nextType: type,
             index,
             draftMessagingIndexes,
             primaryAction,
             setValue,
             remove,
-          })
-        }
-      >
-        <FormControl>
-          <SelectTrigger className="w-[180px]">
-            {selectedTypeOption ? (
-              <div className="flex items-center gap-2">
-                {SelectedTypeIcon && <SelectedTypeIcon className="size-4" />}
-                <span>{selectedTypeOption.label}</span>
-              </div>
-            ) : (
-              <SelectValue placeholder="Select action" />
-            )}
-          </SelectTrigger>
-        </FormControl>
-        <SelectContent>
-          {typeOptions.map((option) => {
-            const Icon = option.icon;
-            return (
-              <div key={option.value}>
-                {option.dividerBefore && <SelectSeparator />}
-                <SelectItem value={option.value}>
-                  <div className="flex items-center gap-2">
-                    {Icon && <Icon className="size-4" />}
-                    {option.label}
-                  </div>
-                </SelectItem>
-              </div>
-            );
-          })}
-        </SelectContent>
-      </Select>
+          });
+        }}
+      />
     </FormItem>
   );
 
@@ -811,6 +814,14 @@ function ActionCard({
         </Card>
       ) : isMessagingNotification ? (
         <Card className="p-4 space-y-4">{deliverySummary}</Card>
+      ) : workspaceAction ? (
+        <Card className="space-y-4 p-4">
+          <ActionFields
+            action={workspaceAction}
+            source="mail"
+            onChange={changeWorkspaceAction}
+          />
+        </Card>
       ) : actionType === ActionType.INTEGRATION ? (
         <Card className="p-4 space-y-4">
           <IntegrationArgFields
@@ -1450,7 +1461,10 @@ function updateActionType({
   setValue(`actions.${index}.messagingChannelId`, null);
 
   if (nextType === ActionType.INTEGRATION) {
-    if (actionTypeBeforeUpdate !== ActionType.INTEGRATION) {
+    if (
+      actionTypeBeforeUpdate !== ActionType.INTEGRATION ||
+      primaryAction.integrationName === workspaceIntegration
+    ) {
       const spec = getOnlyIntegrationToolSpec();
       setValue(`actions.${index}.integrationName`, spec?.integration ?? null);
       setValue(`actions.${index}.integrationToolName`, spec?.tool ?? null);

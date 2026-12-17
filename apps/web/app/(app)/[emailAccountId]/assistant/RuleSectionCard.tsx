@@ -10,7 +10,7 @@ export function RuleSectionCard({
   className,
 }: {
   icon: React.ComponentType<{ className?: string }>;
-  color: "blue" | "green";
+  color: "blue" | "green" | "violet";
   title: string;
   errors?: React.ReactNode;
   children: React.ReactNode;
@@ -22,6 +22,7 @@ export function RuleSectionCard({
         <Icon
           className={cn("size-5", {
             "text-blue-600 dark:text-blue-400": color === "blue",
+            "text-violet-600 dark:text-violet-400": color === "violet",
             "text-green-600 dark:text-green-400": color === "green",
           })}
         />
@@ -30,7 +31,7 @@ export function RuleSectionCard({
 
       {errors && <div className="mt-2">{errors}</div>}
 
-      {children && <div className="mt-4 space-y-2">{children}</div>}
+      {children && <div className="mt-2 space-y-2">{children}</div>}
     </div>
   );
 }

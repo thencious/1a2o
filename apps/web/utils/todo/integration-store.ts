@@ -5,6 +5,13 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { encryptToken, decryptToken } from "@/utils/encryption";
 import { assertTodoOwner } from "./storage";
+import { SafeError } from "@/utils/error";
+import {
+  getRuleBook,
+  ownsWorkspace,
+  updateRuleBook,
+  type WorkflowUpdate,
+} from "@/utils/automation/workspace-store";
 import type { CalendarPrompt } from "./calendar-types";
 import { defaultTaskRules, type TaskRule } from "./task-rules";
 
@@ -62,6 +69,47 @@ function file(userId: string) {
 export async function getTodoIntegration(
   userId: string,
 ): Promise<TodoIntegration> {
+  if (!ownsWorkspace(userId)) return readIntegration(userId);
+  const [state, { policies }] = await Promise.all([
+    readIntegration(userId),
+    getRuleBook(userId, "tasks"),
+  ]);
+  return policies ? { ...state, ...policies } : state;
+}
+
+export async function saveTaskRules(
+  userId: string,
+  input: { revision: string; rules: TaskRule[] },
+  workflows?: WorkflowUpdate,
+) {
+  const revision = randomUUID();
+  const replace = (current: string) => {
+    if (input.revision !== current)
+      throw new SafeError(
+        "Task rules changed in another window. Reload before saving.",
+      );
+    return { taskRules: input.rules, rulesRevision: revision };
+  };
+  if (!workflows && !ownsWorkspace(userId)) {
+    await updateTodoIntegration(userId, async (state) => {
+      Object.assign(state, replace(state.rulesRevision));
+    });
+    return { revision, saved: true };
+  }
+  const config = await updateRuleBook(
+    userId,
+    "tasks",
+    workflows,
+    async ({ policies }) => ({
+      policies: replace(
+        (policies ?? (await readIntegration(userId))).rulesRevision,
+      ),
+    }),
+  );
+  return { revision, saved: true, config };
+}
+
+async function readIntegration(userId: string): Promise<TodoIntegration> {
   const initial: TodoIntegration = {
     taskRules: defaultTaskRules(),
     rulesRevision: "initial",

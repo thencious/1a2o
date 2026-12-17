@@ -1,7 +1,8 @@
+import type { HistoryRow } from "./message-delivery";
 import type { ChatMessage, MessagePage } from "./types";
 
 export type MessageHistory = {
-  items: ChatMessage[];
+  items: HistoryRow[];
   allowedReactions?: string[];
   initialScan?: MessagePage["scanned"];
   olderCursor: string | null;
@@ -19,8 +20,8 @@ export function nextHistoryCursor(
 }
 
 export function mergeHistoryMessages(
-  existing: ChatMessage[],
-  updates: ChatMessage[],
+  existing: HistoryRow[],
+  updates: HistoryRow[],
 ) {
   const messages = new Map(
     existing.map((message) => [messageKey(message), message]),

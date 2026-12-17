@@ -1,4 +1,3 @@
-import type { WheelEvent } from "react";
 import { useState } from "react";
 import {
   Check,
@@ -20,7 +19,7 @@ import {
 } from "@/components/ui/command";
 import {
   Popover,
-  PopoverContent,
+  PickerContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { FOLDER_SEPARATOR, type OutlookFolder } from "@/utils/outlook/folders";
@@ -228,19 +227,14 @@ export function FolderSelector({
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
+        <PickerContent className="w-[var(--radix-popover-trigger-width)]">
           <Command>
             <CommandInput
               placeholder="Search folders..."
               value={searchQuery}
               onValueChange={setSearchQuery}
             />
-            <CommandList
-              onWheelCapture={(e: WheelEvent<HTMLDivElement>) => {
-                e.preventDefault();
-                e.currentTarget.scrollTop += e.deltaY;
-              }}
-            >
+            <CommandList>
               {isLoading ? (
                 <div className="flex items-center justify-center py-6">
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -265,7 +259,7 @@ export function FolderSelector({
               )}
             </CommandList>
           </Command>
-        </PopoverContent>
+        </PickerContent>
       </Popover>
       {value.id && !isLoading && (
         <Button

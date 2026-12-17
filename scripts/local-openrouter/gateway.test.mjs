@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -223,4 +224,35 @@ test("applies compatible free routing and counts embedded API errors as failures
     assert.equal(response.status,503);assert.equal(body.model,"nvidia/nemotron-3.5-super-vl:free");assert.equal(body.provider.require_parameters,true);assert.equal(body.tool_choice,"required");
     assert.equal(events[0].outcome,"failed");assert.equal(events[0].requestedModel,"dots-studio/dots-3-note-preview:free");assert.equal(events[0].model,"nvidia/nemotron-3.5-super-vl:free");
   }finally{await new Promise(resolve=>server.close(resolve));quota.close();}
+});
+
+test("a signed selection permits only that model and keeps quota accounting", async () => {
+  const original=process.env.INTERNAL_API_KEY;
+  process.env.INTERNAL_API_KEY="fixture-signing-key";
+  const model="example/selected";
+  const signature=createHmac("sha256",process.env.INTERNAL_API_KEY).update(model).digest("hex");
+  let forwarded=0;
+  const quota=createQuota(":memory:",{perMinute:1,perDay:5});
+  const server=createGateway({apiKey:"fixture",quota,fetchImpl:async(_url,init)=>{
+    forwarded++;
+    assert.equal(JSON.parse(init.body).model,model);
+    assert.equal(init.headers["x-1a2o-model-signature"],undefined);
+    return Response.json({choices:[]});
+  }});
+  await new Promise(done=>server.listen(0,"127.0.0.1",done));
+  const request=(body,signed=true)=>fetch("http://127.0.0.1:"+server.address().port+"/api/v1/chat/completions",{
+    method:"POST",headers:{Authorization:"Bearer fixture",...(signed?{"x-1a2o-model-signature":signature}:{})},body:JSON.stringify(body)
+  });
+  try {
+    assert.equal((await request({model},false)).status,403);
+    assert.equal((await request({model:"example/different"})).status,403);
+    assert.equal((await request({model,models:["example/different"]})).status,403);
+    assert.equal((await request({model})).status,200);
+    assert.equal((await request({model})).status,429);
+    assert.equal(forwarded,1);
+  } finally {
+    await new Promise(done=>server.close(done));
+    quota.close();
+    if(original===undefined)delete process.env.INTERNAL_API_KEY;else process.env.INTERNAL_API_KEY=original;
+  }
 });

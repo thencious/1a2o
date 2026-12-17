@@ -213,6 +213,7 @@ async function runSlackSlashCommandAi({
     chatHasHistory: existingMessages.length > 0 || chat.compactions.length > 0,
     memories,
     inboxStats,
+    slashCommand: true,
     responseSurface: "messaging",
     messagingPlatform: "slack",
     onRulesStateExposed: (rulesRevision) => {

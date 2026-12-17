@@ -1,5 +1,6 @@
 import { z } from "zod";
 export const prepareMessageInvite = z.object({
+  command: z.string().max(100).default("/invite"),
   chatId: z.string().min(1).max(2048),
   timezone: z
     .string()

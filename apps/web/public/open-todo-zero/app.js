@@ -110,7 +110,11 @@
       task.priority = "important";
     if (task.deadline && !Number.isFinite(task.deadline.at))
       task.deadline = null;
-    if (task.deadline?.kind === "calendar" && task.deadline.local) {
+    if (
+      task.deadline?.kind === "calendar" &&
+      task.deadline.local &&
+      task.deadline.expression !== "Linked calendar event"
+    ) {
       const date = StillDeadlines.localDate(task.deadline.local);
       if (date) task.deadline.at = date.getTime();
     }
@@ -120,13 +124,15 @@
   function effectivePriority(task, time = Date.now()) {
     if (task.completedAt) return "completed";
     if (task.priority === "urgent") return "urgent";
+    const override = task.rulePolicy?.urgentHours;
     if (
-      (!window.InboxTodoHost || InboxTodoHost.policy().urgentEnabled) &&
+      (override !== undefined ||
+        !window.InboxTodoHost ||
+        InboxTodoHost.policy().urgentEnabled) &&
       Number.isFinite(task.deadline?.at) &&
       task.deadline.at - time <=
-        (window.InboxTodoHost
-          ? InboxTodoHost.policy().urgentHours * 3_600_000
-          : 43_200_000) +
+        (override ?? window.InboxTodoHost?.policy().urgentHours ?? 12) *
+          3_600_000 +
           (task.estimatedSeconds || 0) * 1000
     )
       return "urgent";
@@ -152,7 +158,8 @@
       (b.completedAt || 0) - (a.completedAt || 0)
     );
   }
-  const firstTask = [...tasks].sort(compareTasks)[0];
+  const mobile = matchMedia("(max-width: 720px)");
+  const firstTask = mobile.matches ? null : [...tasks].sort(compareTasks)[0];
   let selected = firstTask?.id || null;
   for (const task of tasks) {
     if (typeof task.confirmedTitle !== "string")
@@ -160,7 +167,7 @@
     if (task.aiState === "pending") {
       task.aiState = "error";
       task.aiError =
-        "Previous OpenRouter request was interrupted. Click Update AI to retry.";
+        "Previous AI request was interrupted. Click Retry AI to try again.";
     }
   }
   let filter = "all",
@@ -168,12 +175,10 @@
     loadingEditor = false,
     groupSignature = "",
     renderingRows = false,
-    deadlineFieldsTask = null,
     rowDeadlineEdit = null;
   const deletionHistory = [],
     redoDeletionHistory = [];
   const newTaskDrafts = { important: "", unimportant: "" };
-  const mobile = matchMedia("(max-width: 720px)");
   const editor = new (window.WorkspaceEditor || toastui.Editor)({
     el: $("editor-mount"),
     height: "100%",
@@ -185,7 +190,7 @@
     autofocus: false,
     theme: "dark",
     usageStatistics: false,
-    placeholder: "Write a note…",
+    placeholder: "Add task notes…",
     toolbarItems: [
       ["heading", "bold", "italic"],
       ["ul", "ol", "task"],
@@ -194,6 +199,9 @@
     linkAttributes: { target: "_blank", rel: "noopener noreferrer" },
     customHTMLSanitizer: (html) => DOMPurify.sanitize(html),
   });
+  $("editor-mount")
+    .querySelector(".toastui-editor-defaultUI-toolbar")
+    .append($("task-editor-actions"));
   $("editor-mount").addEventListener(
     "keydown",
     (event) => {
@@ -320,8 +328,6 @@
     if (focusedNew)
       newTaskDrafts[focusedNew.priority] = document.activeElement.value;
     renderingRows = true;
-    if ($("detail-pane").parentElement !== $("workspace"))
-      $("workspace").append($("detail-pane"));
     const list = visible();
     if (selected && !list.some((t) => t.id === selected)) selected = null;
     const labels = {
@@ -390,24 +396,30 @@
       );
     renderingRows = false;
   }
-  function positionDetail() {
-    const pane = $("detail-pane");
-    if (mobile.matches && selected) {
-      const wrap = [...document.querySelectorAll(".task-wrap")].find(
-        (w) => w.dataset.id === selected,
-      );
-      if (wrap) wrap.append(pane);
-    } else if (pane.parentElement !== $("workspace"))
-      $("workspace").append(pane);
-    pane.classList.toggle("mobile-open", mobile.matches && !!selected);
+  function positionDetail(
+    show = $("detail-pane").classList.contains("mobile-open"),
+  ) {
+    const open = mobile.matches && show && !!current();
+    $("detail-pane").classList.toggle("mobile-open", open);
+    $("task-list").closest(".task-pane").inert = open;
+    if (
+      $("deadline-dialog").open &&
+      $("deadline-dialog").dataset.task !== selected
+    )
+      $("deadline-dialog").close();
   }
+  $("back-to-tasks").addEventListener("click", () => {
+    const id = selected;
+    closeDetail();
+    focusTask(id);
+  });
   window.addEventListener("onea2o-task-timing", (event) => {
     if (!tasks.some((task) => task.id === event.detail?.taskId)) return;
     selected = event.detail.taskId;
     renderList();
     showTask();
-    positionDetail();
-    $("due-date").focus();
+    positionDetail(true);
+    openDeadlinePicker();
   });
   function showTask() {
     const task = current();
@@ -445,6 +457,7 @@
         task.completedAt ? "Reopen task" : "Complete task",
       );
       updateTaskMeta();
+      updateAIButton();
     } else if (!selected) showTask();
     StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
@@ -493,7 +506,8 @@
       renderList();
       showTask();
     }
-    focusRowEditor(id);
+    if (mobile.matches) positionDetail(true);
+    else focusRowEditor(id);
   }
   function finishRowEdit(id, focus = false) {
     const input = [...document.querySelectorAll("[data-row-title]")].find(
@@ -937,13 +951,15 @@
     tasks = event.detail;
     renderList();
     if (!current()) {
-      selected = tasks[0]?.id || null;
+      selected = mobile.matches ? null : tasks[0]?.id || null;
+      positionDetail();
       showTask();
     }
   });
-  $("detail-title").addEventListener("input", () =>
-    editTitle(selected, $("detail-title").value),
-  );
+  $("detail-title").addEventListener("input", (event) => {
+    const title = event.target.value.replace(/[\r\n]+/g, " ");
+    editTitle(selected, title);
+  });
   $("detail-title").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
@@ -967,16 +983,25 @@
     const task = current();
     if (task) moveIntoPriority(task.id, $("priority").value);
   });
-  $("due-date").addEventListener("change", () => editDeadline("date"));
-  $("due-time").addEventListener("change", () => editDeadline("time"));
-  $("deadline-clear").addEventListener("click", () => {
-    const task = current();
-    if (!task) return;
-    task.deadlineOverride = true;
-    task.deadline = null;
-    task.alerted = null;
-    finishDeadlineChange();
+  $("edit-deadline").addEventListener("click", openDeadlinePicker);
+  $("deadline-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveDeadline();
   });
+  $("deadline-cancel").addEventListener("click", () =>
+    $("deadline-dialog").close(),
+  );
+  $("deadline-clear").addEventListener("click", () => saveDeadline(true));
+  $("deadline-form")
+    .querySelectorAll("[data-days]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        const date = new Date(Date.now());
+        date.setDate(date.getDate() + Number(button.dataset.days));
+        $("due-date").value = StillDeadlines.localString(date).slice(0, 10);
+        $("deadline-feedback").textContent = "";
+      });
+    });
   document.querySelectorAll(".filter").forEach((b) =>
     b.addEventListener("click", () => {
       filter = b.dataset.filter;
@@ -1016,7 +1041,9 @@
     analysisQueue.delete(task.id);
     requestedHashes.delete(task.id);
     const remaining = visible();
-    selected = remaining[Math.min(index, remaining.length - 1)]?.id || null;
+    selected = mobile.matches
+      ? null
+      : remaining[Math.min(index, remaining.length - 1)]?.id || null;
     save();
     renderList();
     showTask();
@@ -1051,12 +1078,13 @@
     $("toast").hidden = true;
   });
   document.addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]")) return;
     if (e.key === "Escape" && !e.defaultPrevented) {
       closeDetail();
       return;
     }
     const editing =
-      'input,textarea,[contenteditable]:not([contenteditable="false"]),.toastui-editor-defaultUI';
+      'input,textarea,select,[contenteditable]:not([contenteditable="false"]),.toastui-editor-defaultUI';
     const rowEditing = e.target.matches("[data-row-title]"),
       textEditing =
         (e.target.closest(editing) ||
@@ -1115,10 +1143,11 @@
     }
     if (e.key.toLowerCase() === "n" && !rowEditing) {
       e.preventDefault();
+      if (mobile.matches) closeDetail();
       focusNewTask();
     }
   });
-  mobile.addEventListener("change", positionDetail);
+  mobile.addEventListener("change", () => positionDetail(true));
   window.addEventListener("storage", (e) => {
     if (e.key === key && e.newValue !== null) {
       $("storage-status").textContent =
@@ -1143,7 +1172,7 @@
     renderList();
     if (changed) showTask();
     else updateTaskMeta();
-    focusTask(id);
+    if (!mobile.matches) focusTask(id);
   }
   function formatEstimate(seconds) {
     if (!seconds) return "";
@@ -1158,31 +1187,65 @@
     $("priority").value = task.completedAt
       ? task.priority
       : effectivePriority(task);
+    $("priority").title =
+      $("priority").value !== task.priority
+        ? "Automatically marked urgent because of the deadline"
+        : "Task priority";
+    $("estimate-label").parentElement.hidden = !task.estimatedSeconds;
     $("estimate-label").textContent = task.estimatedSeconds
       ? `~${formatEstimate(task.estimatedSeconds)}`
       : "";
-    $("estimate-label").title = task.estimatedSeconds
-      ? "Estimated work time · alert when this much time remains"
-      : "Connect OpenRouter to estimate work time";
-    updateDeadlineFields();
+    updateDeadlineSummary();
   }
-  function updateDeadlineFields(force = false) {
+  function deadlineText(date, today) {
+    const sameDay = (other) => date.toDateString() === other.toDateString();
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+    const day = sameDay(today)
+      ? "Today"
+      : sameDay(tomorrow)
+        ? "Tomorrow"
+        : date.toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+            year:
+              date.getFullYear() !== today.getFullYear()
+                ? "numeric"
+                : undefined,
+          });
+    if (
+      date.getHours() === 23 &&
+      date.getMinutes() === 59 &&
+      date.getSeconds() === 59
+    )
+      return day;
+    const time = date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      second: date.getSeconds() ? "2-digit" : undefined,
+    });
+    return `${day}, ${time}`;
+  }
+  // The countdown ticks every second. Only reformat the selected date when its label changes.
+  let lastDeadlineKey;
+  function updateDeadlineSummary() {
     const task = current();
     if (!task) return;
-    $("deadline-clear").disabled = !task.deadline;
-    if (
-      !force &&
-      deadlineFieldsTask === task.id &&
-      (document.activeElement === $("due-date") ||
-        document.activeElement === $("due-time"))
-    )
-      return;
-    deadlineFieldsTask = task.id;
-    const local = task.deadline
-      ? StillDeadlines.localString(new Date(task.deadline.at))
-      : "";
-    $("due-date").value = local.slice(0, 10);
-    $("due-time").value = local.slice(11, 19);
+    const date = task.deadline ? new Date(task.deadline.at) : null;
+    const today = new Date(Date.now());
+    const overdue = !task.completedAt && date && date < today;
+    const key = `${task.deadline?.at}:${today.toDateString()}:${today.getTimezoneOffset()}:${overdue}`;
+    if (key === lastDeadlineKey) return;
+    lastDeadlineKey = key;
+    const button = $("edit-deadline");
+    $("deadline-label").textContent = date
+      ? deadlineText(date, today)
+      : "Set due date";
+    button.title = date
+      ? `${overdue ? "Overdue" : "Due"} ${date.toLocaleString()}`
+      : "Set due date";
+    button.setAttribute("aria-label", button.title);
+    button.classList.toggle("is-overdue", !!overdue);
   }
   function findDueButton(id, part) {
     return [...document.querySelectorAll("[data-due-part]")].find(
@@ -1323,31 +1386,39 @@
         }
       : null;
   }
-  function editDeadline(field) {
+  function openDeadlinePicker() {
     const task = current();
     if (!task) return;
-    if (field === "date" && !$("due-date").value) {
-      task.deadlineOverride = true;
-      task.deadline = null;
-      task.alerted = null;
-      finishDeadlineChange();
-      return;
+    const dialog = $("deadline-dialog");
+    dialog.dataset.task = task.id;
+    const local = StillDeadlines.localString(
+      new Date(task.deadline?.at ?? Date.now()),
+    );
+    $("due-date").value = local.slice(0, 10);
+    $("due-time").value = task.deadline ? local.slice(11, 19) : "23:59:59";
+    $("deadline-clear").hidden = !task.deadline;
+    $("deadline-feedback").textContent = "";
+    dialog.showModal();
+  }
+  function saveDeadline(clear = false) {
+    const task = current();
+    const dialog = $("deadline-dialog");
+    if (!task || dialog.dataset.task !== task.id) return;
+    let date = null;
+    if (!clear) {
+      const time = $("due-time").value || "23:59:59";
+      date = StillDeadlines.localDate(
+        `${$("due-date").value}T${time}${time.length === 5 ? ":00" : ""}`,
+      );
+      if (!date) {
+        $("deadline-feedback").textContent =
+          "Choose a valid local date and time.";
+        return;
+      }
     }
-    const existing = task.deadline
-      ? StillDeadlines.localString(new Date(task.deadline.at))
-      : StillDeadlines.localString(new Date());
-    const date = $("due-date").value || existing.slice(0, 10),
-      time = $("due-time").value || "23:59:59";
-    const local = `${date}T${time}${time.length === 5 ? ":00" : ""}`;
-    const parsed = StillDeadlines.localDate(local);
-    if (!parsed) {
-      $("deadline-feedback").textContent =
-        "Choose a valid local date and time.";
-      return;
-    }
-    setManualDeadline(task, parsed);
-    $("due-date").value = date;
-    $("due-time").value = local.slice(11, 19);
+    dialog.close();
+    if (date && date.getTime() === task.deadline?.at) return;
+    setManualDeadline(task, date);
     finishDeadlineChange();
   }
   function finishDeadlineChange() {
@@ -1355,7 +1426,6 @@
     save();
     renderList();
     updateTaskMeta();
-    updateDeadlineFields(true);
     updateAIButton();
     StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
@@ -1423,7 +1493,7 @@
     });
     $("local-clock").textContent =
       `${new Date(clock).toLocaleString()} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
-    updateDeadlineFields();
+    updateDeadlineSummary();
   }
   const analysisQueue = new Map(),
     requestedHashes = new Map(),
@@ -1432,14 +1502,7 @@
     nextAnalysisAt = 0,
     analysisTimer = null;
   const taskText = (task) => `${task.title}\n${task.notes}`;
-  function hash(text) {
-    let value = 2_166_136_261;
-    for (const ch of text) {
-      value ^= ch.charCodeAt(0);
-      value = Math.imul(value, 16_777_619);
-    }
-    return `${(value >>> 0).toString(16)}:${text.length}`;
-  }
+  const hash = StillDeadlines.hash;
   function applyDeadline(task, deadline) {
     if (task.deadlineOverride) return;
     const previous = task.deadline;
@@ -1481,51 +1544,44 @@
     requestAI(task.id, "title-confirmed");
   }
   function updateAIButton() {
-    const task = current(),
-      pending = requestedHashes.has(selected);
-    $("update-ai").disabled = pending;
-    $("update-ai").textContent = pending ? "Updating..." : "Update AI";
-    $("update-ai").title =
-      "Replace the deadline and work estimate using OpenRouter";
-    let status = $("ai-result-status");
-    if (!status) {
-      status = document.createElement("span");
-      status.id = "ai-result-status";
-      status.style.cssText = "font-size:11px;color:#999";
-      $("update-ai").before(status);
-    }
-    status.textContent = pending
-      ? "OpenRouter pending"
-      : task?.aiState === "error"
-        ? "AI failed"
-        : task?.aiState === "success"
-          ? ""
-          : task?.aiState === "needs-analysis"
-            ? "Update AI"
-            : StillOpenRouter.isConnected()
-              ? "Not analyzed"
-              : "Connect OpenRouter";
-    status.title =
-      task?.aiError ||
-      (task?.aiEvidence
-        ? `Tool: ${task.aiEvidence.tool} | Request: ${task.aiEvidence.requestId} | ${new Date(task.aiEvidence.receivedAt).toLocaleString()}`
-        : "No successful OpenRouter tool call for this task");
+    const task = current();
+    const pending = requestedHashes.has(selected);
+    const failed = task?.aiState === "error" && !pending;
+    const button = $("update-ai");
+    const label = pending
+      ? "Estimating…"
+      : failed
+        ? "Retry AI"
+        : "Set timing with AI";
+    button.disabled = pending || !!task?.completedAt;
+    button.setAttribute("aria-busy", String(pending));
+    button.setAttribute("aria-label", label);
+    button.classList.toggle("has-error", failed);
+    button.title = task?.completedAt
+      ? "Reopen the task to update its timing"
+      : pending
+        ? "Estimating the due date and work time…"
+        : failed && task.aiError
+          ? task.aiError
+          : "Use AI to replace the due date and work estimate based on the title and notes";
+    $("ai-result-status").textContent = label;
   }
   function requestAI(id, trigger) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
     if (
       window.InboxTodoHost &&
       trigger !== "manual" &&
+      !task.rulePolicy?.autoAnalyze &&
       !InboxTodoHost.policy().autoAnalyze
     )
       return;
     if (!["initial", "title-confirmed", "manual"].includes(trigger)) return;
-    const task = tasks.find((t) => t.id === id);
-    if (!task) return;
     const fingerprint = hash(taskText(task));
     if (!StillOpenRouter.isConnected()) {
       task.aiState = "disconnected";
       task.aiError =
-        "OpenRouter is not connected. Connect in settings, then click Update AI. No timer was generated.";
+        "Connect OpenRouter in settings, then choose Set timing with AI.";
       save();
       updateAIButton();
       updateCountdowns();
@@ -1540,7 +1596,9 @@
       return;
     if (
       trigger === "manual" ||
-      (window.InboxTodoHost && !InboxTodoHost.policy().manualOverrides)
+      (window.InboxTodoHost &&
+        !task.rulePolicy?.manualOverrides &&
+        !InboxTodoHost.policy().manualOverrides)
     )
       task.deadlineOverride = false;
     if (!task.deadlineOverride) {
@@ -1596,7 +1654,10 @@
         hash(taskText(pendingTask)) !== job.fingerprint
       )
         return;
-      const result = await StillOpenRouter.detect(job.text, job.anchor),
+      const result = await StillOpenRouter.detect(job.text, job.anchor, {
+          taskId: pendingTask.rulePolicy ? id : undefined,
+          estimateWork: pendingTask.rulePolicy?.estimateWork,
+        }),
         task = tasks.find((t) => t.id === id);
       if (
         result &&
@@ -1708,7 +1769,11 @@
     if (nextZone !== zoneToken) {
       zoneToken = nextZone;
       for (const task of tasks) {
-        if (task.deadline?.kind === "calendar" && task.deadline.local) {
+        if (
+          task.deadline?.kind === "calendar" &&
+          task.deadline.local &&
+          task.deadline.expression !== "Linked calendar event"
+        ) {
           const date = StillDeadlines.localDate(task.deadline.local);
           if (date) task.deadline.at = date.getTime();
         }
@@ -1734,13 +1799,13 @@
       task.alerted = null;
       task.aiState = "needs-analysis";
       task.aiError =
-        "Click Update AI to calculate the deadline and work estimate.";
+        "Choose Set timing with AI to calculate the deadline and work estimate.";
     }
   }
   for (const task of tasks) {
     if (task.aiState === "needs-analysis")
       task.aiError =
-        "Click Update AI to calculate the deadline and work estimate.";
+        "Choose Set timing with AI to calculate the deadline and work estimate.";
   }
   renderList();
   showTask();

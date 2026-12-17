@@ -1,4 +1,6 @@
 export const mocks={
+ '@/utils/actions/workspace-rules': 'export const consumeRuleDraftAction=async()=>({data:{}}); export const runManualRuleAction=async input=>{window.fixture.ran=input;return {data:{message:"Rule completed"}}};',
+ '@/utils/logger-client': 'export const createClientLogger=()=>({error:()=>{},warn:()=>{},info:()=>{},debug:()=>{}});',
  '@/utils/actions/combine-conversations':`export const combineConversationsAction=async input=>{window.fixture.lastCombine=input;const group={id:input.chatIds[0],title:'Combined Alex',members:window.fixture.conversations.filter(item=>input.chatIds.includes(item.id))};window.fixture.groups=[group];return {data:group};};`,
  '@/utils/actions/attention':'export const reportMessageViewAction=async()=>({data:{saved:true}});',
  'next/navigation':'export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/synthetic/messages";export const useRouter=()=>({push:()=>{},replace:()=>{}});',

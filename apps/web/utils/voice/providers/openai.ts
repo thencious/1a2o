@@ -55,6 +55,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
       apiKey: this.apiKey,
       model: this.sttModel || DEFAULT_OPENAI_STT_MODEL,
       audio: request.audio,
+      counters: request.counters,
       mimeType: request.mimeType,
       signal: request.signal,
     });

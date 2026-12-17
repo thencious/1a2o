@@ -10,7 +10,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
+import {
+  ActionType,
+  LogicalOperator,
+  SystemType,
+} from "@/generated/prisma/enums";
 import { ConditionType } from "@/utils/config";
 
 const mockUseAccount = vi.fn();
@@ -34,8 +38,7 @@ class MockResizeObserver {
   disconnect() {}
 }
 
-(globalThis as { ResizeObserver?: typeof MockResizeObserver }).ResizeObserver =
-  MockResizeObserver;
+vi.stubGlobal("ResizeObserver", MockResizeObserver);
 
 vi.mock("next/navigation", () => ({
   useRouter: () => mockUseRouter(),
@@ -206,6 +209,74 @@ describe("RuleForm", () => {
     expect(screen.getAllByDisplayValue(/@?example\.com/)).toHaveLength(4);
   });
 
+  it.each([
+    SystemType.COLD_EMAIL,
+    SystemType.TO_REPLY,
+  ])("saves a new trigger on an existing %s rule independently of its condition restrictions", async (systemType) => {
+    const id = "cmjzoasfv000004ld2qar07t3";
+    render(
+      <RuleForm
+        alwaysEditMode
+        rule={{
+          id,
+          systemType,
+          name: "Classify requests",
+          instructions: null,
+          groupId: null,
+          runOnThreads: true,
+          digest: false,
+          conditionalOperator: LogicalOperator.AND,
+          conditions: [{ type: ConditionType.AI, instructions: "Only quotes" }],
+          actions: [{ id: "action-existing", type: ActionType.ARCHIVE }],
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Trigger" }), {
+      target: { value: "thread" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockUpdateRuleAction).toHaveBeenCalledTimes(1));
+    expect(mockUpdateRuleAction.mock.calls[0][1]).toMatchObject({
+      id,
+      runOnThreads: false,
+      actions: [expect.objectContaining({ type: ActionType.ARCHIVE })],
+    });
+  });
+
+  it("carries a new mail rule's name and instructions into a typed or hotkey trigger", () => {
+    const onWorkspaceTrigger = vi.fn();
+    render(
+      <RuleForm
+        alwaysEditMode
+        onWorkspaceTrigger={onWorkspaceTrigger}
+        rule={{
+          name: "Follow up",
+          instructions: null,
+          groupId: null,
+          runOnThreads: true,
+          digest: false,
+          conditionalOperator: LogicalOperator.AND,
+          conditions: [{ type: ConditionType.AI, instructions: "Only quotes" }],
+          actions: [{ type: ActionType.ARCHIVE }],
+        }}
+      />,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Trigger" });
+    fireEvent.change(screen.getByDisplayValue("Only quotes"), {
+      target: { value: "Flag new quotes" },
+    });
+    fireEvent.change(trigger, { target: { value: "thread" } });
+    expect(onWorkspaceTrigger).not.toHaveBeenCalled();
+    for (const type of ["mail.command", "mail.hotkey"]) {
+      fireEvent.change(trigger, { target: { value: type } });
+      expect(onWorkspaceTrigger).toHaveBeenLastCalledWith(
+        type,
+        "Follow up",
+        "Flag new quotes",
+      );
+    }
+  });
+
   function renderLabelRuleAndOpenActionTypeDropdown() {
     render(
       <RuleForm
@@ -239,7 +310,8 @@ describe("RuleForm", () => {
       />,
     );
 
-    fireEvent.click(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("combobox", { name: "Action type" }));
+    expect(screen.getByRole("listbox", { name: "Mail actions" })).toBeTruthy();
   }
 
   it("shows Call webhook in the action type dropdown when webhook actions are enabled", () => {

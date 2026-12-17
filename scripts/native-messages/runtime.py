@@ -36,6 +36,9 @@ def read(path):
 
 
 def exe(name):
+    preferred = NETWORKS.get(name, {}).get("binary")
+    if preferred and (BIN / (preferred + (".exe" if os.name == "nt" else ""))).is_file():
+        name = preferred
     return str(BIN / (name + (".exe" if os.name == "nt" else "")))
 
 
@@ -210,6 +213,8 @@ def supervise():
     private = bootstrap()
     server = launch([exe("dendrite"), "-config","homeserver.yaml","-http-bind-address","127.0.0.1:29400"],DATA,"matrix")
     workers = {}
+    binaries = {}
+    upgrades = {}
     retry_after = {}
     try:
         for _ in range(120):
@@ -230,8 +235,14 @@ def supervise():
                 if not (DATA/key/"enabled").exists() or not Path(exe(key)).is_file():
                     continue
                 proc=workers.get(key)
+                binary = exe(key)
+                if info.get("binary") and Path(binary).stem != info["binary"] and key not in upgrades:
+                    upgrades[key] = launch([sys.executable,str(Path(__file__).with_name("install.py")),key,"--binary-only"],DATA,key+"-upgrade")
                 if proc is not None and proc.poll() is None:
-                    continue
+                    if binaries[key] == binary: continue
+                    proc.terminate()
+                    proc.wait(timeout=10)
+                    retry_after.pop(key, None)
                 if time.monotonic() < retry_after.get(key,0):
                     continue
                 retry_after[key]=time.monotonic()+30
@@ -243,7 +254,8 @@ def supervise():
                 atomic(DATA/key/"health.json", {"failed": proc is not None, "detail":"The connector stopped. Retry setup or check its local log."})
                 # Dendrite advertises Matrix 1.2. This is the upstream bridge's
                 # compatibility mode. Media uses Dendrite's v3 endpoint below.
-                workers[key]=launch([exe(key), "-c","config.yaml","--ignore-unsupported-server"],
+                binaries[key]=binary
+                workers[key]=launch([binary, "-c","config.yaml","--ignore-unsupported-server"],
                                      DATA/key,key)
             time.sleep(1)
         if server.poll() is not None:

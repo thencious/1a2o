@@ -1,3 +1,5 @@
+import type { WeeklyDelay } from "@/utils/actions/agents.validation";
+
 export type AgentPanel = {
   id: string;
   chat_id: string;
@@ -12,22 +14,43 @@ export type AgentPanel = {
   new_chat?: boolean;
 };
 export type AgentTask = {
+  chat_id?: string;
+  chat_title?: string;
+  cwd?: string;
   message?: string;
   model?: string;
   effort?: string;
+  inherited?: { model?: string | null; effort?: string | null };
   id: string;
   status: string;
   due: number | null;
   remaining: number;
   error: string;
-  delay: string;
+  delay: string | WeeklyDelay;
+  waitingFor?:
+    | "invalid"
+    | "limits"
+    | "window"
+    | "allowance"
+    | "shortLimit"
+    | null;
   default_timer: boolean;
   default_due: number | null;
 };
-export type AgentsState = { panels: AgentPanel[]; tasks: AgentTask[] };
+export type AgentsState = {
+  panels: AgentPanel[];
+  tasks: AgentTask[];
+  schedulerError?: string;
+};
 export type AgentsMetadata = {
   chats: { id: string; title: string; cwd: string; model: string }[];
   levels: Record<string, string[]>;
+  defaultEfforts?: Record<string, string>;
   reset: { resets_at: number; send_at: number; used_percent: number } | null;
   resetError: string;
+  weekly?: {
+    resetsAt: number;
+    remainingPercent: number;
+    limitedUntil: number | null;
+  } | null;
 };

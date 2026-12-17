@@ -30,4 +30,28 @@ const PopoverContent = React.forwardRef<
 ));
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;
 
-export { Popover, PopoverAnchor, PopoverTrigger, PopoverContent };
+// Size the surface independently of the current results. Radix can choose a
+// side on open and fit it to the viewport without re-anchoring on each search.
+function PickerContent({
+  className,
+  ...props
+}: React.ComponentProps<typeof PopoverContent>) {
+  return (
+    <PopoverContent
+      collisionPadding={10}
+      className={cn(
+        "h-[19rem] max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-20px)] overflow-hidden p-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverTrigger,
+  PopoverContent,
+  PickerContent,
+};

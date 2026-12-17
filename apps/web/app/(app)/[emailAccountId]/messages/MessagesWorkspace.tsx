@@ -20,17 +20,10 @@ import { FilterTabs } from "@/components/workspace/FilterTabs";
 import { LabelChip } from "@/components/workspace/LabelChip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { mutate as mutateCache } from "swr";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { networkName, networkColor } from "@/utils/beeper/network";
 import useSWRInfinite from "swr/infinite";
-import {
-  Check,
-  Mail,
-  MessageSquare,
-  Search,
-  Settings,
-  Users,
-} from "lucide-react";
+import { Mail, MessageSquare, Search, Settings, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MailListToolbarSurface } from "@inboxzero/mail-ui/MailListToolbarSurface";
 import {
@@ -47,6 +40,7 @@ import {
 import { LoadingContent } from "@/components/LoadingContent";
 import { readBeeperChatAction } from "@/utils/actions/beeper";
 import { getActionErrorMessage } from "@/utils/error";
+import { useRuleDrafts } from "@/hooks/useWorkflows";
 import { useMessageDrafts } from "@/hooks/useMessageDrafts";
 import { conversationsWithDrafts } from "@/utils/beeper/message-drafts";
 import { uniqueConversations } from "@/utils/beeper/conversations";
@@ -55,29 +49,34 @@ import type {
   ChatMessage,
   Conversation,
   ConversationPage,
-  MessagingConnectionTarget,
 } from "@/utils/beeper/types";
 import { ForwardMessageDialog } from "./ForwardMessageDialog";
 import { conversationHistoryScope } from "@/utils/messages/conversation-groups";
 import { readMessages } from "./read-messages";
 import { messageDisplayTime } from "@/utils/messages/display-time";
 import { ConversationThread } from "./ConversationThread";
-import { ConversationSettings } from "./ConversationSettings";
+import {
+  ConversationPresence,
+  useVisiblePresence,
+} from "./ConversationPresence";
+import { presenceRooms } from "@/utils/messages/presence";
 
 export function MessagesWorkspace() {
   const searchParams = useSearchParams();
   const notificationChatId = searchParams.get("chatId");
   const notificationKey = `${notificationChatId ?? ""}:${searchParams.get("notification") ?? ""}`;
   const source = searchParams.get("connection");
-  let connectionTarget: MessagingConnectionTarget | undefined;
-  if (source === "direct") {
-    connectionTarget = {
-      source,
-      networkKey: searchParams.get("network") ?? undefined,
-    };
-  } else if (source === "beeper") {
-    connectionTarget = { source };
-  }
+  const router = useRouter();
+  const networkTarget = searchParams.get("network");
+  useEffect(() => {
+    if (source !== "beeper" && source !== "direct") return;
+    const query = new URLSearchParams({
+      section: "messages",
+      connection: source,
+    });
+    if (networkTarget) query.set("network", networkTarget);
+    router.replace(`/settings?${query}`, { scroll: false });
+  }, [networkTarget, router, source]);
   const openedNotification = useRef("");
   const {
     data: status,
@@ -86,7 +85,6 @@ export function MessagesWorkspace() {
   } = useSWR<BeeperStatus>("/api/user/messages/status", readMessages, {
     refreshInterval: 15_000,
   });
-  const [settings, setSettings] = useState(false);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const { data: conversationGroups, mutate: refreshGroups } = useSWR<
     ConversationGroup[]
@@ -109,7 +107,7 @@ export function MessagesWorkspace() {
     enabled: boolean;
     working: boolean;
     lastError?: string;
-    rules: { label: string; enabled: boolean }[];
+    rules: { label: string; enabled: boolean; action?: string }[];
   }>("/api/user/automation?domain=messages", readMessages, {
     refreshInterval: 5000,
   });
@@ -128,6 +126,7 @@ export function MessagesWorkspace() {
       },
     );
   const drafts = useMessageDrafts();
+  const { data: suggestions } = useRuleDrafts();
   const grouped = useMemo(
     () =>
       groupConversations(
@@ -137,8 +136,8 @@ export function MessagesWorkspace() {
     [data, conversationGroups],
   );
   const all = useMemo(
-    () => conversationsWithDrafts(grouped, drafts),
-    [grouped, drafts],
+    () => conversationsWithDrafts(grouped, drafts, suggestions),
+    [grouped, drafts, suggestions],
   );
   const index = useMemo(() => indexConversations(all), [all]);
   useEffect(() => {
@@ -160,7 +159,9 @@ export function MessagesWorkspace() {
       "Notification",
       "Other",
       ...(rulesStatus?.rules
-        .filter((rule) => rule.enabled)
+        .filter(
+          (rule) => rule.enabled && rule.action !== "actions" && rule.label,
+        )
         .map((rule) => rule.label) ?? []),
       ...all.map((item) => item.ruleLabel ?? "").filter(Boolean),
     ]),
@@ -300,8 +301,10 @@ export function MessagesWorkspace() {
   };
   const activeConversation =
     selected && (all.find((item) => item.id === selected.id) ?? selected);
+  const { container, statuses } = useVisiblePresence(items, activeConversation);
   return (
     <section
+      ref={container}
       aria-label="Unified messages"
       onKeyDown={keyboard}
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
@@ -364,7 +367,10 @@ export function MessagesWorkspace() {
             {status.error ||
               "Connect your messaging apps directly or through Beeper to see your conversations here."}
           </p>
-          <Button variant="outline" onClick={() => setSettings(true)}>
+          <Button
+            variant="outline"
+            onClick={() => router.push("/settings?section=messages")}
+          >
             {status.configured ? "Check connection" : "Connect accounts"}
           </Button>
         </div>
@@ -408,7 +414,7 @@ export function MessagesWorkspace() {
                   className="size-8 shrink-0 rounded-lg"
                   aria-label="Messages settings"
                   title="Messages settings"
-                  onClick={() => setSettings(true)}
+                  onClick={() => router.push("/settings?section=messages")}
                 >
                   <Settings className="size-3.5" />
                 </Button>
@@ -479,12 +485,11 @@ export function MessagesWorkspace() {
                         <Button
                           variant="link"
                           size="sm"
-                          onClick={() => {
-                            const url = new URL(window.location.href);
-                            url.searchParams.set("connection", "direct");
-                            url.searchParams.set("network", "gmessages");
-                            window.history.replaceState(null, "", url);
-                          }}
+                          onClick={() =>
+                            router.push(
+                              "/settings?section=messages&connection=direct&network=gmessages",
+                            )
+                          }
                         >
                           Connect SMS
                         </Button>
@@ -507,6 +512,9 @@ export function MessagesWorkspace() {
                           <button
                             type="button"
                             aria-label={`${item.title}: ${item.preview}`}
+                            data-presence-rooms={JSON.stringify(
+                              presenceRooms(item).map((room) => room.id),
+                            )}
                             aria-current={
                               selected?.id === item.id ? "true" : undefined
                             }
@@ -565,6 +573,10 @@ export function MessagesWorkspace() {
                                   className="shrink-0 text-[10px]"
                                 />
                               )}
+                              <ConversationPresence
+                                conversation={item}
+                                statuses={statuses}
+                              />
                               <span
                                 className={`min-w-0 flex-1 truncate text-sm ${item.unread ? "font-semibold" : "font-medium"}`}
                               >
@@ -630,6 +642,7 @@ export function MessagesWorkspace() {
               <ConversationThread
                 key={conversationHistoryScope(activeConversation)}
                 conversation={activeConversation}
+                statuses={statuses}
                 onBack={() => setSelected(null)}
                 onSent={() => mutate()}
                 onForward={setForwarding}
@@ -642,23 +655,7 @@ export function MessagesWorkspace() {
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
-      <ConversationSettings
-        open={settings || Boolean(connectionTarget)}
-        target={connectionTarget}
-        onClose={() => {
-          setSettings(false);
-          if (!connectionTarget) return;
-          const url = new URL(window.location.href);
-          url.searchParams.delete("connection");
-          url.searchParams.delete("network");
-          window.history.replaceState(null, "", url);
-        }}
-        status={status}
-        onConnected={() => {
-          refreshStatus();
-          mutate();
-        }}
-      />
+
       {forwarding && (
         <ForwardMessageDialog
           message={forwarding}

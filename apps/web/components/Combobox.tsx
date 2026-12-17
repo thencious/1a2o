@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/command";
 import {
   Popover,
-  PopoverContent,
+  PickerContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 
@@ -48,19 +48,14 @@ export function Combobox(props: {
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-full p-0 sm:w-[500px]">
+      <PickerContent className="w-[var(--radix-popover-trigger-width)] sm:w-[min(31.25rem,calc(100vw-20px))]">
         <Command>
           <CommandInput
             placeholder="Search..."
             value={props.onSearch ? props.search : undefined}
             onValueChange={props.onSearch}
           />
-          <CommandList
-            onWheelCapture={(e: React.WheelEvent<HTMLDivElement>) => {
-              e.preventDefault();
-              e.currentTarget.scrollTop += e.deltaY;
-            }}
-          >
+          <CommandList>
             {loading && (
               <CommandLoading>
                 <div className="flex items-center justify-center">
@@ -98,7 +93,7 @@ export function Combobox(props: {
             ) : null}
           </CommandList>
         </Command>
-      </PopoverContent>
+      </PickerContent>
     </Popover>
   );
 }

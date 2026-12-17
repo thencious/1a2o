@@ -6,10 +6,15 @@ import { TabSelect } from "@/components/TabSelect";
 import { History } from "@/app/(app)/[emailAccountId]/assistant/History";
 import { Process } from "@/app/(app)/[emailAccountId]/assistant/Process";
 import { SettingsTab } from "@/app/(app)/[emailAccountId]/assistant/settings/SettingsTab";
-import { RulesTab } from "@/app/(app)/[emailAccountId]/assistant/RulesTabNew";
 import { useInfiniteMessages } from "@/hooks/useMessages";
 import { LocalRulesPanel } from "./LocalRulesPanel";
-import { TaskRulesPanel } from "./TaskRulesPanel";
+import { WorkflowPanel } from "./WorkflowPanel";
+import {
+  domainSchema,
+  domains,
+  domainNames,
+  type Domain,
+} from "@/utils/automation/workspace";
 
 const automationTabs = ["rules", "test", "history", "settings"] as const;
 export type AutomationTab = (typeof automationTabs)[number];
@@ -35,7 +40,11 @@ const tabOptions = [
   },
 ] satisfies { id: AutomationTab; label: string }[];
 
-export function AutomationTabs() {
+export function AutomationTabs({
+  mailHeader,
+}: {
+  mailHeader?: React.ReactNode;
+}) {
   const [domain, setDomain] = useQueryState("domain", {
     defaultValue: "mail",
     history: "push",
@@ -44,60 +53,66 @@ export function AutomationTabs() {
     defaultValue: defaultTab,
     history: "push",
   });
-  const selectedDomain =
-    domain === "messages" || domain === "calendars" || domain === "tasks"
-      ? domain
-      : "mail";
+  const selectedDomain = domainSchema.safeParse(domain).data ?? "mail";
   const selectedTab = isAutomationTab(tab) ? tab : defaultTab;
+  const [historyFilter, setHistoryFilter] = useState<{
+    domain: Domain;
+    rule: string;
+  }>();
+  const changeTab = (value: AutomationTab) => {
+    setHistoryFilter(undefined);
+    setTab(value === defaultTab ? null : value);
+  };
   return (
     <>
+      {selectedDomain === "mail" ? (
+        mailHeader
+      ) : (
+        <h1 className="mb-4 text-xl font-semibold tracking-tight">Rules</h1>
+      )}
       <div
         role="group"
-        className="border-b border-border"
+        className="overflow-x-auto border-b border-border"
         aria-label="Rule domains"
       >
-        <TabSelect
-          options={[
-            { id: "mail", label: "Mail" },
-            { id: "messages", label: "Messages" },
-            { id: "calendars", label: "Calendars" },
-            { id: "tasks", label: "Tasks" },
-          ]}
+        <TabSelect<Domain>
+          className="w-max min-w-full whitespace-nowrap"
+          options={domains.map((id) => ({ id, label: domainNames[id] }))}
           selected={selectedDomain}
-          onSelect={(value: "mail" | "messages" | "calendars" | "tasks") =>
+          onSelect={(value: Domain) =>
             setDomain(value === "mail" ? null : value)
           }
         />
       </div>
-      {selectedDomain === "tasks" ? (
-        <>
-          <div className="border-b border-neutral-200 pt-2">
-            <TabSelect
-              options={[{ id: "rules", label: "Rules" }]}
-              selected="rules"
-              onSelect={() => setTab(null)}
-            />
-          </div>
-          <div className="mt-2 mb-10">
-            <TaskRulesPanel />
-          </div>
-        </>
-      ) : selectedDomain === "mail" ? (
+      {selectedDomain === "mail" ? (
         <MailAutomationTabs />
       ) : (
         <>
-          <AutomationTabNav
-            selected={selectedTab}
-            onSelect={(value) => setTab(value === defaultTab ? null : value)}
-          />
-          <div className="mt-2 mb-10">
-            <LocalRulesPanel
-              key={selectedDomain}
+          <AutomationTabNav selected={selectedTab} onSelect={changeTab} />
+          <div className="mt-4 mb-10 space-y-7" key={selectedDomain}>
+            {selectedTab !== "rules" &&
+              (selectedDomain === "messages" ||
+                selectedDomain === "calendars") && (
+                <LocalRulesPanel
+                  domain={selectedDomain}
+                  tab={selectedTab}
+                  historyFilter={
+                    historyFilter?.domain === selectedDomain
+                      ? historyFilter.rule
+                      : undefined
+                  }
+                />
+              )}
+            <WorkflowPanel
               domain={selectedDomain}
               tab={selectedTab}
-              onTabChange={(value) =>
-                setTab(value === defaultTab ? null : value)
-              }
+              onHistory={(rule) => {
+                setHistoryFilter({
+                  domain: selectedDomain,
+                  rule: `rule:${rule}`,
+                });
+                setTab("history");
+              }}
             />
           </div>
         </>
@@ -125,11 +140,11 @@ function MailAutomationTabs() {
     <>
       <AutomationTabNav selected={selectedTab} onSelect={onSelect} />
 
-      <div className="mt-2 mb-10">
-        {selectedTab === "rules" && <RulesTab />}
+      <div className="mt-2 mb-10 space-y-7">
         {selectedTab === "settings" && <SettingsTab />}
         {selectedTab === "test" && <Process />}
         {selectedTab === "history" && <History />}
+        <WorkflowPanel domain="mail" tab={selectedTab} />
       </div>
     </>
   );
@@ -166,7 +181,7 @@ function AutomationTabNav({
   onSelect: (tab: AutomationTab) => void;
 }) {
   return (
-    <div className="border-b border-neutral-200 pt-2">
+    <div className="overflow-x-auto border-b border-border pt-2">
       <TabSelect options={tabOptions} selected={selected} onSelect={onSelect} />
     </div>
   );

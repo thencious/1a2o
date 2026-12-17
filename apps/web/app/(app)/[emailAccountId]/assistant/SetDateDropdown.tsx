@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
   Popover,
-  PopoverContent,
+  PickerContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 
@@ -41,9 +41,13 @@ export function SetDateDropdown({
           <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PickerContent
+        className="h-auto w-auto overflow-y-auto overscroll-contain"
+        align="start"
+      >
         <Calendar
           mode="single"
+          fixedWeeks
           captionLayout="dropdown-buttons"
           fromYear={2000}
           toDate={new Date()}
@@ -54,7 +58,7 @@ export function SetDateDropdown({
           }
           initialFocus
         />
-      </PopoverContent>
+      </PickerContent>
     </Popover>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { addDays, addHours, format } from "date-fns";
+import { addDays, addMinutes, format } from "date-fns";
 import {
   Dialog,
   DialogContent,
@@ -53,7 +53,11 @@ function MonthEventForm({
   event,
   copyOf,
   day,
+  initialContent,
   initialHour = 9,
+  duration = 60,
+  initialAllDay = false,
+  deletePrompt = false,
   onClose,
   onSaved,
   onCopy,
@@ -64,7 +68,11 @@ function MonthEventForm({
   event?: MonthEvent;
   copyOf?: MonthEvent;
   day: Date;
+  initialContent?: { title: string; description: string };
   initialHour?: number;
+  duration?: number;
+  initialAllDay?: boolean;
+  deletePrompt?: boolean;
   onClose: () => void;
   onSaved: () => void;
   onCopy: (event: MonthEvent) => void;
@@ -103,18 +111,24 @@ function MonthEventForm({
       day.getFullYear(),
       day.getMonth(),
       day.getDate(),
-      initialHour,
+      Math.floor(initialHour),
+      Math.round((initialHour % 1) * 60),
     );
     return {
       calendarKey,
       title:
+        initialContent?.title ??
         draft?.title ??
         (copyOf ? `${copyOf.title} (copy)` : (event?.title ?? "")),
-      description: draft?.description ?? source?.description ?? "",
+      description:
+        initialContent?.description ??
+        draft?.description ??
+        source?.description ??
+        "",
       location: draft?.location ?? source?.location ?? "",
       conference:
         draft?.conference ?? ("none" as "none" | "google_meet" | "zoom"),
-      allDay: source?.allDay ?? false,
+      allDay: source?.allDay ?? initialAllDay,
       guests: draft?.guests.join(", ") ?? event?.guests.join(", ") ?? "",
       start: draft
         ? draft.start
@@ -124,7 +138,9 @@ function MonthEventForm({
           ? source.allDay
             ? source.start
             : format(new Date(source.start), "yyyy-MM-dd'T'HH:mm")
-          : format(initialStart, "yyyy-MM-dd'T'HH:mm"),
+          : initialAllDay
+            ? _date
+            : format(initialStart, "yyyy-MM-dd'T'HH:mm"),
       end: draft
         ? draft.end
           ? format(new Date(draft.end), "yyyy-MM-dd'T'HH:mm")
@@ -136,12 +152,14 @@ function MonthEventForm({
                 "yyyy-MM-dd",
               )
             : format(new Date(source.end), "yyyy-MM-dd'T'HH:mm")
-          : format(addHours(initialStart, 1), "yyyy-MM-dd'T'HH:mm"),
+          : initialAllDay
+            ? _date
+            : format(addMinutes(initialStart, duration), "yyyy-MM-dd'T'HH:mm"),
     };
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(deletePrompt);
   const calendar = calendars.find((item) => item.id === form.calendarKey);
   const editable = event
     ? event.editable && Boolean(event.etag)
@@ -301,7 +319,20 @@ function MonthEventForm({
             ))}
           </div>
         )}
-        <form onSubmit={save} className="space-y-4">
+        <form
+          onKeyDown={(e) => {
+            if (
+              (e.metaKey || e.ctrlKey) &&
+              (e.key === "Enter" || e.key.toLowerCase() === "s")
+            ) {
+              e.preventDefault();
+              if (editable && !busy && !confirmDelete)
+                e.currentTarget.requestSubmit();
+            }
+          }}
+          onSubmit={save}
+          className="space-y-4"
+        >
           <fieldset
             disabled={busy || !editable}
             className="space-y-4 disabled:opacity-80"
@@ -463,7 +494,7 @@ function MonthEventForm({
           )}
           {!editable && (
             <a
-              href="/settings#calendar-settings"
+              href="/settings?section=calendars#calendar-settings"
               className="block text-sm text-muted-foreground underline"
             >
               Calendar connection settings

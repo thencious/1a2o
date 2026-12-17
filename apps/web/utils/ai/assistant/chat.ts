@@ -1,3 +1,4 @@
+import { actionModel } from "@/utils/ai-routing/dispatch";
 import { tool, type JSONValue, type ModelMessage } from "ai";
 import { z } from "zod";
 import type { Logger } from "@/utils/logger";
@@ -51,7 +52,6 @@ import { getAssistantChatProvider } from "./chat-provider-shared";
 import { LlmUseCase } from "@/utils/llms/use-cases";
 import { isIntegrationActionEnabledForUserId } from "@/utils/integration-action.server";
 import { trimStaleToolResults } from "@/utils/ai/assistant/trim-stale-tool-results";
-import { chatGPTModel } from "@/utils/chatgpt/service";
 import { zenroTools } from "./zenro-tools";
 
 export const maxDuration = 800;
@@ -87,6 +87,7 @@ export async function aiProcessAssistantChat({
   chatHasHistory,
   memories,
   inboxStats,
+  slashCommand,
   responseSurface = "web",
   supportsInlineEmailCards = false,
   messagingPlatform,
@@ -108,6 +109,7 @@ export async function aiProcessAssistantChat({
   chatHasHistory?: boolean;
   memories?: { content: string; date: string }[];
   inboxStats?: { total: number; unread: number } | null;
+  slashCommand?: boolean;
   responseSurface?: "web" | "messaging";
   supportsInlineEmailCards?: boolean;
   messagingPlatform?: MessagingPlatform;
@@ -386,15 +388,20 @@ export async function aiProcessAssistantChat({
     systemPrompt: system,
   });
 
+  const action =
+    slashCommand || messageCommand ? "AI slash command" : "assistant-chat";
   const result = toolCallAgentStream({
-    modelOverride:
-      responseSurface === "web" ? await chatGPTModel(user.userId) : undefined,
+    modelOverride: await actionModel(
+      user.userId,
+      action,
+      responseSurface === "web",
+    ),
     userAi: user.user,
     userId: user.userId,
     emailAccountId,
     userEmail: user.email,
     useCase: LlmUseCase.AssistantChat,
-    usageLabel: "assistant-chat",
+    usageLabel: action,
     promptHardening: { trust: "untrusted", level: "full" },
     providerOptions: getChatProviderOptionsForCaching({ chatId }),
     messages: messagesWithCacheControl,

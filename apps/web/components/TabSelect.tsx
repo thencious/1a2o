@@ -21,6 +21,7 @@ const tabSelectButtonVariants = cva("p-4 transition-colors duration-75", {
     variant: {
       default:
         "text-content-subtle data-[selected=true]:text-content-emphasis data-[selected=false]:hover:text-content-default",
+      pill: "rounded-md px-3 py-2 data-[selected=true]:bg-card data-[selected=true]:font-medium data-[selected=true]:text-foreground data-[selected=false]:hover:bg-muted",
       accent:
         "text-content-subtle transition-[color,font-weight] data-[selected=true]:text-blue-600 data-[selected=false]:hover:text-content-default data-[selected=true]:font-medium",
     },
@@ -35,6 +36,7 @@ const tabSelectIndicatorVariants = cva("absolute bottom-0 w-full", {
     variant: {
       default: "text-bg-inverted",
       accent: "text-blue-600",
+      pill: "",
     },
   },
   defaultVariants: {
@@ -83,12 +85,13 @@ export function TabSelect<T extends string>({
                     ? ""
                     : "text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:dark:text-gray-300",
                 )}
+                aria-pressed={href ? undefined : isSelected}
                 data-selected={isSelected}
               >
                 {label}
                 {target === "_blank" && <ArrowUpRight className="size-2.5" />}
               </button>
-              {isSelected && (
+              {isSelected && variant !== "pill" && (
                 <motion.div
                   layoutId="indicator"
                   transition={{

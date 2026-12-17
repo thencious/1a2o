@@ -329,6 +329,7 @@ export const POST = withEmailAccount("chat", async (request) => {
       visibleTextProduced: false,
     };
     const result = await aiProcessAssistantChat({
+      slashCommand: !!data.sourceContext,
       messages: modelMessages,
       conversationMessagesForMemory: conversationModelMessages,
       emailAccountId,

@@ -5,7 +5,12 @@ import {
   useRef,
   useState,
 } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
+import {
+  outboxKey,
+  stageOutgoingHistory,
+  type OutgoingMessage,
+} from "@/utils/beeper/message-delivery";
 import {
   mergeHistoryMessages,
   nextHistoryCursor,
@@ -19,6 +24,7 @@ export function useMessageHistory(
   scope: string,
   read: (url: string, signal: AbortSignal) => Promise<MessagePage>,
 ) {
+  const { cache } = useSWRConfig();
   const { data: history, mutate } = useSWR<MessageHistory>(
     ["message-history", url, scope],
     null,
@@ -59,7 +65,14 @@ export function useMessageHistory(
             olderCursor: current.olderCursor,
             olderCursors: current.olderCursors,
           }),
-          items: mergeHistoryMessages(current?.items ?? [], recent.items),
+          items: mergeHistoryMessages(
+            current?.items ?? [],
+            stageOutgoingHistory(
+              current?.items ?? [],
+              recent.items,
+              (cache.get(outboxKey)?.data ?? []) as OutgoingMessage[],
+            ),
+          ),
         }),
         { revalidate: false },
       );
@@ -69,7 +82,7 @@ export function useMessageHistory(
     } finally {
       if (refreshRequest.current === request) refreshRequest.current = null;
     }
-  }, [mutate, readPage]);
+  }, [cache, mutate, readPage]);
 
   useEffect(() => {
     if (!olderRequest.current) setLoadingOlder(false);

@@ -16,7 +16,6 @@ import {
   conversationOutgoingMessages,
   conversationSendOperationIds,
   conversationViewToThreadResponse,
-  missingConversationBodyIds,
   requestMissingMessageContent,
 } from "@/utils/mail-engine/conversation-thread";
 
@@ -77,13 +76,23 @@ export function useThread(
     options?.foreground && id && emailAccountId
       ? JSON.stringify([emailAccountId, id])
       : null;
-  const newestMessage = view?.messages.findLast(
-    (message) => !message.metadata.roles.includes("draft"),
+  const visibleMessages = useMemo(
+    () =>
+      view?.messages.filter(
+        (message) => includeDrafts || !message.metadata.roles.includes("draft"),
+      ) ?? [],
+    [includeDrafts, view],
   );
-  const needsBody = Boolean(
-    newestMessage && newestMessage.content.status !== "available",
+  const missingBodies = useMemo(
+    () =>
+      new Set(
+        visibleMessages.flatMap(({ content, key }) =>
+          content.status === "available" ? [] : [key.messageId],
+        ),
+      ),
+    [visibleMessages],
   );
-  const needsConversation = Boolean(foregroundKey && !view?.messages.length);
+  const needsConversation = Boolean(foregroundKey && !visibleMessages.length);
   const [waitingConversation, setWaitingConversation] = useState<string>();
   useEffect(() => {
     if (!needsConversation || !foregroundKey) return;
@@ -93,10 +102,22 @@ export function useThread(
   }, [foregroundKey, needsConversation]);
   const loadForeground =
     foregroundKey &&
-    (needsBody || (needsConversation && waitingConversation === foregroundKey));
-  const { data: remote, error: remoteError } = useSWR(
+    (missingBodies.size > 0 ||
+      (needsConversation && waitingConversation === foregroundKey));
+  const {
+    data: remote,
+    error: remoteError,
+    mutate: refreshRemote,
+    isValidating: readingRemote,
+  } = useSWR(
     loadForeground
-      ? (["foreground-thread", emailAccountId, id!] as const)
+      ? ([
+          "foreground-thread",
+          emailAccountId,
+          id!,
+          !!includeDrafts,
+          visibleMessages.at(-1)?.key.messageId ?? "",
+        ] as const)
       : null,
     readForegroundThread,
     {
@@ -124,25 +145,22 @@ export function useThread(
     if (!id || !view) return;
     return conversationViewToThreadResponse(view, { includeDrafts });
   }, [id, includeDrafts, view]);
-  const missingBodies = useMemo(
-    () => (view ? missingConversationBodyIds(view) : new Set<string>()),
-    [view],
-  );
   const { data, missingBodyIds } = useMemo(() => {
     if (!remote) return { data: localData, missingBodyIds: missingBodies };
-    if (!view?.messages.length)
+    if (!localData?.thread.messages.length)
       return { data: remote, missingBodyIds: new Set<string>() };
-    if (!localData) return { data: undefined, missingBodyIds: missingBodies };
-    const messageId = newestMessage?.key.messageId;
-    const body = remote.thread.messages.find((item) => item.id === messageId);
-    if (!body || !messageId || !missingBodies.has(messageId))
-      return { data: localData, missingBodyIds: missingBodies };
+    const providerMessages = new Map(
+      remote.thread.messages.map((message) => [message.id, message]),
+    );
     const remaining = new Set(missingBodies);
-    remaining.delete(messageId);
     const messages = localData.thread.messages.map((message) => {
-      if (message.id !== messageId) return message;
+      if (!remaining.has(message.id)) return message;
+      const body = providerMessages.get(message.id);
+      if (!body) return message;
+      remaining.delete(message.id);
       return {
         ...message,
+        headers: { ...message.headers, ...body.headers },
         textHtml: body.textHtml,
         textPlain: body.textPlain,
         inline: body.inline,
@@ -150,30 +168,28 @@ export function useThread(
         isMeetingInvitation: body.isMeetingInvitation,
       };
     });
+    if (remaining.size === missingBodies.size)
+      return { data: localData, missingBodyIds: missingBodies };
     return {
       data: { thread: { ...localData.thread, messages } },
       missingBodyIds: remaining,
     };
-  }, [
-    localData,
-    missingBodies,
-    newestMessage?.key.messageId,
-    remote,
-    view?.messages.length,
-  ]);
+  }, [localData, missingBodies, remote]);
 
   const mutate = useCallback(async () => {
-    if (!client || !emailAccountId) return data;
-    await client.requestSync([emailAccountId]);
-    if (view) {
-      await Promise.all(
-        view.messages.map((message) =>
-          client.ensureMessageContent(message.key),
-        ),
-      );
-    }
+    await Promise.all([
+      loadForeground ? refreshRemote() : undefined,
+      client && emailAccountId
+        ? client.requestSync([emailAccountId])
+        : undefined,
+      ...(client && view
+        ? view.messages.map((message) =>
+            client.ensureMessageContent(message.key),
+          )
+        : []),
+    ]);
     return data;
-  }, [client, data, emailAccountId, view]);
+  }, [client, data, emailAccountId, loadForeground, refreshRemote, view]);
 
   const awaitingForeground = needsConversation && !remote && !remoteError;
   const isLoading =
@@ -186,11 +202,17 @@ export function useThread(
   // Kept referentially stable so a memoized reader only re-renders when the
   // conversation actually changes.
   const error = useMemo(() => conversationQueryError(errorCode), [errorCode]);
+  const bodyLoadFailed =
+    !!loadForeground &&
+    !readingRemote &&
+    !!(remoteError || remote) &&
+    missingBodyIds.size > 0;
   const loadingMore = snapshot.refreshing && pageSize > CONVERSATION_PAGE_SIZE;
   const localAvailability = useMemo(() => {
     if (!data || !view) return;
     return {
       missingBodyIds,
+      bodyLoadFailed,
       outgoing: conversationOutgoingMessages(view),
       sendOperationIds: conversationSendOperationIds(view),
       hasMore: Boolean(view.nextPage),
@@ -202,7 +224,16 @@ export function useThread(
           pageSize: pageSize + CONVERSATION_PAGE_SIZE,
         }),
     };
-  }, [data, emailAccountId, id, loadingMore, missingBodyIds, pageSize, view]);
+  }, [
+    bodyLoadFailed,
+    data,
+    emailAccountId,
+    id,
+    loadingMore,
+    missingBodyIds,
+    pageSize,
+    view,
+  ]);
 
   return {
     data,
@@ -214,15 +245,26 @@ export function useThread(
   };
 }
 
-async function readForegroundThread([, emailAccountId, id]: readonly [
+async function readForegroundThread([
+  ,
+  emailAccountId,
+  id,
+  includeDrafts,
+]: readonly [
   string,
   string,
+  string,
+  boolean,
   string,
 ]): Promise<ThreadResponse> {
-  const response = await fetch(`/api/threads/${encodeURIComponent(id)}`, {
-    headers: { [EMAIL_ACCOUNT_HEADER]: emailAccountId },
-    signal: AbortSignal.timeout(10_000),
-  });
+  const url = `/api/threads/${encodeURIComponent(id)}`;
+  const response = await fetch(
+    includeDrafts ? `${url}?includeDrafts=true` : url,
+    {
+      headers: { [EMAIL_ACCOUNT_HEADER]: emailAccountId },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
   if (!response.ok) throw new Error("Could not fetch the email.");
   return response.json();
 }

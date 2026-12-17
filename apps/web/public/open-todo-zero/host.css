@@ -173,75 +173,6 @@ body.todo-section-resizing * {
   margin: 0;
   line-height: 20px;
 }
-.detail-topline {
-  flex-shrink: 0;
-  gap: 8px;
-  min-height: 28px;
-  margin-bottom: 8px;
-}
-.detail-title {
-  height: 28px;
-  padding: 0;
-  line-height: 28px;
-}
-.detail-complete {
-  box-sizing: border-box;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: #bbb;
-  cursor: pointer;
-}
-.detail-topline .note-meta {
-  flex-shrink: 0;
-  gap: 6px;
-}
-.detail-topline #estimate-label {
-  max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.detail-topline select {
-  height: 28px;
-  padding: 3px 6px;
-}
-.deadline-fields {
-  gap: 6px;
-  min-height: 28px;
-  margin-bottom: 8px;
-}
-.deadline-fields label {
-  flex-shrink: 0;
-  gap: 4px;
-  min-width: 0;
-}
-.deadline-fields input {
-  box-sizing: border-box;
-  height: 28px;
-  min-height: 28px;
-  padding: 3px 4px;
-}
-.deadline-fields input[type="date"] {
-  width: 101px;
-}
-.deadline-fields input[type="time"] {
-  width: 108px;
-}
-.deadline-fields .icon-button {
-  width: 28px;
-  height: 28px;
-}
-.deadline-fields .notes-actions {
-  flex-shrink: 0;
-  gap: 4px;
-  align-items: center;
-}
-#deadline-feedback:empty,
-#ai-result-status:empty {
-  display: none;
-}
 .toastui-editor-defaultUI-toolbar {
   box-sizing: border-box;
   display: flex;
@@ -301,29 +232,6 @@ body.todo-section-resizing * {
   height: 16px;
 }
 
-.deadline-fields .note-meta {
-  display: flex;
-  flex-shrink: 0;
-  gap: 6px;
-  align-items: center;
-}
-.note-meta select {
-  box-sizing: border-box;
-  height: 28px;
-  padding: 3px 6px;
-}
-.note-meta #estimate-label {
-  max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.detail-topline .notes-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 4px;
-  align-items: center;
-}
 :is(.zenro-notes, .zenro-tasks)
   .toastui-editor-defaultUI-toolbar
   .toastui-editor-toolbar-icons {
@@ -490,4 +398,346 @@ body.todo-section-resizing * {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 18px;
+}
+
+/* Task editor sizing follows the draggable pane, independent of the window. */
+.zenro-tasks .detail-pane {
+  container: task / inline-size;
+  padding: 16px clamp(12px, 1.6vw, 24px) 10px;
+}
+.zenro-tasks #detail-content {
+  flex: 1 0 auto;
+  height: 100%;
+  min-height: min-content;
+  max-height: none;
+}
+.detail-topline,
+.task-properties {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.detail-topline {
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.detail-complete {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 8px 6px 0 0;
+  accent-color: #ddd;
+  cursor: pointer;
+}
+.detail-title {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 110px;
+  padding: 2px 0;
+  margin: 0;
+  resize: none;
+  field-sizing: content;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #f1f1f1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  scrollbar-width: thin;
+}
+.detail-title:focus-visible {
+  box-shadow: 0 1px #666;
+}
+.detail-complete:checked + .detail-title {
+  color: #aaa;
+  text-decoration: line-through;
+}
+.task-tool,
+.task-pill,
+.task-estimate {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: #c0c0c0;
+  white-space: nowrap;
+  border-radius: 9px;
+}
+.task-tool:hover:not(:disabled),
+.task-tool[aria-pressed="true"] {
+  color: #fafafa;
+  background: #383838;
+}
+#delete-task:hover {
+  color: #ff9995;
+  background: #49302f;
+}
+.task-tool:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.task-properties {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.task-pill {
+  height: 30px;
+  padding: 0 10px;
+  font-weight: 500;
+  color: #e2e2e2;
+  cursor: pointer;
+  background: #343434;
+}
+.task-pill:hover {
+  background: #404040;
+}
+.priority-picker {
+  position: relative;
+  padding: 0;
+}
+.priority-picker svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.priority-picker .caret {
+  right: 8px;
+  left: auto;
+  width: 13px;
+  height: 13px;
+}
+.priority-picker select {
+  width: auto;
+  height: 100%;
+  padding: 0 26px 0 32px;
+  appearance: none;
+  field-sizing: content;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+}
+.priority-picker option {
+  color: #eee;
+  background: #303030;
+}
+.priority-picker:has([value="urgent"]:checked),
+#update-ai.has-error {
+  color: #ffaaa4;
+}
+.task-pill.is-overdue {
+  color: #ffb3ac;
+  background: #49302f;
+}
+.task-pill.is-overdue:hover {
+  background: #593634;
+}
+.task-estimate {
+  padding: 0 4px;
+  color: #b9b9b9;
+}
+#update-ai {
+  margin-left: auto;
+}
+#update-ai[aria-busy="true"] {
+  cursor: wait;
+}
+.zenro-tasks .editor-box {
+  min-height: 200px;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.zenro-tasks .notes-footer {
+  padding-inline: 4px;
+  font-size: 11px;
+  color: #a2a2a2;
+}
+.zenro-tasks .toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-icons {
+  border-radius: 8px;
+}
+#task-editor-actions #source-toggle {
+  flex: none;
+  width: auto;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  color: #c0c0c0;
+  border: 0;
+  border-radius: 8px;
+}
+#task-editor-actions #source-toggle[aria-pressed="true"] {
+  color: #fff;
+  background: #414141;
+}
+#task-editor-actions #source-toggle:not([aria-pressed="true"]):not(:hover) {
+  background: transparent;
+}
+#back-to-tasks {
+  display: none;
+}
+@container task (max-width: 475px) {
+  .detail-title {
+    font-size: 18px;
+    padding-block: 4px;
+  }
+  #add-to-notes span,
+  #update-ai span,
+  #source-toggle span,
+  .priority-picker svg:first-child {
+    display: none;
+  }
+  #update-ai[aria-busy="true"] svg {
+    box-sizing: border-box;
+    border: 2px solid #777;
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: task-estimating 900ms linear infinite;
+  }
+  #update-ai[aria-busy="true"] path {
+    display: none;
+  }
+  .task-properties {
+    gap: 5px;
+  }
+  #edit-deadline {
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .priority-picker select {
+    padding-left: 9px;
+  }
+  .task-estimate {
+    padding: 0;
+    gap: 4px;
+  }
+  .zenro-tasks .toastui-editor-defaultUI-toolbar {
+    padding-inline: 4px;
+  }
+  .zenro-tasks
+    .toastui-editor-defaultUI-toolbar
+    .toastui-editor-toolbar-divider {
+    margin-inline: 3px;
+  }
+  .zenro-tasks .toastui-editor-defaultUI-toolbar .toastui-editor-toolbar-icons {
+    flex-basis: clamp(23px, 8.5cqi, 32px);
+    width: clamp(23px, 8.5cqi, 32px);
+  }
+  #task-editor-actions {
+    padding-left: 0;
+  }
+  .task-estimate svg {
+    display: none;
+  }
+}
+@keyframes task-estimating {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #update-ai[aria-busy="true"] svg {
+    animation: none;
+  }
+}
+@container task (max-width: 345px) {
+  .task-properties > * {
+    font-size: 11px;
+  }
+  .zenro-tasks .toastui-editor-toolbar-divider {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .zenro-tasks .detail-pane.mobile-open {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    overflow-y: auto;
+    border: 0;
+  }
+  .zenro-tasks #back-to-tasks {
+    display: inline-flex;
+    margin-left: -6px;
+  }
+}
+#deadline-dialog {
+  width: min(370px, calc(100vw - 24px));
+  padding: 20px;
+  background: var(--surface);
+  border-color: #444;
+  border-radius: 18px;
+}
+#deadline-heading {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.date-presets,
+.deadline-inputs,
+.deadline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.date-presets {
+  margin-top: 14px;
+}
+#deadline-dialog label {
+  flex: 1 0 139px;
+  font-size: 12px;
+}
+#deadline-dialog input,
+#deadline-dialog button {
+  padding: 7px 10px;
+  font-size: 13px;
+  border: 0;
+  border-radius: 9px;
+}
+#deadline-dialog input {
+  min-height: 37px;
+  background: #1c1c1c;
+}
+#deadline-dialog button {
+  font-weight: 500;
+  background: #393939;
+}
+#deadline-dialog button:hover {
+  background: #484848;
+}
+.deadline-actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+#deadline-dialog #deadline-clear {
+  margin-right: auto;
+  color: #ffa9a3;
+  background: transparent;
+}
+#deadline-dialog #deadline-clear:hover {
+  background: #49302f;
+}
+#deadline-dialog button[type="submit"] {
+  padding-inline: 17px;
+  color: #202020;
+  background: #eee;
+}
+#deadline-dialog button[type="submit"]:hover {
+  background: white;
+}
+#deadline-feedback {
+  color: #ffb3ac;
 }

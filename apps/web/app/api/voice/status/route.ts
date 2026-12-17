@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { withEmailAccount } from "@/utils/middleware";
 import { getEmailAccountWithAi } from "@/utils/user/get";
-import { getVoiceStatus } from "@/utils/voice/runtime";
+import { toVoiceStatus } from "@/utils/voice/factory";
+import { actionVoiceRuntime, getVoiceStatus } from "@/utils/voice/runtime";
 
 export type GetVoiceStatusResponse = Awaited<ReturnType<typeof getData>>;
 
@@ -13,5 +14,18 @@ export const GET = withEmailAccount("voice/status", async (request) => {
 
 async function getData({ emailAccountId }: { emailAccountId: string }) {
   const user = await getEmailAccountWithAi({ emailAccountId });
-  return getVoiceStatus(user?.user);
+  if (!user) return getVoiceStatus();
+  const [stt, tts, live] = await Promise.all(
+    ["Voice dictation", "Spoken reply", "Live voice"].map(async (action) =>
+      toVoiceStatus(await actionVoiceRuntime(user.userId, action, user.user)),
+    ),
+  );
+  return {
+    ...stt,
+    enabled: stt.enabled || tts.enabled || live.enabled,
+    synthesize: tts.synthesize,
+    ttsVoice: tts.ttsVoice,
+    live: live.live,
+    liveVoice: live.liveVoice,
+  };
 }

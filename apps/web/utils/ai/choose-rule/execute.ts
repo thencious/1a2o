@@ -36,12 +36,16 @@ type ActionFailure = {
 };
 
 export async function executeAct({
+  dispatch = runActionFunction,
+  onSkipped,
   client,
   executedRule,
   emailAccount,
   message,
   logger,
 }: {
+  dispatch?: typeof runActionFunction;
+  onSkipped?: () => void;
   client: EmailProvider;
   executedRule: ExecutedRuleWithActionItems;
   message: ParsedMessage;
@@ -75,6 +79,7 @@ export async function executeAct({
           error: null,
           logger: log,
         });
+        onSkipped?.();
         continue;
       }
 
@@ -85,7 +90,7 @@ export async function executeAct({
         });
       }
 
-      const actionResult = await runActionFunction({
+      const actionResult = await dispatch({
         client,
         email: message,
         action,
@@ -101,6 +106,7 @@ export async function executeAct({
           error: null,
           logger: log,
         });
+        onSkipped?.();
         continue;
       }
 

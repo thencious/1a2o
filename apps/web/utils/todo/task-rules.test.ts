@@ -29,13 +29,13 @@ it("compiles saved rules into the real calendar, urgency, analysis and reminder 
     true,
   );
 });
-it("preserves the required duplicate check and validates editable cutoff values", () => {
+it("allows retargeting duplicate review and validates editable cutoff values", () => {
   const rules = defaultTaskRules();
   expect(taskRuleList.safeParse(rules).success).toBe(true);
   expect(
     taskRuleList.safeParse(rules.filter((rule) => rule.id !== "duplicates"))
       .success,
-  ).toBe(false);
+  ).toBe(true);
   rules.find((rule) => rule.action === "tomorrow")!.value = 24;
   expect(taskRuleList.safeParse(rules).success).toBe(false);
 });

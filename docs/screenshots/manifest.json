@@ -109,9 +109,9 @@
     },
     {
       "file": "usage.png",
-      "sha256": "e64c1ca4286c00c16bf2f3ec555e82c0e0ba2b26e63154a6a077a3cd8a5bfd0b",
+      "sha256": "e40f10cfd3eb8a70e0f44aaf14aff0b3b0870d8c3c98c0e04b61428b1f9eba7f",
       "data": "fictional-fixture",
-      "navigation": "Composited desktop sidebar"
+      "navigation": "Rendered workspace sidebar with sample account"
     }
   ]
 }

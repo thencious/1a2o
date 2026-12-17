@@ -4,12 +4,13 @@ import { getEmailAccountWithAi } from "@/utils/user/get";
 import { assertHasAiAccess } from "@/utils/premium/limits";
 import { SafeError } from "@/utils/error";
 import { voiceErrorResponse } from "@/utils/voice/api-error";
-import { requireVoiceCapability } from "@/utils/voice/factory";
-import { LIVE_VOICE_INSTRUCTIONS } from "@/utils/voice/instructions";
 import {
-  getConfiguredVoiceProvider,
-  getVoiceRuntime,
-} from "@/utils/voice/runtime";
+  createVoiceProvider,
+  requireVoiceCapability,
+} from "@/utils/voice/factory";
+import { LIVE_VOICE_INSTRUCTIONS } from "@/utils/voice/instructions";
+import { trackOperation } from "@/utils/ai-usage/record";
+import { actionVoiceRuntime, voiceUsage } from "@/utils/voice/runtime";
 import { liveSessionBody } from "@/utils/voice/validation";
 
 export const maxDuration = 60;
@@ -36,20 +37,29 @@ export const POST = withEmailAccount("voice/live/session", async (request) => {
   }
 
   try {
-    const runtime = getVoiceRuntime(user.user);
-    const provider = getConfiguredVoiceProvider(user.user);
+    const runtime = await actionVoiceRuntime(
+      user.userId,
+      "Live voice",
+      user.user,
+    );
+    const provider = createVoiceProvider(runtime);
     const createLiveSession = requireVoiceCapability(provider, "live");
     request.logger.info("Creating live voice session", {
       historyCount: parsed.data.history?.length ?? 0,
       provider: provider.id,
     });
-    const session = await createLiveSession({
-      sdp: parsed.data.sdp,
-      instructions: LIVE_VOICE_INSTRUCTIONS,
-      voiceId: runtime.liveVoice,
-      history: parsed.data.history,
-      signal: request.signal,
-    });
+    const session = await trackOperation(
+      user.userId,
+      voiceUsage(runtime, "Live voice"),
+      () =>
+        createLiveSession({
+          sdp: parsed.data.sdp,
+          instructions: LIVE_VOICE_INSTRUCTIONS,
+          voiceId: runtime.liveVoice,
+          history: parsed.data.history,
+          signal: request.signal,
+        }),
+    );
     return NextResponse.json(session, { status: 201 });
   } catch (error) {
     return voiceErrorResponse(error, request.logger);

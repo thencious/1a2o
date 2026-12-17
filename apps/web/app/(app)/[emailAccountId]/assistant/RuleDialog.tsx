@@ -1,5 +1,6 @@
 "use client";
 
+import type { Trigger } from "@/utils/automation/workspace";
 import { useCallback, useMemo } from "react";
 import {
   Dialog,
@@ -22,6 +23,11 @@ interface RuleDialogProps {
   duplicateRule?: RulesResponse[number];
   editMode?: boolean;
   initialRule?: Partial<CreateRuleBody>;
+  onWorkspaceTrigger?: (
+    trigger: Trigger,
+    name: string,
+    prompt?: string,
+  ) => void;
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -53,6 +59,7 @@ export function RuleDialog({
   onClose,
   onSuccess,
   initialRule,
+  onWorkspaceTrigger,
   editMode = true,
 }: RuleDialogProps) {
   const handleSuccess = () => {
@@ -73,6 +80,7 @@ export function RuleDialog({
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent
+        data-slash-ignore=""
         className="max-h-[90vh] max-w-3xl overflow-y-auto"
         aria-describedby={undefined}
       >
@@ -104,6 +112,7 @@ export function RuleDialog({
             ) : (
               <RuleForm
                 key={dialogContentKey}
+                onWorkspaceTrigger={onWorkspaceTrigger}
                 rule={{
                   name: "",
                   conditions: [

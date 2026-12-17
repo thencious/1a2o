@@ -49,7 +49,7 @@ Google and Outlook calendars together in a month view, with distinct calendar co
 
 Overdue, Urgent, Important, and Unimportant sections, due dates, work estimates, and Markdown details. Completed tasks have their own view. Task analysis, reminder delivery, and calendar creation require configured services; these captures show saved sample results.
 
-![Tasks and detail editor](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/tasks.png)
+![Task priorities and a Markdown checklist in the detail pane](illustrations/task-detail-workspace.png)
 
 The analyzed task shows its deadline and 30-minute estimate in the detail pane.
 
@@ -79,7 +79,7 @@ An app-aware chat composer, model and thinking-level controls, account settings,
 
 ## Agents
 
-Reorderable agent panels with individual terminal sessions and collapsible schedulers. Each scheduled call has its own time and message. This feature is omitted from Android.
+Switch between CLI and Chat editors on the same conversation. The clock opens a panel’s schedule. **Agents → Scheduler** lets you review all queued prompts, edit their timing and model, or defer non-urgent work until the weekly reset approaches. The Agents tab is available on desktop.
 
 ![Agent panels and scheduler with sample terminal output](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/agents.png)
 
@@ -87,15 +87,15 @@ Reorderable agent panels with individual terminal sessions and collapsible sched
 
 ### Rules
 
-Mail, Messages, Calendars, and Tasks have separate rule areas. The Messages example shows the same rule-table pattern used for mail, including enabled switches, prompts, labels, and per-rule options.
+Mail, Messages, Calendars, Tasks, Notes, Agents and Contacts share the **Trigger → Prompt → Action** editor. A rule can start in one tab and act in another. Choose an event, typed text or a hotkey to trigger it.
 
 ![Messages rules](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/rules.png)
 
 ### AI usage
 
-OpenRouter usage by feature, hour, and day, with date navigation, retained history, and a detailed request log. Local rate-limit blocks are distinguished from attempts sent upstream. All numbers in this screenshot are simulated.
+Compare calls, tokens and provider-reported costs across OpenRouter, ChatGPT, Agents and voice services. Filter by provider or date, then inspect requests and local rate-limit blocks. All numbers are simulated. [AI actions and model choices](ai-actions.md)
 
-![AI usage and history](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/usage.png)
+![AI usage and history](screenshots/usage.png)
 
 ### Bulk Unsubscribe
 
@@ -132,6 +132,7 @@ Install the repository dependencies and build the web app so its current generat
 ```sh
 node scripts/screenshots/capture.mjs
 node scripts/screenshots/capture-tasks-notes.mjs
+node scripts/screenshots/illustrate-ai.mjs task-detail task-ai
 ```
 
 By default the harness launches headless Microsoft Edge. Set `SCREENSHOT_BROWSER=chrome` to use an installed Chrome channel. Pass feature names to the first command to capture a subset, for example `node scripts/screenshots/capture.mjs mail calendar messages`.

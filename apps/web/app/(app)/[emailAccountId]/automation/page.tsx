@@ -51,44 +51,47 @@ async function AutomationPage({
   return (
     <EmailLabelsProvider>
       <Suspense>
-        <PermissionsCheck />
-
         <PageWrapper>
-          <div className="flex items-center justify-between">
-            <div>
-              <PageHeader
-                title="AI Assistant"
-                video={{
-                  title: "Getting started with AI Personal Assistant",
-                  description:
-                    "Learn how to use the AI Personal Assistant to automatically label, archive, and more.",
-                  muxPlaybackId:
-                    "TYo3SIMdhg008x022H79400CxeRSiB6mLyuwHx8Szc00Rec",
-                }}
-              />
-            </div>
+          <AutomationTabs
+            mailHeader={
+              <>
+                <PermissionsCheck />
+                <div className="flex items-center justify-between">
+                  <div>
+                    <PageHeader
+                      title="Rules"
+                      video={{
+                        title: "Getting started with AI Personal Assistant",
+                        description:
+                          "Learn how to use the AI Personal Assistant to automatically label, archive, and more.",
+                        muxPlaybackId:
+                          "TYo3SIMdhg008x022H79400CxeRSiB6mLyuwHx8Szc00Rec",
+                      }}
+                    />
+                  </div>
 
-            <div className="ml-4">
-              <AIChatButton />
-            </div>
-          </div>
+                  <div className="ml-4">
+                    <AIChatButton />
+                  </div>
+                </div>
 
-          <AllRulesDisabledBanner />
+                <AllRulesDisabledBanner />
 
-          <DismissibleVideoCard
-            className="my-4"
-            icon={<SparklesIcon className="h-5 w-5" />}
-            title="Getting started with AI Assistant"
-            description="Learn how to use the AI Assistant to automatically label, archive, and more."
-            muxPlaybackId="TYo3SIMdhg008x022H79400CxeRSiB6mLyuwHx8Szc00Rec"
-            storageKey="ai-assistant-onboarding-video"
-            videoAnalytics={{
-              page: "automation",
-              surface: "dismissible_card",
-            }}
+                <DismissibleVideoCard
+                  className="my-4"
+                  icon={<SparklesIcon className="h-5 w-5" />}
+                  title="Getting started with AI Assistant"
+                  description="Learn how to use the AI Assistant to automatically label, archive, and more."
+                  muxPlaybackId="TYo3SIMdhg008x022H79400CxeRSiB6mLyuwHx8Szc00Rec"
+                  storageKey="ai-assistant-onboarding-video"
+                  videoAnalytics={{
+                    page: "automation",
+                    surface: "dismissible_card",
+                  }}
+                />
+              </>
+            }
           />
-
-          <AutomationTabs />
         </PageWrapper>
       </Suspense>
     </EmailLabelsProvider>

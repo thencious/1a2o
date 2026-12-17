@@ -94,7 +94,7 @@ export function MobileDevicesSettings() {
     }
   };
   return (
-    <section id="android" className="space-y-4 rounded-lg border p-4">
+    <section id="android" className="space-y-4 rounded-lg border bg-card p-4">
       <div className="flex items-center gap-2">
         <Smartphone className="size-5" />
         <h2 className="font-semibold">Android</h2>

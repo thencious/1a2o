@@ -1,6 +1,8 @@
 import {
   canonicalizeQuery,
   mailboxViewSchema,
+  mailboxCountsViewSchema,
+  type MailboxCountsView,
   type ConversationQuery,
   type MailboxView,
 } from "@inboxzero/mail-core/queries";
@@ -8,6 +10,8 @@ import { clearConversationPreviews } from "./conversation-view-cache";
 
 const PREFIX = "inbox-zero:mail-preview:v1:";
 const COUNT_PREFIX = "inbox-zero:mail-tag-counts:v1:";
+const SIDEBAR_PREFIX = "1a2o:sidebar-counts:v1:";
+const sidebarCounts = new Map<string, MailboxCountsView>();
 const MAX_ENTRIES = 8;
 const MAX_ROWS = 50;
 const MAX_BYTES = 250_000;
@@ -90,13 +94,15 @@ export function clearMailboxPreviews(accountId?: string) {
   if (accountId) blockedAccounts.add(accountId);
   else blocked = true;
   parsed.clear();
+  sidebarCounts.clear();
   if (typeof window === "undefined") return;
   try {
-    for (const key of [...previewKeys(), ...previewKeys(COUNT_PREFIX)]) {
-      const prefix = key.startsWith(COUNT_PREFIX) ? COUNT_PREFIX : PREFIX;
-      const query = JSON.parse(key.slice(prefix.length)) as ConversationQuery;
-      if (!accountId || query.accountIds.includes(accountId))
-        window.localStorage.removeItem(key);
+    for (const prefix of [PREFIX, COUNT_PREFIX, SIDEBAR_PREFIX]) {
+      for (const key of previewKeys(prefix)) {
+        const query = JSON.parse(key.slice(prefix.length)) as ConversationQuery;
+        if (!accountId || query.accountIds.includes(accountId))
+          window.localStorage.removeItem(key);
+      }
     }
   } catch {
     // Logout and mailbox removal must continue when storage is unavailable.
@@ -104,8 +110,64 @@ export function clearMailboxPreviews(accountId?: string) {
   for (const listener of listeners) listener();
 }
 
-function isBlocked(query: ConversationQuery) {
+function isBlocked(query: Pick<ConversationQuery, "accountIds">) {
   return blocked || query.accountIds.some((id) => blockedAccounts.has(id));
+}
+
+// Both sidebar instances use the same preview. Only system-folder numbers
+// are stored, never custom label names or draft message identifiers.
+export function readSidebarCountPreview(accountIds: string[]) {
+  if (
+    typeof window === "undefined" ||
+    !accountIds.length ||
+    isBlocked({ accountIds })
+  )
+    return;
+  const key = sidebarCountKey(accountIds);
+  const current = sidebarCounts.get(key);
+  if (current) return current;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) return mailboxCountsViewSchema.parse(JSON.parse(raw));
+  } catch {
+    // Fall through to the live observer if storage is unavailable or corrupt.
+  }
+}
+
+export function saveSidebarCountPreview(
+  accountIds: string[],
+  view: MailboxCountsView,
+) {
+  if (
+    typeof window === "undefined" ||
+    !accountIds.length ||
+    isBlocked({ accountIds })
+  )
+    return;
+  const key = sidebarCountKey(accountIds);
+  sidebarCounts.delete(key);
+  sidebarCounts.set(key, view);
+  if (sidebarCounts.size > MAX_ENTRIES) {
+    const oldest = sidebarCounts.keys().next().value;
+    if (oldest) sidebarCounts.delete(oldest);
+  }
+  try {
+    const raw = JSON.stringify(view);
+    if (window.localStorage.getItem(key) === raw) return;
+    window.localStorage.setItem(key, raw);
+    const keys = previewKeys(SIDEBAR_PREFIX);
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES))) {
+      window.localStorage.removeItem(old);
+    }
+  } catch {
+    // Keep the in-memory snapshot even when browser storage is full.
+  }
+}
+
+function sidebarCountKey(accountIds: string[]) {
+  return (
+    SIDEBAR_PREFIX + JSON.stringify({ accountIds: [...accountIds].sort() })
+  );
 }
 
 export function readTagCountPreview(identity: string): Map<string, number> {

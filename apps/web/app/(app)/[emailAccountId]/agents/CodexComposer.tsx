@@ -1,0 +1,1209 @@
+"use client";
+import type { ModelChoice } from "./agent-schedules";
+
+import {
+  ArrowUp,
+  Paperclip,
+  Settings2,
+  X,
+  ListEnd,
+  Quote,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { chatControlShortcut } from "@/utils/chatgpt/shortcuts";
+import styles from "./codex-composer.module.css";
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { VoiceInput } from "@/components/voice/VoiceInput";
+import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
+import type { CodexItem } from "./CodexOutput";
+import { command as panelCommand } from "./agent-command";
+import { mutate } from "swr";
+import type { ThreadComposer, Draft, Attachment } from "./thread-composer";
+import { CodexVoice } from "./CodexVoice";
+import { VisualAttachment } from "./VisualAttachment";
+
+type Model = {
+  model: string;
+  displayName: string;
+  isDefault?: boolean;
+  defaultReasoningEffort: string;
+  supportedReasoningEfforts: { reasoningEffort: string }[];
+  serviceTiers?: { id: string; name: string }[];
+};
+type Rpc = <T>(type: string, payload?: object) => Promise<T>;
+type Props = {
+  threadId: string;
+  composer: ThreadComposer;
+  onModel?: (selection: ModelChoice) => void;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  dropVersion?: number;
+  takeDroppedFiles?: () => File[];
+  voiceEvents: EventTarget;
+  active: boolean;
+  connected: boolean;
+  busy: boolean;
+  turnId?: string;
+  turnStatus?: string;
+  lastTurnId?: string;
+  prediction: string;
+  usage: string;
+  settings: { model: string; effort: string; cwd: string };
+  turns: { items: CodexItem[] }[];
+  rpc: Rpc;
+  quote: string;
+  clearQuote: () => void;
+  onError: (message: string) => void;
+};
+const commands = [
+  "model",
+  "reasoning",
+  "plan",
+  "goal",
+  "compact",
+  "status",
+  "mcp",
+  "attach",
+  "files",
+  "skills",
+  "queue",
+  "speak",
+  "usage",
+  "review",
+  "fork",
+  "side",
+  "new",
+  "goals",
+  "pause",
+  "resume",
+  "fast",
+  "rename",
+  "apps",
+  "create",
+  "permissions",
+];
+const iconButton =
+  "inline-flex size-7 shrink-0 items-center justify-center rounded hover:bg-muted disabled:opacity-40";
+const textButton = "rounded px-2 py-1 text-left text-xs hover:bg-muted";
+const blank: Draft = { text: "", files: [] };
+
+export function CodexComposer({
+  threadId,
+  composer,
+  inputRef: field,
+  dropVersion,
+  takeDroppedFiles,
+  voiceEvents,
+  active,
+  connected,
+  busy,
+  turnId,
+  turnStatus,
+  lastTurnId,
+  prediction,
+  usage,
+  settings,
+  onModel,
+  turns,
+  rpc,
+  quote,
+  clearQuote,
+  onError,
+}: Props) {
+  const { draft, earlier, queue, paused, restored } = useSyncExternalStore(
+    composer.subscribe,
+    composer.snapshot,
+    composer.snapshot,
+  );
+  const { setDraft, setComposer, setQueue, setPaused } = composer;
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  const [approvalPolicy, setApprovalPolicy] = useState("");
+  const [apps, setApps] = useState<Attachment[]>([]);
+  const [tier, setTier] = useState("");
+  const [mode, setMode] = useState<"plan" | "default" | undefined>();
+  const [models, setModels] = useState<Model[]>([]);
+  const [section, setSection] = useState<
+    "settings" | "attach" | "sketch" | "apps" | "create" | null
+  >(null);
+  const [predict, setPredict] = useState(() => {
+    try {
+      return localStorage.getItem("1a2o.agent.predictions") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const predicted = useRef("");
+  useEffect(() => {
+    if (
+      !active ||
+      !connected ||
+      !predict ||
+      busy ||
+      turnStatus !== "completed" ||
+      !lastTurnId ||
+      predicted.current === lastTurnId
+    )
+      return;
+    predicted.current = lastTurnId;
+    rpc("predict", { turnId: lastTurnId }).catch((e) => onError(e.message));
+  }, [rpc, onError, active, connected, predict, busy, turnStatus, lastTurnId]);
+  const [selector, setSelector] = useState<"model" | "reasoning" | null>(null);
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const [resources, setResources] = useState<Attachment[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const lock = useRef(false);
+  const lastSubmission = useRef("");
+  const selectedModel =
+    model || settings.model || models.find((m) => m.isDefault)?.model || "";
+  const catalog = models.find((m) => m.model === selectedModel);
+  const selectedEffort =
+    effort ||
+    (!model && settings.effort) ||
+    catalog?.defaultReasoningEffort ||
+    "";
+  useEffect(() => {
+    if (selectedModel && selectedEffort)
+      onModel?.({ model: selectedModel, effort: selectedEffort });
+  }, [selectedModel, selectedEffort, onModel]);
+  function changeModel(value: string) {
+    setModel(value);
+    setEffort("");
+    setTier("");
+  }
+  const effortOptions =
+    catalog?.supportedReasoningEfforts.map((item) => item.reasoningEffort) ??
+    [];
+  const match = !dismissed && draft.text.match(/(?:^|\s)([@$])([^\s@$]*)$/);
+  const symbol = match ? match[1] : "";
+  const query = match ? match[2] : "";
+  const slash = !dismissed && /^\/[\w-]*$/.test(draft.text);
+  const choices = slash
+    ? commands
+        .filter((name) => name.startsWith(draft.text.slice(1)))
+        .map((name) => "/" + name)
+    : resources.map((file) => file.name);
+  const selection = Math.min(highlight, choices.length - 1);
+  const history = turns.flatMap((turn) =>
+    turn.items.flatMap((item) => {
+      if (item.type === "agentMessage" && item.text)
+        return [{ role: "assistant" as const, text: item.text }];
+      if (item.type === "userMessage")
+        return [
+          {
+            role: "user" as const,
+            text: item.content?.map((p) => p.text || "").join(" ") || "",
+          },
+        ];
+      return [] as { role: "assistant" | "user"; text: string }[];
+    }),
+  );
+  useEffect(() => {
+    if (active) field.current?.focus({ preventScroll: true });
+  }, [active]);
+  useEffect(() => {
+    if (!connected || !active) return;
+    let current = true;
+    rpc<{ data: Model[] }>("models")
+      .then((list) => {
+        if (current) setModels(list.data);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [rpc, connected, active]);
+  useEffect(() => {
+    setResources([]);
+    setHighlight(0);
+    if (!connected || !symbol) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        let items: Attachment[];
+        if (symbol === "$") {
+          const result = await rpc<{
+            data: {
+              skills: { name: string; path: string; enabled: boolean }[];
+            }[];
+          }>("skills");
+          items = result.data
+            .flatMap((row) => row.skills)
+            .filter(
+              (s) =>
+                s.enabled && s.name.toLowerCase().includes(query.toLowerCase()),
+            )
+            .map((s) => ({ kind: "skill", name: s.name, path: s.path }));
+        } else {
+          const [fileList, chatList] = await Promise.allSettled([
+            rpc<{ files: { path: string; root: string }[] }>("files", {
+              query,
+            }),
+            rpc<{ data: { id: string; name?: string; preview?: string }[] }>(
+              "chats",
+              { query },
+            ),
+          ]);
+          if (fileList.status === "rejected" && chatList.status === "rejected")
+            throw fileList.reason;
+          items = [];
+          if (fileList.status === "fulfilled")
+            items.push(
+              ...fileList.value.files.slice(0, 16).map(
+                (f): Attachment => ({
+                  kind: "path",
+                  name: f.path,
+                  path: /^(?:[A-Za-z]:|\/)/.test(f.path)
+                    ? f.path
+                    : f.root + "/" + f.path,
+                }),
+              ),
+            );
+          if (chatList.status === "fulfilled")
+            items.push(
+              ...chatList.value.data
+                .filter((t) => t.id !== threadId)
+                .slice(0, 8)
+                .map(
+                  (t): Attachment => ({
+                    kind: "chat",
+                    name: t.name || t.preview?.slice(0, 80) || "Conversation",
+                    path: t.id,
+                  }),
+                ),
+            );
+        }
+        if (live) setResources(items.slice(0, 24));
+      } catch (error) {
+        if (live) onError((error as Error).message);
+      }
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [symbol, query, connected, rpc, onError, threadId]);
+  function edit(text: string) {
+    setDraft((d) => ({ ...d, text }));
+    setDismissed(false);
+    setHighlight(0);
+  }
+  function insert(before: string, after = "", fallback = "") {
+    const start = field.current?.selectionStart ?? draft.text.length;
+    const end = field.current?.selectionEnd ?? start;
+    const selected = draft.text.slice(start, end) || fallback;
+    edit(
+      draft.text.slice(0, start) +
+        before +
+        selected +
+        after +
+        draft.text.slice(end),
+    );
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(
+        start + before.length,
+        start + before.length + selected.length,
+      );
+    });
+  }
+  const addFiles = useCallback((files: File[]) => {
+    setDraft((old) => ({
+      ...old,
+      files: [
+        ...old.files,
+        ...files.map((file): Attachment => {
+          const path = getInboxZeroDesktopApp()?.getDroppedFilePath?.(file);
+          if (
+            path &&
+            !/^((image\/(png|jpeg|gif|webp))|audio\/.*)$/.test(file.type)
+          )
+            return { kind: "path", name: file.name, path };
+          return { kind: "file", name: file.name, file };
+        }),
+      ],
+    }));
+    setSection(null);
+  }, []);
+  useEffect(() => {
+    if (!active || !restored || !dropVersion) return;
+    const files = takeDroppedFiles?.();
+    if (files?.length) {
+      addFiles(files);
+      field.current?.focus();
+    }
+  }, [active, restored, dropVersion, takeDroppedFiles, addFiles]);
+  const deliver = useCallback(
+    async (value: Draft, steerId?: string) => {
+      if (lock.current || !connected) return false;
+      lock.current = true;
+      setSending(true);
+      onError("");
+      try {
+        if (
+          value.files.length > 16 ||
+          value.files.reduce((sum, item) => sum + (item.file?.size || 0), 0) >
+            8 * 1024 * 1024
+        )
+          throw new Error("Attach up to 16 files totalling 8 MiB per message.");
+        const files = await Promise.all(
+          value.files.map(async ({ file, ...item }) =>
+            file
+              ? { ...item, mime: file.type, data: await fileData(file) }
+              : item,
+          ),
+        );
+        await rpc(steerId ? "steer" : "send", {
+          text: value.text,
+          files,
+          turnId: steerId,
+          model: selectedModel,
+          effort: selectedEffort,
+          serviceTier: tier,
+          approvalPolicy,
+          mode,
+        });
+        lastSubmission.current = value.text;
+        return true;
+      } catch (error) {
+        onError((error as Error).message);
+        return false;
+      } finally {
+        lock.current = false;
+        setSending(false);
+      }
+    },
+    [
+      connected,
+      rpc,
+      onError,
+      selectedModel,
+      selectedEffort,
+      mode,
+      tier,
+      approvalPolicy,
+    ],
+  );
+  useEffect(() => {
+    if (!queue.length || busy || sending || paused || !connected) return;
+    if (turnStatus === "failed" || turnStatus === "interrupted") {
+      setPaused(true);
+      return;
+    }
+    const first = queue[0];
+    if (lock.current) return;
+    void deliver(first).then((ok) => {
+      if (ok) setQueue((q) => q.filter((item) => item !== first));
+      else setPaused(true);
+    });
+  }, [queue, busy, sending, paused, connected, deliver, turnStatus]);
+  function enqueue() {
+    if (!draft.text.trim() && !draft.files.length) return;
+    setQueue((q) => [...q, draft]);
+    setDraft(blank);
+  }
+  async function command(name: string, args = "") {
+    setDismissed(true);
+    setNotice("");
+    if (name === "model" || name === "reasoning") setSelector(name);
+    else if (name === "permissions") setSection("settings");
+    else if (name === "create") setSection("create");
+    else if (name === "apps") {
+      setApps([]);
+      setSection("apps");
+      const append = (items: Attachment[]) =>
+        setApps((previous) =>
+          Array.from(
+            new Map(
+              [...previous, ...items].map((item) => [item.path, item]),
+            ).values(),
+          ),
+        );
+      const results = await Promise.allSettled([
+        rpc<{
+          data: {
+            id: string;
+            name: string;
+            isEnabled?: boolean;
+            isAccessible?: boolean;
+          }[];
+        }>("apps").then((r) =>
+          append(
+            r.data
+              .filter((a) => a.isAccessible !== false && a.isEnabled !== false)
+              .map((a) => ({
+                kind: "mention",
+                name: a.name,
+                path: "app://" + a.id,
+              })),
+          ),
+        ),
+        rpc<{
+          marketplaces: {
+            plugins: {
+              id: string;
+              name: string;
+              enabled: boolean;
+              installed: boolean;
+            }[];
+          }[];
+        }>("plugins").then((r) =>
+          append(
+            r.marketplaces
+              .flatMap((m) => m.plugins)
+              .filter((p) => p.enabled && p.installed)
+              .map((p) => ({
+                kind: "mention",
+                name: p.name,
+                path: "plugin://" + p.id,
+              })),
+          ),
+        ),
+      ]);
+      if (results.every((result) => result.status === "rejected"))
+        throw new Error("Codex could not load the connected apps or plugins.");
+    } else if (name === "usage") {
+      const result = await rpc<{
+        rateLimits: {
+          primary?: { usedPercent: number };
+          secondary?: { usedPercent: number };
+        };
+      }>("usage");
+      setNotice(
+        [
+          result.rateLimits.primary &&
+            "Primary window " +
+              result.rateLimits.primary.usedPercent +
+              "% used",
+          result.rateLimits.secondary &&
+            "Secondary window " +
+              result.rateLimits.secondary.usedPercent +
+              "% used",
+        ]
+          .filter(Boolean)
+          .join(" / ") || "No quota data returned.",
+      );
+    } else if (name === "review") {
+      await rpc("review");
+      setNotice("Code review started.");
+    } else if (name === "rename") {
+      if (!args) {
+        edit("/rename ");
+        return;
+      }
+      await rpc("rename", { name: args });
+      await mutate("/api/user/agents/metadata");
+      setNotice("Conversation renamed.");
+    } else if (name === "fast") {
+      const fast = catalog?.serviceTiers?.find((t) =>
+        /fast/i.test(t.id + " " + t.name),
+      );
+      if (!fast) throw new Error("This model has no Fast service tier.");
+      setTier(tier === fast.id ? "" : fast.id);
+      setSection("settings");
+    } else if (name === "goals" || name === "pause" || name === "resume") {
+      const { goal } = await rpc<{
+        goal?: { objective: string; status: string };
+      }>(name);
+      setNotice(
+        goal ? goal.status + " \u00b7 " + goal.objective : "No active goal.",
+      );
+    } else if (name === "fork" || name === "side" || name === "new") {
+      const thread =
+        name === "new"
+          ? null
+          : (await rpc<{ thread: { id: string } }>("fork")).thread;
+      const panel = await panelCommand<{ id: string }>({ op: "add" });
+      try {
+        if (!thread) await panelCommand({ op: "new", id: panel.id });
+        else
+          await panelCommand({
+            op: "configure",
+            id: panel.id,
+            settings: { chat_id: thread.id },
+          });
+      } catch (e) {
+        await panelCommand({ op: "remove", id: panel.id });
+        throw e;
+      }
+      await mutate("/api/user/agents");
+      setNotice(
+        name === "new"
+          ? "Opened a new agent panel."
+          : "Opened a separate conversation in another agent panel.",
+      );
+    } else if (name === "attach") picker.current?.click();
+    else if (name === "files" || name === "skills") {
+      edit(name === "files" ? "@" : "$");
+      field.current?.focus();
+      return;
+    } else if (name === "plan") {
+      setMode((v) => (v === "plan" ? "default" : "plan"));
+    } else if (name === "status")
+      setNotice(
+        [
+          settings.cwd,
+          selectedModel,
+          selectedEffort,
+          usage,
+          busy ? "Working" : "Idle",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    else if (name === "queue") {
+      if (args) {
+        setQueue((q) => [...q, { text: args, files: draft.files }]);
+        setDraft(blank);
+      } else {
+        edit("/queue ");
+      }
+      return;
+    } else if (name === "goal" && !args) {
+      edit("/goal ");
+      return;
+    } else if (name === "speak") {
+      const reply = history.filter((m) => m.role === "assistant").at(-1);
+      if (reply && window.speechSynthesis) {
+        speechSynthesis.cancel();
+        speechSynthesis.speak(new SpeechSynthesisUtterance(reply.text));
+      }
+    } else if (name === "mcp") {
+      const result = await rpc<{ data: { name: string }[] }>("mcp");
+      setNotice(
+        result.data.map((s) => s.name).join(", ") ||
+          "No connected MCP servers.",
+      );
+    } else if (name === "goal" || name === "compact") {
+      await rpc(name, { objective: args });
+      setNotice(name === "goal" ? "Goal set." : "Compacting conversation.");
+    }
+    setDraft((d) => (d.text === draft.text ? { ...d, text: "" } : d));
+  }
+  function choose(i: number) {
+    if (slash) {
+      void command(choices[i].slice(1)).catch((e) => onError(e.message));
+      return;
+    }
+    const item = resources[i];
+    if (!item) return;
+    if (item.kind === "chat") {
+      setDismissed(true);
+      const original = draft.text;
+      void rpc<{ text: string }>("quoteChat", { id: item.path })
+        .then((result) => {
+          setDraft((old) => ({
+            ...old,
+            text:
+              old.text === original
+                ? old.text.slice(0, old.text.length - query.length - 1)
+                : old.text,
+            files: [...old.files, { ...item, excerpt: result.text }],
+          }));
+        })
+        .catch((e) => onError(e.message));
+      return;
+    }
+    setDraft((old) => ({
+      ...old,
+      text: old.text.slice(0, old.text.length - query.length - 1),
+      files: [...old.files, item],
+    }));
+    setDismissed(true);
+    field.current?.focus();
+  }
+  async function submit(value = draft) {
+    if (sending || (!value.text.trim() && !value.files.length)) return;
+    const instruction = value.text.match(/^\/(\w+)(?:\s+([\s\S]*))?$/);
+    if (instruction && commands.includes(instruction[1])) {
+      await command(instruction[1], instruction[2]?.trim());
+      return;
+    }
+    if (busy && !turnId) {
+      onError("Wait for the active turn or queue this message.");
+      return;
+    }
+    if (await deliver(value, turnId))
+      setDraft((old) => (old === value ? blank : old));
+  }
+  const action = (
+    label: string,
+    icon: React.ReactNode,
+    click: () => void,
+    disabled = false,
+  ) => (
+    <button
+      type="button"
+      className={iconButton}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={click}
+    >
+      {icon}
+    </button>
+  );
+  return (
+    <div
+      className={styles.composer + " relative min-w-0 text-xs"}
+      onKeyDown={(e) => {
+        const shortcut = chatControlShortcut(e.nativeEvent, {
+          model: selectedModel,
+          reasoningEffort: selectedEffort,
+          models: models.map((item) => ({
+            id: item.model,
+            reasoningLevels: item.supportedReasoningEfforts.map((level) => ({
+              effort: level.reasoningEffort,
+            })),
+          })),
+        });
+        if (shortcut) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (shortcut.value) {
+            if (shortcut.mode === "model") changeModel(shortcut.value);
+            else setEffort(shortcut.value);
+          }
+          return;
+        }
+      }}
+    >
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 border-b px-2 py-1"
+        >
+          <span className="min-w-0 flex-1 break-words">{notice}</span>
+          {action("Dismiss status", <X size={12} />, () => setNotice(""))}
+        </div>
+      )}
+      {earlier.length > 0 && (
+        <details className="px-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">
+            Earlier draft{earlier.length > 1 ? "s" : ""}
+          </summary>
+          {earlier.map((text) => (
+            <div key={text} className="flex items-center gap-1">
+              <button
+                type="button"
+                title={text}
+                className="min-w-0 flex-1 truncate py-1 text-left"
+                onClick={() =>
+                  setComposer((current) => ({
+                    draft: { ...current.draft, text },
+                    earlier: [
+                      ...new Set(
+                        [
+                          ...current.earlier.filter((value) => value !== text),
+                          current.draft.text,
+                        ].filter(Boolean),
+                      ),
+                    ],
+                  }))
+                }
+              >
+                {text}
+              </button>
+              {action("Discard earlier draft", <X size={12} />, () =>
+                setComposer((current) => ({
+                  ...current,
+                  earlier: current.earlier.filter((value) => value !== text),
+                })),
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+      {queue.map((item, i) => (
+        <div key={i} className="flex items-center gap-1 border-b px-1">
+          <ListEnd size={13} />
+          <span className="min-w-0 flex-1 truncate">
+            {item.text || item.files[0]?.name}
+          </span>
+          {action(
+            "Edit queued message",
+            <Pencil size={12} />,
+            () => {
+              setQueue((q) =>
+                q.flatMap((v) =>
+                  v === item
+                    ? draft.text || draft.files.length
+                      ? [draft]
+                      : []
+                    : [v],
+                ),
+              );
+              setDraft(item);
+            },
+            sending,
+          )}
+          {action(
+            "Remove queued message",
+            <Trash2 size={12} />,
+            () => setQueue((q) => q.filter((v) => v !== item)),
+            sending,
+          )}
+        </div>
+      ))}
+      {queue.length > 0 && paused && (
+        <button
+          className={textButton}
+          onClick={() => {
+            if (!busy)
+              void deliver(queue[0]).then((ok) => {
+                if (ok) {
+                  setQueue((q) => q.slice(1));
+                  setPaused(false);
+                }
+              });
+          }}
+        >
+          Resume queue
+        </button>
+      )}
+      {quote && (
+        <button
+          type="button"
+          className={textButton}
+          onClick={() => {
+            insert("> " + quote.replaceAll("\n", "\n> ") + "\n\n");
+            clearQuote();
+          }}
+        >
+          <Quote size={12} className="inline" /> Quote selection
+        </button>
+      )}
+      {draft.files.length > 0 && (
+        <div className="flex flex-wrap gap-1 px-2 pt-1">
+          {draft.files.map((f, i) => (
+            <button
+              key={i}
+              title={"Remove " + f.name}
+              className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5"
+              onClick={() =>
+                setDraft((d) => ({
+                  ...d,
+                  files: d.files.filter((_, idx) => idx !== i),
+                }))
+              }
+            >
+              <span className="truncate">{f.name}</span>
+              <X size={11} />
+            </button>
+          ))}
+        </div>
+      )}
+      {section === "create" && (
+        <div className="flex flex-wrap gap-1 border-b">
+          {[
+            "image",
+            "diagram",
+            "interactive chart",
+            "document",
+            "spreadsheet",
+            "presentation",
+            "site",
+          ].map((kind) => (
+            <button
+              type="button"
+              key={kind}
+              className={textButton}
+              onClick={() => {
+                edit(
+                  "Create " +
+                    (/^[aeiou]/.test(kind) ? "an " : "a ") +
+                    kind +
+                    " ",
+                );
+                setSection(null);
+                field.current?.focus();
+              }}
+            >
+              {kind}
+            </button>
+          ))}
+        </div>
+      )}
+      {section === "apps" && (
+        <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto border-b">
+          {apps.length
+            ? apps.map((a) => (
+                <button
+                  type="button"
+                  key={a.path}
+                  className={textButton}
+                  onClick={() => {
+                    setDraft((d) => ({ ...d, files: [...d.files, a] }));
+                    setSection(null);
+                  }}
+                >
+                  {a.name}
+                </button>
+              ))
+            : "No connected apps available."}
+        </div>
+      )}
+      <div
+        className={section === "attach" ? "flex flex-wrap border-b" : "hidden"}
+      >
+        <CodexVoice
+          record
+          events={voiceEvents}
+          enabled={connected && active}
+          rpc={rpc}
+          onError={onError}
+          onAdd={(file) => addFiles([file])}
+        />
+        <CodexVoice
+          events={voiceEvents}
+          enabled={connected && active}
+          rpc={rpc}
+          onError={onError}
+          onAdd={(file) => addFiles([file])}
+        />
+        <VoiceInput
+          onInsert={(text) => insert(text)}
+          onSend={(text) => {
+            const value = {
+              ...draft,
+              text: [draft.text, text].filter(Boolean).join(" "),
+            };
+            setDraft(value);
+            void submit(value).catch((err) => onError(err.message));
+          }}
+        />
+        <button className={textButton} onClick={() => picker.current?.click()}>
+          Files and images
+        </button>
+        <button
+          className={textButton}
+          onClick={() => {
+            setSection(null);
+            edit(draft.text + " @");
+            field.current?.focus();
+          }}
+        >
+          Workspace files and folders
+        </button>
+        <button className={textButton} onClick={() => setSection("sketch")}>
+          Sketch or screenshot
+        </button>
+      </div>
+      {section === "sketch" && (
+        <VisualAttachment
+          onAdd={(file) => addFiles([file])}
+          onError={onError}
+        />
+      )}
+      <input
+        type="file"
+        multiple
+        hidden
+        ref={picker}
+        onChange={(e) => {
+          addFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      {choices.length > 0 && !dismissed && (
+        <div
+          role="listbox"
+          aria-label="Composer suggestions"
+          className="max-h-36 overflow-auto border-b"
+        >
+          {choices.map((name, i) => (
+            <button
+              key={i}
+              type="button"
+              role="option"
+              aria-selected={i === selection}
+              className={
+                "block w-full truncate " +
+                textButton +
+                (i === selection ? " bg-muted" : "")
+              }
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(i)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {predict && prediction && !draft.text && (
+        <button
+          className="block w-full truncate px-2 text-left text-muted-foreground"
+          title={prediction}
+          onClick={() => edit(prediction)}
+        >
+          {prediction} · Tab
+        </button>
+      )}
+      <textarea
+        ref={field}
+        aria-label="Message Codex"
+        data-slash-ignore
+        disabled={!restored}
+        placeholder="Message Codex"
+        maxLength={32_000}
+        className={styles.input}
+        rows={1}
+        value={draft.text}
+        onChange={(e) => edit(e.target.value)}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData("text/plain");
+          if (!e.clipboardData.files.length && pasted.length > 12_000) {
+            e.preventDefault();
+            addFiles([
+              new File([pasted], "Pasted text.txt", { type: "text/plain" }),
+            ]);
+            return;
+          }
+          const files = Array.from(e.clipboardData.files);
+          if (files.length) {
+            e.preventDefault();
+            addFiles(files);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (
+            e.key === "Tab" &&
+            !e.shiftKey &&
+            predict &&
+            prediction &&
+            !draft.text
+          ) {
+            e.preventDefault();
+            edit(prediction);
+            return;
+          }
+          if (e.key === "Escape") {
+            setSection(null);
+            setDismissed(true);
+            return;
+          }
+          if (
+            choices.length &&
+            !dismissed &&
+            ["ArrowUp", "ArrowDown", "Enter", "Tab"].includes(e.key) &&
+            !e.shiftKey
+          ) {
+            e.preventDefault();
+            if (e.key === "ArrowUp" || e.key === "ArrowDown")
+              setHighlight(
+                (selection + (e.key === "ArrowUp" ? -1 : 1) + choices.length) %
+                  choices.length,
+              );
+            else choose(selection);
+            return;
+          }
+          if (e.key === "ArrowUp" && !draft.text) {
+            const last =
+              lastSubmission.current ||
+              history.filter((m) => m.role === "user").at(-1)?.text;
+            if (last) {
+              e.preventDefault();
+              edit(last);
+            }
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (e.ctrlKey && busy) enqueue();
+            else void submit().catch((err) => onError(err.message));
+          }
+        }}
+      />
+      <div className={styles.footer}>
+        <div className={styles.selectors}>
+          <Select
+            open={selector === "model"}
+            onOpenChange={(open) => setSelector(open ? "model" : null)}
+            value={selectedModel || undefined}
+            onValueChange={changeModel}
+          >
+            <SelectTrigger
+              aria-label="Codex model"
+              title="Model (Ctrl+Shift+↑/↓)"
+              aria-keyshortcuts="Control+Shift+ArrowUp Control+Shift+ArrowDown"
+              className={styles.selector}
+            >
+              <SelectValue placeholder="Model">
+                {catalog?.displayName || selectedModel || "Model"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent side="top" align="start">
+              {models.map((m) => (
+                <SelectItem key={m.model} value={m.model}>
+                  {m.displayName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className={styles.separator} aria-hidden="true">
+            ·
+          </span>
+          <Select
+            open={selector === "reasoning"}
+            onOpenChange={(open) => setSelector(open ? "reasoning" : null)}
+            value={selectedEffort || undefined}
+            onValueChange={setEffort}
+          >
+            <SelectTrigger
+              aria-label="Reasoning effort"
+              title="Thinking level (Shift+↑/↓)"
+              aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown"
+              className={styles.selector}
+            >
+              <SelectValue placeholder="Thinking">
+                {selectedEffort || "Thinking"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent side="top" align="start">
+              {effortOptions.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className={styles.actions}>
+          {action("Add attachments", <Paperclip size={15} />, () =>
+            setSection(section === "attach" ? null : "attach"),
+          )}
+          <Popover
+            open={section === "settings"}
+            onOpenChange={(open) => setSection(open ? "settings" : null)}
+          >
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={iconButton}
+                aria-label="Composer settings"
+                title="Composer settings"
+              >
+                <Settings2 size={15} />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label="Composer settings"
+              side="top"
+              align="end"
+              collisionPadding={8}
+              className={styles.settingsMenu}
+            >
+              <div className={styles.settingsHeading}>Composer settings</div>
+              <label className={styles.settingRow}>
+                <span>Approvals</span>
+                <select
+                  aria-label="Approval policy"
+                  value={approvalPolicy}
+                  onChange={(e) => setApprovalPolicy(e.target.value)}
+                >
+                  <option value="">Thread default</option>
+                  <option value="on-request">Ask when needed</option>
+                  <option value="untrusted">Ask for untrusted commands</option>
+                </select>
+              </label>
+              {!!catalog?.serviceTiers?.length && (
+                <label className={styles.settingRow}>
+                  <span>Service tier</span>
+                  <select
+                    aria-label="Service tier"
+                    value={tier}
+                    onChange={(e) => setTier(e.target.value)}
+                  >
+                    <option value="">Default</option>
+                    {catalog.serviceTiers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className={styles.settingRow}>
+                <span>Plan mode</span>
+                <Switch
+                  size="sm"
+                  aria-label="Plan mode"
+                  checked={mode === "plan"}
+                  onCheckedChange={(on) => setMode(on ? "plan" : "default")}
+                />
+              </label>
+              <label className={styles.settingRow}>
+                <span>Follow-up predictions</span>
+                <Switch
+                  size="sm"
+                  aria-label="Follow-up predictions"
+                  checked={predict}
+                  onCheckedChange={(on) => {
+                    setPredict(on);
+                    try {
+                      localStorage.setItem(
+                        "1a2o.agent.predictions",
+                        on ? "1" : "0",
+                      );
+                    } catch {}
+                  }}
+                />
+              </label>
+            </PopoverContent>
+          </Popover>
+          {mode === "plan" && (
+            <span className="text-muted-foreground">Plan</span>
+          )}
+          {busy &&
+            action(
+              "Queue after current turn",
+              <ListEnd size={15} />,
+              enqueue,
+              !draft.text.trim() && !draft.files.length,
+            )}
+          {action(
+            busy ? "Steer Codex" : "Send to Codex",
+            <ArrowUp size={16} />,
+            () => void submit().catch((e) => onError(e.message)),
+            !connected ||
+              sending ||
+              (!draft.text.trim() && !draft.files.length),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function fileData(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(new Error("Could not read " + file.name));
+    reader.readAsDataURL(file);
+  });
+}

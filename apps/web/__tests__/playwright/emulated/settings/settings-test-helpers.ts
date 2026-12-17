@@ -132,8 +132,8 @@ export async function getSettingsDatabaseState(fixture: SettingsFixture) {
   });
 }
 
-export async function openSettings(page: Page) {
-  await page.goto("/settings");
+export async function openSettings(page: Page, section?: "mail" | "tools") {
+  await page.goto(section ? "/settings?section=" + section : "/settings");
   await expect(
     page.getByRole("heading", { name: "Settings", exact: true }),
   ).toBeVisible({ timeout: 60_000 });

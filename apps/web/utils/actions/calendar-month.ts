@@ -5,16 +5,15 @@ import {
   calendarEventTarget,
   saveMonthEventBody,
 } from "./calendar-month.validation";
-import {
-  deleteMonthEvent,
-  saveMonthEvent,
-} from "@/utils/calendar/month-service";
+import { deleteMonthEvent } from "@/utils/calendar/month-service";
+
+import { saveCalendarAndLinkedTasks } from "@/utils/todo/calendar-service";
 
 export const saveMonthEventAction = actionClientUser
   .metadata({ name: "saveCalendarMonthEvent" })
   .inputSchema(saveMonthEventBody)
   .action(async ({ ctx: { userId, logger }, parsedInput }) =>
-    saveMonthEvent(userId, parsedInput, logger),
+    saveCalendarAndLinkedTasks(userId, parsedInput, logger),
   );
 
 export const deleteMonthEventAction = actionClientUser

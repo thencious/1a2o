@@ -56,10 +56,26 @@ export function saveMessageDraft(
 export function conversationsWithDrafts(
   items: Conversation[],
   drafts: Record<string, MessageDraft>,
+  suggestions: {
+    domain: string;
+    target: string;
+    text: string;
+    at: number;
+  }[] = [],
 ) {
+  const proposed = new Map<string, MessageDraft>();
+  for (const row of suggestions) {
+    if (row.domain !== "messages" || !row.text.trim()) continue;
+    const previous = proposed.get(row.target);
+    if (!previous || row.at > previous.updatedAt)
+      proposed.set(row.target, { text: row.text, updatedAt: row.at });
+  }
   return items
     .map((item) => {
-      const draft = drafts[item.id];
+      const candidates = (item.members ?? [item])
+        .flatMap((c) => proposed.get(c.id) ?? [])
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      const draft = drafts[item.id] ?? candidates[0];
       const messageTime = Date.parse(item.time) || 0;
       return {
         ...item,

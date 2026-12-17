@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
 import {mkdtempSync,rmSync} from "node:fs";
 import {join} from "node:path";
@@ -45,4 +46,45 @@ test("gateway logs upstream rejection once and distinguishes local budget blocks
   assert.equal(report.groups.find(g=>!g.counted).outcome,"blocked");assert.equal(report.recent[0].feature,"Messages classification");
   assert(!JSON.stringify(report).includes("Bearer"));
  }finally{await new Promise(resolve=>server.close(resolve));usage.close();quota.close();rmSync(directory,{recursive:true});}
+});
+
+test("gateway records actual prices and token counters from JSON and streamed calls once, without saving the content", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "1a2o-meter-"));
+  const path = join(directory, "quota.sqlite");
+  const quota = createQuota(path, {perDay: 1000});
+  const usage = createUsage(path);
+  const chunk = "data: " + JSON.stringify({
+    model: "actual/free", usage: {cost: 0, prompt_tokens: 18, completion_tokens: 4, total_tokens: 22},
+    choices: [{delta: {content: "private response"}}],
+  }) + "\n\ndata: [DONE]\n\n";
+  const server = createGateway({
+    apiKey: "fixture", quota, usage, freeOnly: false,
+    fetchImpl: async (_url, init) => JSON.parse(init.body).stream ?
+      new Response(chunk, {headers: {"Content-Type": "text/event-stream"}}) :
+      Response.json({model: "actual/paid", usage: {cost: 0.00123, prompt_tokens: 12, completion_tokens: 5, total_tokens: 17, cost_details: {upstream_inference_cost: 23}}}),
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const db = new DatabaseSync(path, {readOnly: true});
+  try {
+    const url = "http://127.0.0.1:" + server.address().port + "/api/v1/chat/completions";
+    const request = (model, stream) => fetch(url, {
+      method: "POST", headers: {Authorization: "Bearer fixture", "x-inbox-zero-feature": "Messages classification"},
+      body: JSON.stringify({model, stream, messages: [{role: "user", content: "private question"}]}),
+    });
+    assert.equal((await (await request("test/paid", false)).json()).model, "actual/paid");
+    assert.equal(await (await request("openrouter/free", true)).text(), chunk);
+    await new Promise(resolve => setImmediate(resolve));
+    const rows = db.prepare("SELECT * FROM usage_events ORDER BY id").all();
+    assert.deepEqual(rows.map(r => [r.ai_type, r.resolved_model, r.total_tokens, r.cost, r.outcome]), [
+      ["openrouter", "actual/paid", 17, 0.00123, "succeeded"],
+      ["free", "actual/free", 22, 0, "succeeded"],
+    ]);
+    assert.doesNotMatch(JSON.stringify(rows), /private|fixture/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+    usage.close();
+    quota.close();
+    rmSync(directory, {recursive: true});
+  }
 });

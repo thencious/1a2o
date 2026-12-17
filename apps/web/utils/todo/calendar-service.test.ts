@@ -10,9 +10,13 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("./storage", () => ({
-  getTodoState: async () => ({ tasks: mocks.tasks }),
+  getTodoState: async () => ({ tasks: mocks.tasks, revision: "test" }),
+  saveTodoState: async (_user: string, _rev: string, tasks: any[]) => {
+    mocks.tasks = tasks;
+  },
 }));
 vi.mock("./integration-store", () => ({
+  getTodoIntegration: async () => mocks.state,
   updateTodoIntegration: async (_user: string, change: any) =>
     change(mocks.state, mocks.checkpoint),
 }));
@@ -21,7 +25,10 @@ vi.mock("@/utils/calendar/month-service", () => ({
   getMonthWriteTarget: mocks.target,
   saveMonthEvent: mocks.save,
 }));
-import { syncTodoCalendar } from "./calendar-service";
+import {
+  syncTodoCalendar,
+  saveCalendarAndLinkedTasks,
+} from "./calendar-service";
 const logger = createTestLogger();
 const calendar = {
   id: "calendar",
@@ -80,8 +87,63 @@ beforeEach(() => {
     events: [],
     warnings: [],
   });
-  mocks.target.mockResolvedValue({ calendar });
+  mocks.target.mockResolvedValue({
+    calendar,
+    provider: {
+      readEvent: async () => ({
+        ...event,
+        id: "created",
+        end: "2026-11-03T00:30:00Z",
+      }),
+    },
+  });
   mocks.save.mockResolvedValue({ id: "created" });
+});
+it("reviews for duplicates without creating an event and does not confuse timed and date-only actions", async () => {
+  expect(
+    (
+      await syncTodoCalendar(
+        "owner",
+        "task",
+        logger,
+        undefined,
+        undefined,
+        "all_day",
+      )
+    ).kind,
+  ).toBe("disabled");
+  expect(mocks.month).not.toHaveBeenCalled();
+  expect(
+    (
+      await syncTodoCalendar(
+        "owner",
+        "task",
+        logger,
+        undefined,
+        undefined,
+        "duplicates",
+      )
+    ).kind,
+  ).toBe("unchanged");
+  expect(mocks.month).toHaveBeenCalledTimes(1);
+  mocks.month.mockResolvedValue({
+    calendars: [calendar],
+    events: [event],
+    warnings: [],
+  });
+  expect(
+    (
+      await syncTodoCalendar(
+        "owner",
+        "task",
+        logger,
+        undefined,
+        undefined,
+        "duplicates",
+      )
+    ).kind,
+  ).toBe("duplicate");
+  expect(mocks.save).not.toHaveBeenCalled();
 });
 it("creates automatically only after the duplicate scan and never creates twice for the same analysis", async () => {
   expect((await syncTodoCalendar("owner", "task", logger)).kind).toBe(
@@ -271,4 +333,31 @@ it("rejects an unwritable calendar before persisting a per-task choice", async (
   ).rejects.toThrow("Read only");
   expect(mocks.state.taskCalendars).toBeUndefined();
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("round trips a resized interval without creating a second event", async () => {
+  await syncTodoCalendar("owner", "task", logger);
+  const input = {
+    ...mocks.save.mock.calls[0][1],
+    eventId: "created",
+    end: "2026-11-03T00:30:00Z",
+  };
+  await saveCalendarAndLinkedTasks("owner", input, logger);
+  expect(mocks.tasks[0].deadline.at).toBe(Date.parse(input.start));
+  expect(mocks.tasks[0].calendarTiming.end).toBe(input.end);
+  expect((await syncTodoCalendar("owner", "task", logger)).kind).toBe(
+    "unchanged",
+  );
+  mocks.tasks[0].deadline.at += 86_400_000;
+  mocks.month.mockResolvedValue({
+    calendars: [calendar],
+    events: [{ ...event, id: "created", end: input.end }],
+    warnings: [],
+  });
+  await syncTodoCalendar("owner", "task", logger);
+  const saved = mocks.save.mock.calls.at(-1)![1];
+  expect(saved.eventId).toBe("created");
+  expect(Date.parse(saved.end) - Date.parse(saved.start)).toBe(
+    Date.parse(input.end) - Date.parse(input.start),
+  );
 });

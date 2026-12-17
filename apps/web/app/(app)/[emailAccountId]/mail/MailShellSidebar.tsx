@@ -36,7 +36,7 @@ import { useFolders } from "@/hooks/useFolders";
 import { useLabelCounts } from "@/hooks/useLabelCounts";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useLabels } from "@/hooks/useLabels";
-import { useSettingsDialog } from "@/hooks/useSettingsDialog";
+import { useOpenSettings } from "@/hooks/useOpenSettings";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import type { EmailLabel } from "@/providers/email-label-types";
 import type { OutlookFolder } from "@/utils/outlook/folders";
@@ -122,12 +122,12 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   );
   const { countsById, mutate: mutateCounts } = useLabelCounts({
     emailAccountId,
-    accountIds: countAccountIds.length ? countAccountIds : undefined,
+    accountIds: countAccountIds,
     labels: isAllAccounts ? NO_LABELS : allLabels,
     folders: isAllAccounts ? NO_FOLDERS : folders,
   });
   const { hasTeam, unreadCount: teamUnreadCount } = useTeamNav();
-  const { openSettings } = useSettingsDialog();
+  const openSettings = useOpenSettings();
   const { state: openSidebars } = useSidebar();
   const isMailSidebarOpen = openSidebars.includes("left-sidebar");
 

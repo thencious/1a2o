@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   mergeMessageOutbox,
+  stageOutgoingHistory,
+  applySendReceipt,
   applyReadReceiptPositions,
   messageDelivery,
   type OutgoingMessage,
@@ -159,4 +161,99 @@ describe("message delivery", () => {
       error: "Unconfirmed",
     });
   });
+});
+
+it("renders one bubble when history wins the race against both acknowledgement and receipt", () => {
+  const local: OutgoingMessage = {
+    requestId: "r",
+    message: message("local:r", { status: "PENDING" }),
+  };
+  const previous = [message("older-identical")];
+  const fresh = stageOutgoingHistory(
+    previous,
+    [message("final"), message("incoming", { outgoing: false })],
+    [local],
+  );
+  const history = [...previous, ...fresh];
+  const ids = () =>
+    mergeMessageOutbox(history, [local])
+      .map((m) => m.renderKey)
+      .sort();
+  const expected = [
+    "chat:older-identical",
+    "chat:incoming",
+    "outgoing:r",
+  ].sort();
+  expect(ids()).toEqual(expected);
+  local.pendingId = "temporary";
+  expect(ids()).toEqual(expected);
+  Object.assign(
+    local,
+    applySendReceipt(local, message("final", { status: "SUCCESS" })),
+  );
+  expect(ids()).toEqual(expected);
+});
+it("reconciles a transaction before acknowledgement, keeping incoming and repeated sends independent", () => {
+  const entries = ["a", "b"].map((requestId) => ({
+    requestId,
+    message: message("local:" + requestId, { status: "PENDING" }),
+  }));
+  const rows = mergeMessageOutbox(
+    [
+      message("A", { transactionId: "a" }),
+      message("B", { transactionId: "b" }),
+      message("another-device"),
+    ],
+    entries,
+  );
+  expect(rows).toHaveLength(3);
+  expect(rows.find((m) => m.id === "B")?.renderKey).toBe("outgoing:b");
+});
+it("retires every observed provider alias even when the provider routes a send into a member chat", () => {
+  const local = {
+    requestId: "r",
+    pendingId: "temp",
+    receiptChatId: "member",
+    message: message("local:r", { chatId: "combined", status: "PENDING" }),
+  };
+  const received = applySendReceipt(
+    local,
+    message("intermediate", { chatId: "member", status: "PENDING" }),
+  );
+  const final = applySendReceipt(
+    received,
+    message("final", { chatId: "member", status: "SUCCESS" }),
+  );
+  const history = ["temp", "intermediate", "final"].map((id) =>
+    message(id, { chatId: "member" }),
+  );
+  const merged = mergeMessageOutbox(
+    [...history, message("temp", { chatId: "other" })],
+    [final],
+  );
+  expect(merged.map((m) => m.id).sort()).toEqual(["final", "temp"]);
+});
+
+it("releases unrelated outgoing history after a causally newer receipt, even if delivery is pending", () => {
+  const entry = {
+    requestId: "r",
+    pendingId: "temporary",
+    message: message("local:r", { status: "PENDING" }),
+  };
+  const rows = stageOutgoingHistory(
+    [],
+    [message("from-second-device")],
+    [entry],
+  );
+  const pending = message("provider-message", { status: "PENDING" });
+  expect(
+    mergeMessageOutbox(rows, [
+      applySendReceipt(entry, pending, rows[0].observedAt! - 1),
+    ]),
+  ).toHaveLength(1);
+  expect(
+    mergeMessageOutbox(rows, [
+      applySendReceipt(entry, pending, rows[0].observedAt! + 1),
+    ]),
+  ).toHaveLength(2);
 });

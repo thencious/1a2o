@@ -121,7 +121,7 @@ export const runActionFunction = async (options: {
     case ActionType.NOTIFY_SENDER:
       return notify_sender(opts);
     case ActionType.INTEGRATION:
-      return integration(opts);
+      return runIntegrationAction(opts);
     default:
       throw new Error(`Unknown action: ${action}`);
   }
@@ -602,11 +602,18 @@ const move_folder: ActionFunction<{
   }
 };
 
-const integration: ActionFunction<{
-  integrationName?: string | null;
-  integrationToolName?: string | null;
-  integrationArgs?: ActionItem["integrationArgs"];
-}> = async ({ args, emailAccount, logger }) => {
+export const runIntegrationAction = async ({
+  args,
+  emailAccount,
+  logger,
+}: {
+  args: Pick<
+    ActionItem,
+    "integrationName" | "integrationToolName" | "integrationArgs"
+  >;
+  emailAccount: ActionExecutionEmailAccount;
+  logger: Logger;
+}) => {
   if (!(await isIntegrationActionEnabledForUserId(emailAccount.userId))) {
     logger.info(
       "Skipping integration action because integration actions are disabled",

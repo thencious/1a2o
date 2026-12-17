@@ -1,5 +1,6 @@
 import { linkifyPlainText } from "@inboxzero/mail-ui/linkify";
 import type { ChatLinkPreview } from "./types";
+import { messageVideoEmbed } from "./video-embed";
 
 export function webLinkUrl(value: string) {
   try {
@@ -23,15 +24,24 @@ export function messagePreviewLinks(
   const links = new Map<string, ChatLinkPreview>();
   for (const preview of supplied) {
     const url = webLinkUrl(preview.url);
-    if (url) links.set(url, { ...preview, url });
+    if (url) links.set(messageVideoEmbed(url)?.key ?? url, { ...preview, url });
   }
   // Beeper already associates these cards with their source messages, including
   // shortened and tracking URLs. Mixing in detected URLs duplicates those cards.
-  if (links.size) return [...links.values()].slice(0, 3);
+  const hasSuppliedCards = links.size > 0;
+  // A bridge can supply just one card even when another link is a video.
+  const videos = new Map<string, ChatLinkPreview>();
   for (const segment of linkifyPlainText(text)) {
     if (segment.type !== "link") continue;
     const url = webLinkUrl(segment.href);
-    if (url && !links.has(url)) links.set(url, { url, title: "" });
+    if (!url) continue;
+    const video = messageVideoEmbed(url);
+    if (video) {
+      if (!videos.has(video.key))
+        videos.set(video.key, { title: "", ...links.get(video.key), url });
+      links.delete(video.key);
+    } else if (!hasSuppliedCards && !links.has(url))
+      links.set(url, { url, title: "" });
   }
-  return [...links.values()].slice(0, 3);
+  return [...videos.values(), ...links.values()].slice(0, 3);
 }

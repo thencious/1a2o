@@ -2,6 +2,7 @@ import "server-only";
 import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 import { SafeError } from "@/utils/error";
+import { usageFetch } from "@/utils/ai-usage/record";
 import type { SelectModel } from "@/utils/llms/model";
 import {
   chatGPTReasoningEffort,
@@ -211,25 +212,47 @@ export async function configureChatGPT(
 }
 export async function chatGPTModel(
   userId: string,
+  requestedModel?: string,
+  usage: { feature: string; items?: number | null } = {
+    feature: "assistant-chat",
+  },
 ): Promise<SelectModel | undefined> {
   const account = await readChatGPTAccount(userId);
-  if (!account?.enabled) return;
+  if (!account?.enabled && !requestedModel) return;
+  if (requestedModel && !account?.accessToken)
+    throw new SafeError("Sign in to ChatGPT in Settings first.");
   assertLocalChatGPTOwner(userId);
   return updateChatGPTAccount<SelectModel | undefined>(
     userId,
     async (current) => {
-      if (!current.enabled) return { account: current, result: undefined };
+      if (!current.enabled && !requestedModel)
+        return { account: current, result: undefined };
       const updated = await withModels(userId, current);
-      if (!updated.model)
-        throw new SafeError("Select a ChatGPT model in Chat.");
-      const reasoningEffort = selectedReasoning(updated);
+      const modelName = requestedModel ?? updated.model;
+      if (
+        requestedModel &&
+        !updated.models?.some((m) => m.id === requestedModel)
+      )
+        throw new SafeError(
+          "This ChatGPT model is no longer available to your account.",
+        );
+      if (!modelName) throw new SafeError("Select a ChatGPT model in Chat.");
+      const reasoningEffort = selectedReasoning({
+        ...updated,
+        model: modelName,
+      });
       const model: SelectModel = {
         provider: "chatgpt",
-        modelName: updated.model,
+        modelName,
         model: createOpenAI({
           apiKey: updated.accessToken,
+          fetch: usageFetch(userId, {
+            type: "chatgpt",
+            model: modelName,
+            ...usage,
+          }),
           baseURL: "https://api.openai.com/v1",
-        }).responses(updated.model),
+        }).responses(modelName),
         providerOptions: {
           openai: {
             store: false,

@@ -9,6 +9,7 @@ export function calendarDropInput({
   to,
   copy,
   minute,
+  resize,
   requestId,
 }: {
   event: MonthEvent;
@@ -17,6 +18,7 @@ export function calendarDropInput({
   to: Date;
   copy: boolean;
   minute?: number;
+  resize?: { edge: "start" | "end"; time: Date };
   requestId: string;
 }) {
   if (!calendar.writable)
@@ -33,7 +35,12 @@ export function calendarDropInput({
   const days = differenceInCalendarDays(to, from);
   let start: string;
   let end: string;
-  if (event.allDay) {
+  if (resize) {
+    if (copy || event.allDay) return null;
+    start = resize.edge === "start" ? resize.time.toISOString() : event.start;
+    end = resize.edge === "end" ? resize.time.toISOString() : event.end;
+    if (Date.parse(end) <= Date.parse(start)) return null;
+  } else if (event.allDay) {
     start = format(
       addDays(new Date(`${event.start}T00:00:00`), days),
       "yyyy-MM-dd",

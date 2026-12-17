@@ -7,7 +7,7 @@ import type { ScheduledAction } from "@/generated/prisma/client";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import { getEmailAccountWithAiAndTokens } from "@/utils/user/get";
-import { runActionFunction } from "@/utils/ai/actions";
+import { runMailRuleAction } from "@/utils/automation/mail-dispatch";
 import type {
   ActionExecutionEmailAccount,
   ActionItem,
@@ -232,7 +232,7 @@ async function executeDelayedAction({
 
   let actionResult: unknown;
   try {
-    actionResult = await runActionFunction({
+    actionResult = await runMailRuleAction({
       client,
       email,
       action: executedAction,

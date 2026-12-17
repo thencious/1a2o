@@ -19,6 +19,14 @@ The account route selects a workspace. The workspace renders provider-neutral da
 
 Paths starting with `utils/`, `hooks/` or `components/` are under `apps/web/`. Workspace route names above are under `apps/web/app/(app)/[emailAccountId]/`.
 
+## Rules across tabs
+
+`utils/automation/workspace.ts` defines the rule schema, trigger context and destination actions. `action-catalog.ts` maps native mail operations and task policies to that schema. Both the Mail editor and the workspace editor render `automation/ActionPicker.tsx`. A trigger supplies context and a possible target. The destination owns the action list. Keep provider and feature checks in `mail-options.ts` so enabling an action makes it available from every trigger.
+
+`RuleDestination.tsx` and the account-scoped targets route resolve missing context. The runner in `utils/automation/execute.ts` checks the action again and records a separate result for each step. Mail rules store cross-tab steps with the typed adapter in `mail-action.ts` and execute them through `mail-dispatch.ts`. In the other direction, `mail-execution.ts` loads the selected email from the owner's mailbox and uses the existing mail engine. The action never substitutes the trigger's unrelated item ID for a missing destination.
+
+Task policy actions use the selected task's `rulePolicy` overrides. The editor and server share `public/open-todo-zero/task-analysis.mjs`. Keep editor dependencies in the Android offline manifest as well. `utils/automation/shared-actions.test.ts` exercises the full action catalog against each trigger tab, including validation and storage round trips.
+
 ## Data flows worth preserving
 
 - **Reading mail.** Web and desktop supply account credentials and decode responses through the same mail protocol. Eight JSON mailbox-read endpoints enter through `utils/mail-api/mailbox-read.ts`. It validates the route account, protocol version, schema and account IDs in the payload before handing a typed request to the provider source. Individual routes own their result schema and operation-specific statuses. Writes, undo and streaming attachments have their own contracts.

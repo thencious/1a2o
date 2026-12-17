@@ -61,6 +61,7 @@ export type ThreadReaderProps = {
   messages: ThreadMessage[];
   localAvailability?: {
     missingBodyIds: Set<string>;
+    bodyLoadFailed?: boolean;
     outgoing: OutgoingThreadMessage[];
     sendOperationIds: Map<string, string>;
     hasMore: boolean;
@@ -256,6 +257,22 @@ export function ThreadReader({
       )}
       <span
         hidden
+        data-rule-source="mail"
+        data-rule-item={JSON.stringify({
+          itemId: headerMessage?.id,
+          mailboxId: emailAccountId,
+          title: headerMessage?.headers.subject?.slice(0, 2000),
+          text: (
+            (headerMessage &&
+              "textPlain" in headerMessage &&
+              headerMessage.textPlain) ||
+            headerMessage?.snippet ||
+            ""
+          ).slice(0, 16_000),
+          sender: extractNameFromEmail(headerMessage?.headers.from || "") || "",
+          email: extractEmailAddress(headerMessage?.headers.from || "") || "",
+          account: headerMessage?.headers.to?.slice(0, 2000),
+        })}
         data-command-context={JSON.stringify({
           tab: "mail",
           threadId,
@@ -274,6 +291,7 @@ export function ThreadReader({
           key={threadId}
           messages={messages}
           missingBodyIds={localAvailability?.missingBodyIds}
+          bodyLoadFailed={localAvailability?.bodyLoadFailed}
           outgoing={localAvailability?.outgoing}
           sendOperationIds={localAvailability?.sendOperationIds}
           onMarkDone={onArchive}

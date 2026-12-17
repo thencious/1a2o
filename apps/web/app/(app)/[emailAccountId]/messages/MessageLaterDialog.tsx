@@ -23,6 +23,10 @@ export function MessageLaterDialog({
   chatId,
   recipient,
   initialText,
+  defaultMinutes = 60,
+  command = "/later",
+  ruleRunId,
+  scheduleId,
   onMessageChange,
   onCancel,
   onScheduled,
@@ -30,23 +34,27 @@ export function MessageLaterDialog({
   chatId: string;
   recipient: string;
   initialText: string;
+  defaultMinutes?: number;
+  command?: string;
+  ruleRunId?: string;
+  scheduleId?: string;
   onMessageChange?: (message: string) => void;
   onCancel: (message: string) => void;
   onScheduled: (message: ScheduledMessagePreview) => void;
 }) {
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => scheduleId ?? crypto.randomUUID());
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [message, setMessage] = useState(initialText);
   const [initial] = useState(() =>
-    pickerValues(new TZDate(Date.now() + 3_600_000, timezone)),
+    pickerValues(new TZDate(Date.now() + defaultMinutes * 60_000, timezone)),
   );
   const [day, setDay] = useState(initial.day);
   const [hour, setHour] = useState(initial.clock.slice(0, 2));
   const [minute, setMinute] = useState(initial.clock.slice(2));
   const [year, setYear] = useState<number | null>(initial.year);
   const [mode, setMode] = useState<"delay" | "date">("delay");
-  const [hours, setHours] = useState("1"),
-    [minutes, setMinutes] = useState("0");
+  const [hours, setHours] = useState(String(Math.floor(defaultMinutes / 60))),
+    [minutes, setMinutes] = useState(String(defaultMinutes % 60));
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const clock =
@@ -111,6 +119,8 @@ export function MessageLaterDialog({
       };
       const result = await scheduleLaterMessageAction({
         ...payload,
+        command,
+        ruleRunId,
         id,
         when: getLaterSelection(selection, timezone, now).when,
       });
@@ -151,7 +161,6 @@ export function MessageLaterDialog({
             <span>Message</span>
             <textarea
               autoFocus
-              data-slash-native
               value={message}
               onChange={(e) => {
                 setMessage(e.target.value);

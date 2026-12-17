@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withAuth } from "@/utils/middleware";
 import { calendarMonthRange } from "@/utils/actions/calendar-month.validation";
 import { getCalendarMonth } from "@/utils/calendar/month-service";
+import { applyClassification } from "@/utils/automation/apply-classification";
 import { labelRuleItems } from "@/utils/automation/local-rules-service";
 
 export const maxDuration = 180;
@@ -35,6 +36,27 @@ export const GET = withAuth("calendar/month", async (request) => {
       text: `${event.description}\n${event.location}\n${event.guests.join(", ")}\n${event.start} — ${event.end}`,
       version: event.etag,
     })),
+    undefined,
+    async (rule, item, since) => {
+      const event = data.events.find(
+        (e) => `${e.calendarKey}:${e.id}` === item.id,
+      );
+      if (!event?.modifiedAt) return;
+      await applyClassification(
+        request.auth.userId,
+        "calendars",
+        rule,
+        item,
+        since,
+        {
+          time: Date.parse(event.modifiedAt),
+          start: event.start,
+          end: event.end,
+          email: event.guests.length === 1 ? event.guests[0] : undefined,
+        },
+        request.logger,
+      );
+    },
   );
   const tagged = {
     ...data,

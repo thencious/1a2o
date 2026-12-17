@@ -27,8 +27,10 @@ import {
 
 export function ChatGPTConnection({
   accountSlot,
+  inlineAccount = false,
 }: {
-  accountSlot: HTMLElement | null;
+  accountSlot?: HTMLElement | null;
+  inlineAccount?: boolean;
 }) {
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -148,6 +150,82 @@ export function ChatGPTConnection({
   const pending = Boolean(
     data?.pendingUntil || (waiting && !data?.connected && !data?.loginError),
   );
+  const accountControls = (
+    <>
+      <div className="space-y-1 text-sm">
+        <p className="font-medium">Chat account</p>
+        <p className="text-xs text-muted-foreground">
+          {data
+            ? data.enabled
+              ? "Using ChatGPT"
+              : "Using OpenRouter"
+            : "Checking connection…"}
+        </p>
+        {data?.connected && (
+          <p className="break-all text-xs text-muted-foreground">
+            {data.email ?? "Connected ChatGPT account"}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {data?.connected && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => configure(data.enabled ? "openrouter" : "chatgpt")}
+            >
+              {data.enabled ? "Use OpenRouter" : "Use ChatGPT"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => configure("disconnect")}
+            >
+              Sign out
+            </Button>
+          </>
+        )}
+        {(!data?.connected || data.error) && (
+          <Button
+            type="button"
+            data-oai-siwc-button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={login}
+          >
+            Continue with ChatGPT
+          </Button>
+        )}
+      </div>
+      {pending && (
+        <div className="space-y-2">
+          <span role="status" className="text-muted-foreground">
+            ChatGPT sign-in pending. Finish the permissions screen in your
+            browser and wait for “Connected to ChatGPT”.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => mutate()}
+          >
+            Check connection
+          </Button>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="mt-1 text-destructive">
+          {problem}
+        </p>
+      )}
+    </>
+  );
   return (
     <>
       <div
@@ -209,6 +287,7 @@ export function ChatGPTConnection({
           </>
         )}
       </div>
+      {inlineAccount && <div className="space-y-3">{accountControls}</div>}
       {accountSlot &&
         createPortal(
           <Popover open={accountOpen} onOpenChange={setAccountOpen}>
@@ -238,80 +317,7 @@ export function ChatGPTConnection({
               side="bottom"
               className="w-80 max-w-[calc(100vw-1rem)] space-y-3 border-border text-foreground"
             >
-              <div className="space-y-1 text-sm">
-                <p className="font-medium">Chat account</p>
-                <p className="text-xs text-muted-foreground">
-                  {data
-                    ? data.enabled
-                      ? "Using ChatGPT"
-                      : "Using OpenRouter"
-                    : "Checking connection…"}
-                </p>
-                {data?.connected && (
-                  <p className="break-all text-xs text-muted-foreground">
-                    {data.email ?? "Connected ChatGPT account"}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {data?.connected && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        configure(data.enabled ? "openrouter" : "chatgpt")
-                      }
-                    >
-                      {data.enabled ? "Use OpenRouter" : "Use ChatGPT"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => configure("disconnect")}
-                    >
-                      Sign out
-                    </Button>
-                  </>
-                )}
-                {(!data?.connected || data.error) && (
-                  <Button
-                    type="button"
-                    data-oai-siwc-button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={login}
-                  >
-                    Continue with ChatGPT
-                  </Button>
-                )}
-              </div>
-              {pending && (
-                <div className="space-y-2">
-                  <span role="status" className="text-muted-foreground">
-                    ChatGPT sign-in pending. Finish the permissions screen in
-                    your browser and wait for “Connected to ChatGPT”.
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => mutate()}
-                  >
-                    Check connection
-                  </Button>
-                </div>
-              )}
-              {problem && (
-                <p role="alert" className="mt-1 text-destructive">
-                  {problem}
-                </p>
-              )}
+              {accountControls}
             </PopoverContent>
           </Popover>,
           accountSlot,

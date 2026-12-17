@@ -20,7 +20,7 @@ export function CloudSyncSettings() {
     { refreshInterval: 10_000 },
   );
   return (
-    <section className="space-y-3 rounded-lg border p-4">
+    <section className="space-y-3 rounded-lg border bg-card p-4">
       <div className="flex items-center gap-2">
         <Cloud className="size-5" />
         <h2 className="font-semibold">Tasks &amp; Notes backup</h2>

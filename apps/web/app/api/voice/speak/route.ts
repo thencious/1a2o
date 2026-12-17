@@ -4,12 +4,13 @@ import { getEmailAccountWithAi } from "@/utils/user/get";
 import { assertHasAiAccess } from "@/utils/premium/limits";
 import { SafeError } from "@/utils/error";
 import { voiceErrorResponse } from "@/utils/voice/api-error";
-import { requireVoiceCapability } from "@/utils/voice/factory";
-import { toUtterances } from "@/utils/voice/speakable";
 import {
-  getConfiguredVoiceProvider,
-  getVoiceRuntime,
-} from "@/utils/voice/runtime";
+  createVoiceProvider,
+  requireVoiceCapability,
+} from "@/utils/voice/factory";
+import { toUtterances } from "@/utils/voice/speakable";
+import { trackOperation } from "@/utils/ai-usage/record";
+import { actionVoiceRuntime, voiceUsage } from "@/utils/voice/runtime";
 import { speakVoiceBody } from "@/utils/voice/validation";
 
 export const maxDuration = 60;
@@ -31,8 +32,12 @@ export const POST = withEmailAccount("voice/speak", async (request) => {
   }
 
   try {
-    const runtime = getVoiceRuntime(user.user);
-    const provider = getConfiguredVoiceProvider(user.user);
+    const runtime = await actionVoiceRuntime(
+      user.userId,
+      "Spoken reply",
+      user.user,
+    );
+    const provider = createVoiceProvider(runtime);
     const synthesize = requireVoiceCapability(provider, "synthesize");
     const utterance =
       toUtterances(parsed.data.text)[0] ?? parsed.data.text.trim();
@@ -40,11 +45,16 @@ export const POST = withEmailAccount("voice/speak", async (request) => {
       chars: utterance.length,
       provider: provider.id,
     });
-    const clip = await synthesize({
-      text: utterance,
-      voiceId: parsed.data.voiceId || runtime.ttsVoice || "alloy",
-      signal: request.signal,
-    });
+    const clip = await trackOperation(
+      user.userId,
+      voiceUsage(runtime, "Spoken reply"),
+      () =>
+        synthesize({
+          text: utterance,
+          voiceId: parsed.data.voiceId || runtime.ttsVoice || "alloy",
+          signal: request.signal,
+        }),
+    );
     return new NextResponse(Buffer.from(clip.bytes), {
       headers: {
         "content-type": clip.mimeType,

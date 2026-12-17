@@ -8,10 +8,13 @@ import {
   getMonthWriteTarget,
   saveMonthEvent,
 } from "@/utils/calendar/month-service";
-import { getTodoState } from "./storage";
+import { TZDate } from "@date-fns/tz";
+import type { SaveMonthEvent } from "@/utils/actions/calendar-month.validation";
+import { getTodoState, saveTodoState } from "./storage";
 import {
   type CalendarTarget,
   updateTodoIntegration,
+  getTodoIntegration,
 } from "./integration-store";
 import {
   calendarDayRange,
@@ -33,12 +36,18 @@ export async function syncTodoCalendar(
     etag?: string;
   },
   selectedTarget?: CalendarTarget,
+  modeForRule?: "timed" | "all_day" | "duplicates",
 ): Promise<TodoCalendarResult> {
   return updateTodoIntegration(userId, async (state, checkpoint) => {
     const policy = taskPolicy(state.taskRules);
     const tasks = (await getTodoState(userId)).tasks,
       task = tasks.find((item) => item.id === taskId),
       proposal = task && taskCalendarProposal(task, policy, state.timezone);
+    if (
+      (modeForRule === "timed" && proposal?.allDay) ||
+      (modeForRule === "all_day" && !proposal?.allDay)
+    )
+      return { kind: "disabled", taskId, reason: "timing_or_rules" };
     if (!proposal) {
       if (choice)
         throw new SafeError(
@@ -75,37 +84,29 @@ export async function syncTodoCalendar(
       state.dismissed[taskId] === proposal.hash
     )
       return { kind: "unchanged", taskId };
-    const range = calendarDayRange(proposal),
-      loaded = await getCalendarMonth(userId, range.start, range.end, logger);
+    const range = calendarDayRange(proposal);
     const link = state.links[taskId];
-    if (
-      link &&
-      (Date.parse(link.start) < Date.parse(range.start) ||
-        Date.parse(link.start) >= Date.parse(range.end))
-    ) {
-      const oldRange = calendarDayRange({
-        ...proposal,
-        start: link.start,
-        allDay: link.allDay ?? false,
-        end: link.allDay
-          ? new Date(Date.parse(link.start) + 86_400_000)
-              .toISOString()
-              .slice(0, 10)
-          : new Date(Date.parse(link.start) + 60_000).toISOString(),
-      });
-      const old = await getCalendarMonth(
-        userId,
-        oldRange.start,
-        oldRange.end,
-        logger,
-      );
-      loaded.events.push(...old.events);
-      loaded.warnings.push(...old.warnings);
-    }
-    if (loaded.warnings.length)
-      throw new SafeError(
-        "Could not check every connected calendar for duplicates. Nothing was added. Check calendar access and retry.",
-      );
+    const linkedTarget = link
+      ? await getMonthWriteTarget(
+          userId,
+          link.target.connectionId,
+          link.target.calendarId,
+          logger,
+        )
+      : undefined;
+    const loaded =
+      linkedTarget && link
+        ? {
+            calendars: [linkedTarget.calendar],
+            events: [
+              await linkedTarget.provider.readEvent(
+                linkedTarget.calendar,
+                link.eventId,
+              ),
+            ],
+            warnings: [],
+          }
+        : await getCalendarMonth(userId, range.start, range.end, logger);
     const candidates: CalendarCandidate[] = loaded.events
       .flatMap((event) => {
         const calendar = loaded.calendars.find(
@@ -113,7 +114,8 @@ export async function syncTodoCalendar(
         );
         if (!calendar) return [];
         return (link?.eventId === event.id &&
-          link.target.calendarId === calendar.calendarId) ||
+          link.target.calendarId === calendar.calendarId &&
+          link.target.connectionId === calendar.connectionId) ||
           (eventOnProposalDays(proposal, event) &&
             possibleCalendarDuplicate(proposal, event))
           ? [{ calendar, event }]
@@ -123,7 +125,7 @@ export async function syncTodoCalendar(
         (candidate, index, all) =>
           all.findIndex(
             (other) =>
-              other.calendar.calendarId === candidate.calendar.calendarId &&
+              other.calendar.id === candidate.calendar.id &&
               other.event.id === candidate.event.id,
           ) === index,
       );
@@ -157,7 +159,31 @@ export async function syncTodoCalendar(
         );
       })
       .map((other) => other.title);
-    if ((candidates.length || otherTasks.length) && !choice) {
+    const linked =
+      link &&
+      candidates.find(
+        ({ event, calendar }) =>
+          event.id === link.eventId &&
+          calendar.connectionId === link.target.connectionId &&
+          calendar.calendarId === link.target.calendarId,
+      );
+    if (!linked && loaded.warnings.length)
+      throw new SafeError(
+        "Could not check every connected calendar for duplicates. Nothing was added. Check calendar access and retry.",
+      );
+    if (link && !linked && !choice)
+      throw new SafeError(
+        "The linked event could not be found. Refresh the calendar and retry.",
+      );
+    if (
+      linked &&
+      !choice &&
+      (!linked.calendar.writable ||
+        !linked.event.editable ||
+        !linked.event.etag)
+    )
+      throw new SafeError("The linked calendar event is read-only.");
+    if (!linked && (candidates.length || otherTasks.length) && !choice) {
       const prompt = {
         taskId,
         taskTitle: task!.title,
@@ -168,6 +194,7 @@ export async function syncTodoCalendar(
       state.pending[taskId] = prompt;
       return { kind: "duplicate", taskId, prompt };
     }
+    if (modeForRule === "duplicates") return { kind: "unchanged", taskId };
     if (choice?.decision === "skip") {
       state.dismissed[taskId] = proposal.hash;
       delete state.pending[taskId];
@@ -217,13 +244,12 @@ export async function syncTodoCalendar(
             connectionId: candidate.calendar.connectionId,
             calendarId: candidate.calendar.calendarId,
           }
-        : selectedCalendar;
-    await getMonthWriteTarget(
-      userId,
-      target.connectionId,
-      target.calendarId,
-      logger,
-    );
+        : linked?.calendar
+          ? {
+              connectionId: linked.calendar.connectionId,
+              calendarId: linked.calendar.calendarId,
+            }
+          : selectedCalendar;
     const key = createHash("sha256")
       .update(JSON.stringify([taskId, proposal.hash, target]))
       .digest("hex");
@@ -242,7 +268,15 @@ export async function syncTodoCalendar(
         "The task changed while calendars were being checked. Nothing was added; retry the suggestion.",
       );
     const existing =
-      choice?.decision === "update" ? candidate?.event : undefined;
+      choice?.decision === "update" ? candidate?.event : linked?.event;
+    const end =
+      existing && task!.deadlineOverride && !existing.allDay && !proposal.allDay
+        ? new Date(
+            Date.parse(proposal.start) +
+              Date.parse(existing.end) -
+              Date.parse(existing.start),
+          ).toISOString()
+        : proposal.end;
     const result = await saveMonthEvent(
       userId,
       {
@@ -252,7 +286,7 @@ export async function syncTodoCalendar(
         etag: existing?.etag,
         title: proposal.title,
         start: proposal.start,
-        end: proposal.end,
+        end,
         timezone: proposal.timezone,
         allDay: proposal.allDay,
         description:
@@ -275,5 +309,98 @@ export async function syncTodoCalendar(
     };
     delete state.pending[taskId];
     return { kind: "created", taskId, eventId: result.id };
+  });
+}
+
+// Calendar UI writes and task-driven writes share the provider service. Only a
+// UI edit needs to project the saved interval back into the linked checklist.
+export async function saveCalendarAndLinkedTasks(
+  userId: string,
+  input: SaveMonthEvent,
+  logger: Logger,
+) {
+  const owner =
+    process.env.LOCAL_BEEPER_OWNER_ID || process.env.LOCAL_AGENTS_OWNER_ID;
+  const matches = (link: { eventId: string; target: CalendarTarget }) =>
+    link.eventId === input.eventId &&
+    link.target.connectionId === input.connectionId &&
+    link.target.calendarId === input.calendarId;
+  if (
+    !input.eventId ||
+    (owner && userId !== owner) ||
+    !Object.values((await getTodoIntegration(userId)).links).some(matches)
+  )
+    return saveMonthEvent(userId, input, logger);
+  return updateTodoIntegration(userId, async (state) => {
+    const result = await saveMonthEvent(userId, input, logger);
+    const ids = Object.keys(state.links).filter((id) =>
+      matches(state.links[id]),
+    );
+    const tz = input.timezone || state.timezone;
+    const [y, m, d] = input.start.slice(0, 10).split("-").map(Number);
+    const at = input.allDay
+      ? +new TZDate(y, m - 1, d, 0, 0, 0, tz)
+      : Date.parse(input.start);
+    const local = new TZDate(at, tz);
+    const pad = (v: number) => String(v).padStart(2, "0");
+    const localText =
+      local.getFullYear() +
+      "-" +
+      pad(local.getMonth() + 1) +
+      "-" +
+      pad(local.getDate()) +
+      "T" +
+      pad(local.getHours()) +
+      ":" +
+      pad(local.getMinutes());
+    for (let attempt = 0; ; attempt++) {
+      const { tasks, revision } = await getTodoState(userId);
+      const next = tasks.map((task) =>
+        ids.includes(task.id)
+          ? {
+              ...task,
+              updatedAt: Date.now(),
+              deadlineOverride: true,
+              alerted: null,
+              calendarTiming: {
+                start: input.start,
+                end: input.end,
+                allDay: input.allDay,
+                timezone: tz,
+              },
+              deadline: {
+                at,
+                local: localText,
+                kind: "calendar",
+                source: "manual",
+                expression: "Linked calendar event",
+                key: `calendar:${at}`,
+                anchor: Date.now(),
+                parserVersion: 3,
+              },
+            }
+          : task,
+      );
+      try {
+        await saveTodoState(userId, revision, next);
+      } catch (error) {
+        if (attempt < 4 && (await getTodoState(userId)).revision !== revision)
+          continue;
+        throw error;
+      }
+      for (const task of next.filter((task) => ids.includes(task.id))) {
+        const link = state.links[task.id];
+        link.start = input.start;
+        link.allDay = input.allDay;
+        const proposal = taskCalendarProposal(
+          task,
+          taskPolicy(state.taskRules),
+          state.timezone,
+        );
+        if (proposal) link.hash = proposal.hash;
+        delete state.pending[task.id];
+      }
+      return result;
+    }
   });
 }

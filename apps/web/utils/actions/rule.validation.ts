@@ -1,3 +1,7 @@
+import {
+  mailActionProblem,
+  workspaceIntegration,
+} from "@/utils/automation/mail-action";
 import { z } from "zod";
 import {
   ActionType,
@@ -424,6 +428,14 @@ const importedAction = z
       });
     }
 
+    if (data.integrationName === workspaceIntegration) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Set up local destinations in Rules after importing.",
+        path: ["integrationName"],
+      });
+      return;
+    }
     addIntegrationActionIssues({
       actionType: data.type,
       integrationName: data.integrationName,
@@ -489,6 +501,16 @@ function addIntegrationActionIssues({
   ctx: z.RefinementCtx;
 }) {
   if (actionType !== ActionType.INTEGRATION) return;
+  if (integrationName === workspaceIntegration) {
+    const message = mailActionProblem({
+      integrationName,
+      integrationToolName,
+      integrationArgs,
+    });
+    if (message)
+      ctx.addIssue({ code: "custom", message, path: ["integrationArgs"] });
+    return;
+  }
 
   const integration = integrationName
     ? findIntegration(integrationName)

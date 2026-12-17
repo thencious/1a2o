@@ -11,6 +11,7 @@ export type ChatLinkPreview = {
   image?: string;
 };
 export type ChatMessage = {
+  transactionId?: string;
   id: string;
   chatId: string;
   sender: string;

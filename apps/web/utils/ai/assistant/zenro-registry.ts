@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { asSchema, type Tool } from "ai";
 import type { Logger } from "@/utils/logger";
-import type { BeeperContact } from "@/utils/beeper/contact-types";
 import prisma from "@/utils/prisma";
 import { SafeError } from "@/utils/error";
 import {
@@ -24,17 +23,13 @@ import {
   getTodoPreferences,
   saveTodoPreferences,
 } from "@/utils/todo/preferences";
-import {
-  getTodoIntegration,
-  updateTodoIntegration,
-} from "@/utils/todo/integration-store";
+import { getTodoIntegration, saveTaskRules } from "@/utils/todo/integration-store";
 import { taskRuleList } from "@/utils/todo/task-rules";
 import { syncTodoCalendar } from "@/utils/todo/calendar-service";
 import { runTodoReminders } from "@/utils/todo/reminders";
 import { contactDirectory } from "@/utils/contacts/directory";
-import { mergeContacts, contactValues } from "@/utils/contacts/merge";
-import { contactName } from "@/utils/contacts/conversation-extraction";
-import { updateSavedContacts } from "@/utils/contacts/local-store";
+import { mergeContacts } from "@/utils/contacts/merge";
+import {contactDetails,saveContactDetails} from "@/utils/contacts/save-details";
 import { syncEmailContacts } from "@/utils/contacts/email-store";
 import { syncBeeperContacts } from "@/utils/beeper/contacts";
 import { syncLinkedInContacts } from "@/utils/linkedin/contacts";
@@ -529,14 +524,10 @@ export function zenroRegistry(userId: string, logger: Logger) {
     "Save task timing/AI rules with the current rulesRevision. Read tasks.settings first; preserve rules the user did not ask to change.",
     true,
     z.object({ revision: z.string(), rules: taskRuleList }),
-    (input) =>
-      updateTodoIntegration(userId, async (state) => {
-        if (state.rulesRevision !== input.revision)
-          throw new SafeError("Task rules changed. Reload before saving.");
-        state.taskRules = input.rules;
-        state.rulesRevision = randomUUID();
-        return { revision: state.rulesRevision };
-      }),
+    async (input) => {
+      const { revision } = await saveTaskRules(userId, input);
+      return { revision };
+    },
   );
   add(
     "messages.list",
@@ -720,56 +711,8 @@ export function zenroRegistry(userId: string, logger: Logger) {
     "contacts",
     "Add user-provided contact information in 1a2o, merging exact-name matches and preserving unique details. Ambiguous names are rejected. Does not overwrite provider address books.",
     true,
-    z.object({
-      name: z.string().trim().min(1).max(200),
-      emails: z.array(z.email()).optional(),
-      phoneNumbers: z.array(z.string().max(200)).optional(),
-      companies: z.array(z.string().max(500)).optional(),
-      positions: z.array(z.string().max(500)).optional(),
-      profileUrls: z
-        .array(z.url().refine((value) => /^https?:/.test(value)))
-        .optional(),
-      details: z.record(z.string(), z.array(z.string().max(2000))).optional(),
-    }),
-    async (input) =>
-      updateSavedContacts(userId, async (contacts) => {
-        const directory = await contactDirectory(userId),
-          matches = mergeContacts(directory.accounts).filter((person) =>
-            contactValues(person, "name").some(
-              (name) => contactName(name) === contactName(input.name),
-            ),
-          );
-        if (matches.length > 1 || matches[0]?.ambiguous)
-          throw new SafeError(
-            "More than one contact has this name. Specify the correct profile before editing.",
-          );
-        const existing = contacts.find(
-          (contact) => contactName(contact.name) === contactName(input.name),
-        );
-        const contact: BeeperContact = existing ?? {
-          id: `name:${contactName(input.name)}`,
-          name: input.name,
-        };
-        for (const field of [
-          "emails",
-          "phoneNumbers",
-          "companies",
-          "positions",
-          "profileUrls",
-        ] as const)
-          contact[field] = [
-            ...new Set([...(contact[field] ?? []), ...(input[field] ?? [])]),
-          ];
-        contact.details = { ...contact.details };
-        for (const [label, values] of Object.entries(input.details ?? {}))
-          contact.details[label] = [
-            ...new Set([...(contact.details[label] ?? []), ...values]),
-          ];
-        return {
-          contacts: existing ? contacts : [...contacts, contact],
-          saved: true,
-        };
-      }).then(({ saved }) => ({ saved })),
+    contactDetails,
+    (input) => saveContactDetails(userId,input),
   );
   add(
     "calendars.list",

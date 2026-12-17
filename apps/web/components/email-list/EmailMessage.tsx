@@ -66,6 +66,7 @@ export function EmailMessage({
   message,
   bodyAvailable = true,
   missingBodyIds,
+  bodyLoadFailed,
   menu,
   refetch,
   showReplyButton,
@@ -96,6 +97,7 @@ export function EmailMessage({
   message: ThreadMessage;
   bodyAvailable?: boolean;
   missingBodyIds?: Set<string>;
+  bodyLoadFailed?: boolean;
   menu?: React.ReactNode;
   draftMessages?: ThreadMessage[];
   refetch: () => void;
@@ -396,7 +398,7 @@ export function EmailMessage({
           )}
 
           {!bodyAvailable && !isDraftRow && composeMode !== "forward" && (
-            <MessageBodyLoading />
+            <MessageBodyLoading retry={bodyLoadFailed ? refetch : undefined} />
           )}
           {!isDraftRow && threadTranslation?.loading && (
             <p className="mb-3 flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -438,6 +440,7 @@ export function EmailMessage({
               key={sessionMessageId}
               autoScroll={!composeMode && index === shownDrafts.length - 1}
               draftBodyAvailable={!missingBodyIds?.has(draft.id)}
+              bodyLoadFailed={bodyLoadFailed}
               draftMessage={draft}
               draftSessionMessageId={sessionMessageId}
               message={message}
@@ -740,6 +743,7 @@ function ReplyPanel({
   draftMessage,
   draftSessionMessageId,
   draftBodyAvailable = true,
+  bodyLoadFailed,
   autoScroll = false,
   bodyAvailable = true,
   replyAnchor,
@@ -765,6 +769,7 @@ function ReplyPanel({
   draftMessage?: ThreadMessage;
   draftSessionMessageId?: string;
   draftBodyAvailable?: boolean;
+  bodyLoadFailed?: boolean;
   autoScroll?: boolean;
   bodyAvailable?: boolean;
   replyAnchor?: ParsedMessage;
@@ -902,7 +907,10 @@ function ReplyPanel({
   if (draftMessage && !draftSource) {
     return (
       <div className="mt-5">
-        <MessageBodyLoading />
+        <MessageBodyLoading
+          draft
+          retry={bodyLoadFailed ? refetch : undefined}
+        />
       </div>
     );
   }
@@ -1136,7 +1144,27 @@ function TranslationNotice({
   );
 }
 
-function MessageBodyLoading() {
+function MessageBodyLoading({
+  draft,
+  retry,
+}: {
+  draft?: boolean;
+  retry?: () => void;
+}) {
+  if (retry)
+    return (
+      <div
+        className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+        role="status"
+      >
+        {draft
+          ? "Couldn’t load the saved draft."
+          : "Couldn’t load the message."}
+        <Button type="button" variant="outline" size="sm" onClick={retry}>
+          {draft ? "Retry draft" : "Retry message"}
+        </Button>
+      </div>
+    );
   return (
     <p
       data-email-ready="false"

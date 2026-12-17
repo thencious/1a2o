@@ -27,28 +27,24 @@ test("requires client consent, enforces read-only access, and disconnects existi
   request,
 }, testInfo) => {
   test.setTimeout(360_000);
-  await openSettings(page);
-  const accountSection = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Account", exact: true }),
-  });
+  await openSettings(page, "tools");
   const developerSection = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Developer", exact: true }),
   });
-  await expect(accountSection.getByText("MCP", { exact: true })).toBeVisible();
+  await expect(developerSection.getByText("MCP", { exact: true })).toBeVisible();
   await expect(developerSection.getByText("API Access")).toBeVisible();
-  await expect(developerSection.getByText("MCP", { exact: true })).toBeHidden();
   const toggle = page.getByRole("switch", { name: "MCP", exact: true });
   await expect(toggle).toBeEnabled();
   await toggle.setChecked(false);
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeEnabled();
   await expect(
-    accountSection.getByRole("button", { name: "Connect", exact: true }),
+    developerSection.getByRole("button", { name: "Connect", exact: true }),
   ).toBeHidden();
   await capturePlaywrightCheckpoint(
-    accountSection,
+    developerSection,
     testInfo,
-    "account-mcp-row",
+    "tools-mcp-row",
   );
   const baseURL = process.env.NEXT_PUBLIC_BASE_URL;
   assert(baseURL);
@@ -158,7 +154,7 @@ test("requires client consent, enforces read-only access, and disconnects existi
   });
   expect((await denied.json()).result.isError).toBe(true);
 
-  await page.goto("/settings");
+  await page.goto("/settings?section=tools");
   await expect(toggle).toBeChecked();
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   const connectDialog = page.getByRole("dialog", { name: "Connect MCP" });

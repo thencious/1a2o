@@ -33,27 +33,25 @@ test("creates, edits, toggles, and deletes a manual automation rule", async ({
   await page.goto(`/${emailAccountId}/automation`);
   await expectVisibleAfterTransientFetch(
     page,
-    page.getByRole("heading", { name: "AI Assistant", exact: true }),
+    page.getByRole("heading", { name: "Rules", exact: true }),
   );
 
   const createDialog = page.getByRole("dialog", { name: "Create Rule" });
-  const addRuleManually = page.getByRole("button", {
-    name: "Add rule manually",
-  });
-  await expect(async () => {
-    if (await addRuleManually.isVisible()) return;
-    await page.getByRole("button", { name: "Add Rule" }).click();
-    await expect(addRuleManually).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 30_000 });
-  await addRuleManually.click();
+  await page.getByRole("button", { name: "Add Rule", exact: true }).click();
   await expect(createDialog).toBeVisible();
+  await expect(
+    createDialog.getByRole("combobox", { name: "Trigger" }),
+  ).toHaveValue("inbox");
 
   await createDialog
     .getByPlaceholder(
       "e.g. Newsletters, regular content from publications, blogs, or services I've subscribed to",
     )
     .fill("Receipts and invoices from software vendors");
-  await createDialog.getByRole("combobox").first().click();
+  await createDialog
+    .getByRole("combobox", { name: "Action type", exact: true })
+    .first()
+    .click();
   await page.getByRole("option", { name: "Archive" }).click();
   await createDialog
     .getByRole("textbox", { name: "Rule name" })

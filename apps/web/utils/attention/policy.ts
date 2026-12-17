@@ -98,19 +98,29 @@ export function observeAgent(
         agent.flags.slice().sort().join(","))
       ? 1
       : 0);
-  if (waiting)
+  let signal:
+    | {
+        trigger: "agents.waiting" | "agents.completed";
+        id: string;
+        text: string;
+      }
+    | undefined;
+  if (waiting) {
+    const id = eventId(
+      "agents",
+      `${agent.id}:${agent.turnId || "current"}:${waitingEpisode}:${agent.flags.slice().sort().join(",")}`,
+    );
+    if (!state.events[id] && previous)
+      signal = { trigger: "agents.waiting", id, text: agent.flags.join(", ") };
     enqueueAttention(state, {
-      id: eventId(
-        "agents",
-        `${agent.id}:${agent.turnId || "current"}:${waitingEpisode}:${agent.flags.slice().sort().join(",")}`,
-      ),
+      id,
       tab: "agents",
       title: "Agent needs your answer",
       body: agent.title,
       path,
       at: now,
     });
-  else if (
+  } else if (
     previous &&
     (agent.status === "idle" || agent.status === "notLoaded") &&
     agent.turnId &&
@@ -118,14 +128,22 @@ export function observeAgent(
     (previous.status === "active" ||
       previous.turnId !== agent.turnId ||
       previous.turnStatus !== "completed")
-  )
+  ) {
+    const id = eventId("agents", `${agent.id}:${agent.turnId}:completed`);
+    signal = {
+      trigger: "agents.completed",
+      id,
+      text: "Agent finished its task",
+    };
     enqueueAttention(state, {
-      id: eventId("agents", `${agent.id}:${agent.turnId}:completed`),
+      id,
       tab: "agents",
       title: "Agent finished its task",
       body: agent.title,
       path,
       at: now,
     });
+  }
   state.agents[agent.id] = { ...agent, waitingEpisode };
+  return signal;
 }

@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import time
+from tempfile import TemporaryDirectory
+from presence_overlay import build_flags
 import urllib.request
 import zipfile
 
@@ -115,7 +117,7 @@ def checkout(repo,ref,env,log):
     return folder
 
 
-def install(key, prepare_only=False):
+def install(key, prepare_only=False, binary_only=False):
     os.umask(0o077)
     info=NETWORKS[key]
     if "port" not in info:
@@ -126,7 +128,8 @@ def install(key, prepare_only=False):
         p.mkdir(mode=0o700,parents=True,exist_ok=True)
     with locked(folder/"install.lock"), (folder/"install.log").open("ab") as log:
         try:
-            status(folder,"preparing","Preparing local messaging")
+            if not binary_only: status(folder,"preparing","Preparing local messaging")
+            target=BIN/(info.get("binary",key)+EXT)
             with locked(TOOLS/"setup.lock"):
                 go,env=build_env()
                 if not all((BIN/(n+EXT)).exists() for n in ["dendrite","generate-config","generate-keys"]):
@@ -134,18 +137,19 @@ def install(key, prepare_only=False):
                     checked([go,"build","-p","4","-trimpath","-o",str(BIN)+os.sep,
                              "./cmd/dendrite","./cmd/generate-config","./cmd/generate-keys"],src,{**env,"CGO_ENABLED":"0"},log)
                 src=None
-                if not (BIN/(key+EXT)).exists():
+                if not target.exists():
                     src=Path(__file__).with_name(key) if info.get("local")==key else checkout(info["repo"],info["ref"],env,log)
             if key == "signal":
                 from signal_runtime import prepare_signal
                 prepare_signal()
             if src:
-                status(folder,"building","Preparing "+info["name"])
-                target=BIN/(key+EXT)
+                if not binary_only: status(folder,"building","Preparing "+info["name"])
                 temp=BIN/(key+".building"+EXT)
-                checked([go,"build","-p","3","-tags","goolm","-trimpath","-ldflags=-s -w",
-                         "-o",temp,"." if info.get("local")==key else "./cmd/"+info["cmd"]],src,{**env,"CGO_ENABLED":"1"},log)
+                with TemporaryDirectory() as overlay:
+                    checked([go,"build",*build_flags(key,src,Path(overlay)),"-p","3","-tags","goolm","-trimpath","-ldflags=-s -w",
+                             "-o",temp,"." if info.get("local")==key else "./cmd/"+info["cmd"]],src,{**env,"CGO_ENABLED":"1"},log)
                 os.replace(temp,target)
+            if binary_only: return
             try:
                 import yaml
             except ImportError:
@@ -158,9 +162,9 @@ def install(key, prepare_only=False):
                 creationflags=HIDDEN,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=log)
             status(folder,"ready","Waiting for the local connection")
         except Exception as e:
-            status(folder,"failed",str(e) if isinstance(e,ValueError) else "The connector could not be prepared. See its install.log on the messaging host.")
+            if not binary_only: status(folder,"failed",str(e) if isinstance(e,ValueError) else "The connector could not be prepared. See its install.log on the messaging host.")
             raise
 
 
 if __name__=="__main__":
-    install(sys.argv[1], '--prepare-only' in sys.argv[2:])
+    install(sys.argv[1], '--prepare-only' in sys.argv[2:], '--binary-only' in sys.argv[2:])

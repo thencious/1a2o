@@ -16,7 +16,7 @@ export function CalendarArchiveSettings() {
   const archived = preferences.hidden;
   const colors = calendarColors(calendars, archived);
   return (
-    <div className="space-y-3 rounded-xl border p-4">
+    <div className="space-y-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">Calendars shown in month view</h3>
         <Button
@@ -68,7 +68,7 @@ export function CalendarArchiveSettings() {
           </button>
         </p>
       )}
-      {data?.warnings.map((warning) => (
+      {data?.warnings?.map((warning) => (
         <p key={warning} className="text-xs text-muted-foreground">
           {warning}
         </p>

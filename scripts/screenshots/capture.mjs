@@ -130,8 +130,27 @@ const configs = {
     ready: page => page.getByRole('columnheader', { name: 'Prompt', exact: true }).waitFor(),
   },
   usage: {
-    entry: 'scripts/screenshots/fixtures/usage-entry.tsx',
-    mocks: { ...basics, nuqs: 'import{useState}from"react";export const useQueryState=(name,options)=>useState(options.defaultValue);' },
+    source: `import './scripts/screenshots/fixtures/usage-entry';
+      import React from 'react';
+      import {createRoot} from 'react-dom/client';
+      import {MailSidebar} from './apps/web/app/(app)/[emailAccountId]/mail/MailSidebar';
+      import {TooltipProvider} from './apps/web/components/ui/tooltip';
+      import {Layers,ChevronsUpDown} from 'lucide-react';
+      const account = <div className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm"><Layers size={16}/>All accounts<ChevronsUpDown className="ml-auto" size={16}/></div>;
+      createRoot(document.getElementById('workspace')).render(<TooltipProvider>
+        <MailSidebar unified emailAccountId="sample" labels={[]} folders={[]} categories={[]} countsById={new Map()} footer={account} />
+      </TooltipProvider>);`,
+    mocks: {
+      ...basics,
+      nuqs: 'import{useState}from"react";export const useQueryState=(name,options)=>useState(options.defaultValue);',
+      '@/components/WorkspaceRetention': 'export const useRevealWorkspace=()=>null,useVisibleWorkspacePathname=()=>"/sample/usage",useWorkspaceHref=href=>href;',
+      '@/utils/gmail/label': 'export const GmailLabel=new Proxy({},{get:(_,key)=>key});',
+      '@/hooks/useAppNavigation': 'import {workspaceNavigation} from "@/utils/workspace/navigation";export const useNavigation=()=>workspaceNavigation({accountId:"sample",scope:"all",rememberedHref:href=>href});',
+      '@/hooks/useAttention': 'export const useAttention=()=>({});',
+      '@/components/SidebarTabNavigation': 'export const useSidebarGroups=()=>({groups:{tools:true,mail:false}});',
+      '@/components/ui/sidebar': 'import React from "react";import{PanelLeft}from"lucide-react";export const SidebarTrigger=()=> <span className="grid size-7 place-items-center"><PanelLeft size={16}/></span>;',
+    },
+    bootstrap: `<style>body{display:flex;background:#202020;color:#ddd;font:14px system-ui;color-scheme:dark}#workspace{display:flex;flex-shrink:0}#root{min-width:0;flex:1;padding-top:20px}</style><div class="mail-account-theme" data-theme="mail" id="workspace"></div>`,
     ready: async page => { await page.getByText('Messages classification', { exact: true }).first().waitFor(); await page.waitForTimeout(700); },
     fullPage: true,
   },

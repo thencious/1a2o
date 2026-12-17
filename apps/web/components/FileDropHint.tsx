@@ -5,9 +5,11 @@ import { Ban, Paperclip } from "lucide-react";
 
 export function useFileDrop({
   disabled,
+  allowDirectories,
   onFiles,
 }: {
   disabled?: string;
+  allowDirectories?: boolean;
   onFiles: (files: File[]) => string | undefined;
 }) {
   const [hint, setHint] = useState<{ blocked?: string; dropped?: true }>();
@@ -20,7 +22,8 @@ export function useFileDrop({
 
   const blockReason = (data: DataTransfer) =>
     disabled ||
-    (Array.from(data.items).some(
+    (!allowDirectories &&
+    Array.from(data.items).some(
       (item) => item.webkitGetAsEntry?.()?.isDirectory,
     )
       ? "Drop files, not folders"

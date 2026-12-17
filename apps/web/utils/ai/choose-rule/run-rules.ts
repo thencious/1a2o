@@ -1,3 +1,4 @@
+import { runMailRuleAction } from "@/utils/automation/mail-dispatch";
 import { after } from "next/server";
 import type { ParsedMessage, RuleWithActions } from "@/utils/types";
 import {
@@ -614,6 +615,7 @@ async function executeMatchedRule(
     // Execute immediate actions if any
     if (immediateActions?.length > 0) {
       finalStatus = await executeAct({
+        dispatch: runMailRuleAction,
         client,
         emailAccount: {
           email: emailAccount.email,

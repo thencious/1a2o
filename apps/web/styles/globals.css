@@ -171,6 +171,40 @@
 }
 
 @layer base {
+  :is([data-theme="settings"], [data-theme="scheduler"]) {
+    --card: 0 0% 97%;
+    --border: 0 0% 89%;
+    --input: 0 0% 87%;
+  }
+
+  .dark :is([data-theme="settings"], [data-theme="scheduler"]) {
+    color-scheme: dark;
+    --background: 0 2% 9.6%;
+    --foreground: 0 0% 98%;
+    --card: var(--background);
+    --card-foreground: var(--foreground);
+    --muted: 0 1% 14.3%;
+    --muted-foreground: 0 1% 65.5%;
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --accent: 0 1% 18%;
+    --border: 0 1% 17%;
+    --input: 0 1% 19.4%;
+    --ring: 209 100% 60%;
+    --settings-field: #201f1f;
+    --settings-blue: #0285ff;
+  }
+
+  [data-theme="settings"] [data-slot="item-group"] {
+    background-color: hsl(var(--card));
+  }
+
+  [data-theme="settings"] [data-slot="item-separator"] {
+    background-color: hsl(var(--border));
+  }
+}
+
+@layer base {
   /*
    * The gradient button reads identically in every theme, so its values live
    * outside the theme blocks rather than being redefined per palette.
@@ -367,5 +401,146 @@ body[data-resizing] * {
     width: 100%;
     opacity: 0.7;
     animation: none;
+  }
+}
+
+/* Keep the workspace theme outside Settings, including other mounted tabs. */
+.dark :is([data-theme="settings"], [data-theme="scheduler"]) {
+  color: hsl(var(--foreground));
+}
+
+.dark [data-theme="settings"] :is(h2, h3) {
+  font-weight: 600;
+  font-size: 1.125rem;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+
+.dark [data-theme="settings"] [data-slot="item-title"] {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.dark [data-theme="settings"] :is(p[class~=text-muted-foreground], [data-slot="item-description"]) {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.dark [data-theme="settings"] a.underline {
+  color: #199bff;
+  text-decoration: none;
+}
+
+.dark [data-theme="settings"] a.underline:hover {
+  text-decoration: underline;
+}
+
+.dark [data-theme="settings"] :is(select, input[class~=bg-background], textarea, [role="combobox"]) {
+  background-color: var(--settings-field);
+  border: 1px solid hsl(var(--input));
+  border-radius: 0.75rem;
+  min-height: 2.125rem;
+  box-shadow: none;
+}
+
+.dark [data-theme="settings"] :is(select, input, textarea, [role="combobox"]):hover {
+  border-color: #494848;
+}
+
+.dark [data-theme="settings"] :is(select, input, textarea, [role="combobox"]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+}
+
+.dark [data-theme="settings"] select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23aaa8a8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+  padding-inline: 0.875rem 2rem;
+}
+
+.dark [data-theme="settings"] :is(button, a)[class~=border-input][class~=bg-background]:not([role="combobox"]),
+.dark [data-theme="settings"] nav [data-selected] {
+  border-radius: 0.75rem;
+  border-color: transparent;
+  background-color: hsl(var(--muted));
+  box-shadow: none;
+}
+
+.dark [data-theme="settings"] :is(button, a)[class~=border-input][class~=bg-background]:not([role="combobox"]):hover,
+.dark [data-theme="settings"] nav [data-selected]:hover {
+  background-color: hsl(var(--accent));
+}
+
+.dark [data-theme="settings"] nav [data-selected="false"]:not(:hover) {
+  background-color: transparent;
+  color: #929090;
+}
+
+.dark [data-theme="settings"] [data-slot="switch"][data-state] {
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 0.125rem;
+  border: none;
+  background-color: #303030;
+  box-shadow: none;
+}
+
+.dark [data-theme="settings"] [data-slot="switch"][data-state="checked"] {
+  background-color: var(--settings-blue);
+}
+
+.dark [data-theme="settings"] [data-slot="switch-thumb"][data-state] {
+  width: 1.25rem;
+  height: 1.25rem;
+  background-color: white;
+  box-shadow: none;
+}
+
+.dark [data-theme="settings"] [data-slot="switch-thumb"][data-state="checked"] {
+  transform: translateX(1rem);
+}
+
+/* Stack the same rule cells in narrow workspaces. */
+@media (max-width: 639px) {
+  table.workspace-rules-table,
+  .workspace-rules-table > tbody {
+    display: block;
+  }
+  .workspace-rules-table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .workspace-rules-table > tbody > tr {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .25rem .5rem;
+    padding: .75rem .5rem;
+  }
+  .workspace-rules-table > tbody > tr > td {
+    grid-column: 2;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .workspace-rules-table > tbody > tr > td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .workspace-rules-table > tbody > tr > td:nth-child(3) {
+    color: hsl(var(--muted-foreground));
+    font-size: .8125rem;
+  }
+  .workspace-rules-table > tbody > tr > td:last-child {
+    grid-column: 3;
+    grid-row: 1;
   }
 }

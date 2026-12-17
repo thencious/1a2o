@@ -22,58 +22,74 @@ export function useCalendarEventDrag(
     day: Date;
     grabMinutes: number;
   } | null>(null);
-  const pending = useRef(false);
+  const pending = useRef(new Set<string>());
+  const keyOf = (e: MonthEvent) => JSON.stringify([e.calendarKey, e.id]);
   const grab = useRef<{ id: string; minute: number } | null>(null);
-  const [busy, setBusy] = useState(false);
+
   const [target, setTarget] = useState<{
     date: string;
     minute?: number;
     copy: boolean;
     blocked: boolean;
   }>();
+  const [previews, setPreviews] = useState<
+    {
+      saved: MonthEvent;
+      original: MonthEvent;
+      copy: boolean;
+    }[]
+  >([]);
   const [message, setMessage] = useState("");
-  const [failure, setFailure] = useState<{
-    message: string;
-    input: SaveMonthEvent;
-    event: MonthEvent;
-    copy: boolean;
-  }>();
+  const [failures, setFailures] = useState<
+    {
+      message: string;
+      input: SaveMonthEvent;
+      event: MonthEvent;
+      copy: boolean;
+    }[]
+  >([]);
+  const failure = failures[0];
   const save = async (
     input: SaveMonthEvent,
     event: MonthEvent,
     copy: boolean,
   ) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setFailure(undefined);
-    setMessage(copy ? "Copying calendar item…" : "Moving calendar item…");
+    const key = keyOf(event);
+    if (pending.current.has(key)) return;
+    pending.current.add(key);
+    setFailures((list) => list.filter((f) => keyOf(f.event) !== key));
+    setMessage(copy ? "Copying calendar item…" : "Updating calendar item…");
+    const projected = {
+      ...event,
+      ...input,
+      calendarKey:
+        calendars.find(
+          (calendar) =>
+            calendar.connectionId === input.connectionId &&
+            calendar.calendarId === input.calendarId,
+        )?.id ?? event.calendarKey,
+      id: copy ? input.requestId : event.id,
+      etag: "",
+      recurring: copy ? false : event.recurring,
+      ...(copy
+        ? {
+            descriptionLocked: false,
+            url: undefined,
+            conferenceUrl: undefined,
+          }
+        : {}),
+    };
+    setPreviews((list) => [
+      ...list,
+      { saved: projected, original: event, copy },
+    ]);
     try {
       const result = await saveMonthEventAction(input);
       if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-      setMessage(copy ? "Calendar item copied." : "Calendar item moved.");
+      setMessage(copy ? "Calendar item copied." : "Calendar item updated.");
       try {
         await onSaved(
-          {
-            ...event,
-            ...input,
-            calendarKey:
-              calendars.find(
-                (calendar) =>
-                  calendar.connectionId === input.connectionId &&
-                  calendar.calendarId === input.calendarId,
-              )?.id ?? event.calendarKey,
-            id: result.data.id,
-            etag: "",
-            recurring: copy ? false : event.recurring,
-            ...(copy
-              ? {
-                  descriptionLocked: false,
-                  url: undefined,
-                  conferenceUrl: undefined,
-                }
-              : {}),
-          },
+          { ...projected, id: result.data.id, etag: result.data.etag ?? "" },
           event,
           copy,
         );
@@ -82,23 +98,26 @@ export function useCalendarEventDrag(
       }
     } catch (error) {
       setMessage("");
-      setFailure({
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not save this calendar item.",
-        input,
-        event,
-        copy,
-      });
+      setFailures((list) => [
+        ...list,
+        {
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not save this calendar item.",
+          input,
+          event,
+          copy,
+        },
+      ]);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      pending.current.delete(key);
+      setPreviews((list) => list.filter((v) => keyOf(v.original) !== key));
     }
   };
   const eventProps = (event: MonthEvent, day: Date, timeline = false) => ({
     draggable:
-      !busy &&
+      !pending.current.has(keyOf(event)) &&
       calendars.some(
         (calendar) =>
           calendar.writable &&
@@ -111,7 +130,7 @@ export function useCalendarEventDrag(
       };
     },
     onDragStart(drag: DragEvent<HTMLElement>) {
-      if (pending.current) {
+      if (pending.current.has(keyOf(event))) {
         drag.preventDefault();
         return;
       }
@@ -149,7 +168,8 @@ export function useCalendarEventDrag(
         : undefined;
     return {
       onDragOver(drag: DragEvent<HTMLElement>) {
-        if (!source.current || pending.current) return;
+        if (!source.current || pending.current.has(keyOf(source.current.event)))
+          return;
         drag.preventDefault();
         const item = source.current.event;
         const blocked =
@@ -186,7 +206,7 @@ export function useCalendarEventDrag(
       },
       onDrop(drag: DragEvent<HTMLElement>) {
         const item = source.current;
-        if (!item || pending.current) return;
+        if (!item || pending.current.has(keyOf(item.event))) return;
         drag.preventDefault();
         drag.stopPropagation();
         const originalCalendar = calendars.find(
@@ -225,10 +245,39 @@ export function useCalendarEventDrag(
     };
   };
   return {
+    canResize: (event: MonthEvent) =>
+      !pending.current.has(keyOf(event)) &&
+      !event.allDay &&
+      event.editable &&
+      !!event.etag &&
+      calendars.some((c) => c.id === event.calendarKey && c.writable),
+    resize(event: MonthEvent, edge: "start" | "end", time: Date) {
+      const calendar = calendars.find((c) => c.id === event.calendarKey);
+      if (!calendar || pending.current.has(keyOf(event))) return;
+      try {
+        const input = calendarDropInput({
+          event,
+          calendar,
+          from: time,
+          to: time,
+          copy: false,
+          resize: { edge, time },
+          requestId: crypto.randomUUID(),
+        });
+        if (input) save(input, event, false);
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not resize this event.",
+        );
+      }
+    },
+    previews,
     eventProps,
     dropProps,
     target,
-    busy,
+    busy: failure ? pending.current.has(keyOf(failure.event)) : false,
     message,
     failure,
     retry: () => {

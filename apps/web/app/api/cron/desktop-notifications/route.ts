@@ -1,4 +1,10 @@
-import { NextResponse } from "next/server";
+import {
+  activeConfigs,
+  mailEvent,
+  processObserved,
+  type Observed,
+} from "@/utils/automation/observe";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { withError } from "@/utils/middleware";
 import { hasCronSecret } from "@/utils/cron";
@@ -16,7 +22,21 @@ export const GET = withError("cron/desktop-notifications", async (request) => {
   const owner = attentionOwner();
   if (!owner)
     return NextResponse.json({ enabled: false, counts: {}, events: [] });
-  return NextResponse.json(await collectAttention(owner, request.logger), {
+  const configs = await activeConfigs(owner, request.logger).catch(() => {
+    request.logger.warn("Could not load workspace rules");
+    return null;
+  });
+  const events: Observed[] = [];
+  const result = await collectAttention(
+    owner,
+    request.logger,
+    configs?.size
+      ? { sources: new Set(configs.keys()), events, mail: mailEvent }
+      : undefined,
+  );
+  if (configs?.size)
+    after(() => processObserved(owner, configs, events, request.logger));
+  return NextResponse.json(result, {
     headers: { "Cache-Control": "private, no-store" },
   });
 });

@@ -3,6 +3,7 @@ import { getPreviewFromContent } from "link-preview-js";
 import { safePublicFetch } from "@/utils/mcp/safe-fetch";
 import type { ChatLinkPreview } from "./types";
 import { webLinkUrl } from "./message-links";
+import { messageVideoEmbed } from "./video-embed";
 
 const cache = new Map<
   string,
@@ -12,7 +13,11 @@ const cache = new Map<
 export async function completeLinkPreview(
   preview: ChatLinkPreview,
 ): Promise<ChatLinkPreview> {
-  if (preview.title && (preview.description || preview.image)) return preview;
+  if (
+    messageVideoEmbed(preview.url) ||
+    (preview.title && (preview.description || preview.image))
+  )
+    return preview;
   const url = webLinkUrl(preview.url);
   if (!url) return preview;
   const existing = cache.get(url);

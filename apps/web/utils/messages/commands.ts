@@ -1,36 +1,54 @@
-export const messageCommands = [
-  {
-    command: "/add",
-    description: "Save contact details from the last 100 lines",
-  },
-  {
-    command: "/invite",
-    description: "Prepare a meeting invitation from the last 50 lines",
-  },
-  {
-    command: "/draft",
-    description: "Draft a reply, optionally with instructions",
-  },
-  {
-    command: "/later",
-    description: "Schedule a message for this conversation",
-  },
-];
-export function parseDraftOrLater(text: string) {
-  const match = /^\/(draft|later)(?:\s+([\s\S]*))?$/i.exec(text);
-  return match
-    ? { command: match[1].toLowerCase(), argument: match[2] ?? "" }
-    : null;
+import { matchTextRule, normalizeText } from "@/utils/automation/activation";
+import { commandDefaults, type Workflow } from "@/utils/automation/workspace";
+
+export function resolveMessageCommand(
+  text: string,
+  rules: Workflow[] = commandDefaults,
+) {
+  if (text.trimStart() !== text) return null;
+  return matchTextRule(
+    text,
+    rules.filter((r) => r.trigger === "messages.command"),
+  );
 }
-export const globalSlashCommands = [
-  { command: "/summarize", description: "Summarize this item or workspace" },
-  { command: "/find", description: "Find something in 1a2o" },
-  { command: "/help", description: "Ask what Chat can do here" },
-];
-export function matchingMessageCommands(text: string) {
-  return /^\/[^\s]*$/.test(text)
-    ? messageCommands.filter((item) =>
-        item.command.startsWith(text.toLowerCase()),
+export function parseDraftOrLater(text: string) {
+  const parsed = resolveMessageCommand(text);
+  if (
+    !parsed ||
+    !["messages.reply", "messages.later"].includes(parsed.action.kind)
+  )
+    return null;
+  return { command: parsed.rule.command!.slice(1), argument: parsed.argument };
+}
+export function matchingMessageCommands(
+  text: string,
+  rules: Workflow[] = commandDefaults,
+) {
+  if (!/^\/[^\s]*$/.test(text)) return [];
+  const prefix = normalizeText(text);
+  return rules
+    .flatMap((rule) => {
+      const command = rule.command;
+      if (
+        rule.trigger !== "messages.command" ||
+        !rule.enabled ||
+        !command ||
+        !normalizeText(command).startsWith(prefix)
       )
-    : [];
+        return [];
+      const action = rule.actions[0];
+      const description =
+        rule.name +
+        (action.limit
+          ? " · last " +
+            action.limit +
+            (action.kind === "messages.reply" ? " messages" : " lines")
+          : "");
+      return [{ command, description }];
+    })
+    .sort(
+      (a, b) =>
+        Number(normalizeText(b.command) === prefix) -
+        Number(normalizeText(a.command) === prefix),
+    );
 }

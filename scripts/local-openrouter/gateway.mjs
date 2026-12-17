@@ -1,11 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { routerDatabase,routerType } from "../../apps/web/utils/ai-usage/ledger.mjs";
+import { readCounters, responseMeter } from "../../apps/web/utils/ai-usage/meter.mjs";
 import { createQuota } from "./quota.mjs";
 import { createUsage } from "./usage.mjs";
 import { createRouteHealth, prepareRequest, requestRoute, failureDetails } from "./request-policy.mjs";
@@ -52,7 +54,9 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
         return;
       }
       const models = [body?.model, ...(Array.isArray(body?.models) ? body.models : [])].filter(Boolean);
-      if (!models.length || (freeOnly && (models.some((model) => typeof model !== "string" || !(model.endsWith(":free") || model === "openrouter/free")) || body.plugins?.length))) {
+      const explicitModel = typeof body.model === "string" && !body.models && !body.plugins?.length && process.env.INTERNAL_API_KEY && request.headers["x-1a2o-model-signature"] === createHmac("sha256", process.env.INTERNAL_API_KEY).update(body.model).digest("hex");
+      const enforceFree = freeOnly && !(explicitModel && !body.model.endsWith(":free") && body.model !== "openrouter/free");
+      if (!models.length || (enforceFree && (models.some((model) => typeof model !== "string" || !(model.endsWith(":free") || model === "openrouter/free")) || body.plugins?.length))) {
         reply(response, 403, { error: { code: 403, message: "This trial gateway permits free models only and no paid plugins" } });
         return;
       }
@@ -63,12 +67,13 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
       const itemHeader = Number(request.headers["x-inbox-zero-items"]);
       const items = Number.isSafeInteger(itemHeader) && itemHeader>0 && itemHeader<=1000 ? itemHeader : null;
       const requestedModel = String(body.model ?? models[0]).slice(0,160);
-      body = prepareRequest(body, freeOnly);
+      body = prepareRequest(body, enforceFree);
       const route = requestRoute(body, feature);
+      const entry = {feature, model:route.model, requestedModel, items, type:routerType(requestedModel,explicitModel)};
       const paused = routeHealth?.paused(route.key);
       if (paused) {
         const retryAfter = Math.max(1, Math.ceil((paused.until-Date.now())/1000));
-        usage?.start({feature,model:route.model,requestedModel,items,counted:false,outcome:"blocked",status:409});
+        usage?.start({...entry,counted:false,outcome:"blocked",status:409});
         response.setHeader("Retry-After",retryAfter);
         reply(response,409,{error:{code:"model_route_paused",message:`This AI request format is paused after repeated provider failures. Retry after ${new Date(paused.until).toISOString()}.`}});
         return;
@@ -81,7 +86,7 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
         reservation = quota.reserve(undefined,workload);
       }
       if (!reservation.allowed) {
-        usage?.start({feature,model:route.model,requestedModel,items,counted:false,outcome:"blocked",status:reservation.reason === "minute" ? 429 : 403});
+        usage?.start({...entry,counted:false,outcome:"blocked",status:reservation.reason === "minute" ? 429 : 403});
         const daily = reservation.reason === "daily" || reservation.reason === "backfill";
         const code = daily ? 403 : 429;
         response.setHeader("Retry-After", reservation.retryAfter);
@@ -89,7 +94,8 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
         return;
       }
       const started = Date.now();
-      const eventId = usage?.start({feature,model:route.model,requestedModel,items,counted:true});
+      const eventId = usage?.start({...entry,counted:true});
+      const meter = responseMeter(true);
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 180_000);
       response.once("close", () => abort.abort());
@@ -106,6 +112,7 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
           text = await upstream.text();
           let data;
           try { data = JSON.parse(text); } catch { if(upstream.ok) {status=502;details={category:"invalid_response",provider:null};} }
+          readCounters(data,meter.counters);
           const embeddedError = data?.error ?? data?.choices?.find(choice=>choice.error)?.error;
           if (embeddedError && upstream.ok) {
             const code = Number(embeddedError.code);
@@ -120,15 +127,24 @@ export function createGateway({ apiKey, quota, usage, routeHealth, fetchImpl = f
         }
         response.setHeader("Cache-Control", "no-store");
         if (text !== undefined) response.end(text);
-        else if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), response);
-        else response.end();
+        else if (upstream.body) {
+          const measured = upstream.body.pipeThrough(new TransformStream({
+            transform(chunk, controller) { meter.write(chunk); controller.enqueue(chunk); },
+            flush() { meter.end(); }
+          }));
+          await pipeline(Readable.fromWeb(measured), response);
+        } else response.end();
+        if (meter.counters.failed && status<400) {
+          status=502;
+          details={category:"provider_error",provider:null};
+        }
         if (status>=400) routeHealth?.failed(route,status,details ?? failureDetails(status));
         else routeHealth?.succeeded(route.key);
-        if (eventId) usage.finish(eventId,status<400 ? "succeeded" : "failed",status,Date.now()-started,details);
+        if (eventId) usage.finish(eventId,status<400 ? "succeeded" : "failed",status,Date.now()-started,{...meter.counters,...details});
       } catch (error) {
         const details = {category: response.destroyed ? response.headersSent ? "stream_interrupted" : "client_disconnected" : abort.signal.aborted ? "timeout" : "network_error",provider:null};
         if (!["client_disconnected","stream_interrupted"].includes(details.category)) routeHealth?.failed(route,null,details);
-        if (eventId) usage.finish(eventId,"failed",null,Date.now()-started,details);
+        if (eventId) usage.finish(eventId,"failed",null,Date.now()-started,{...meter.counters,...details});
         throw error;
       } finally {
         clearTimeout(timer);
@@ -149,8 +165,7 @@ function reply(response, code, data) {
 async function main() {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is required");
-  const fingerprint = createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
-  const dbPath = resolve(`.context/openrouter/${fingerprint}.sqlite`);
+  const dbPath = routerDatabase(process.cwd(),apiKey);
   mkdirSync(dirname(dbPath), { recursive: true });
   const quota = createQuota(dbPath, {
     perMinute: Number(process.env.OPENROUTER_REQUESTS_PER_MINUTE ?? 20),

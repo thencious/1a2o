@@ -10,6 +10,11 @@ import {
   WorkspaceRetentionOutlet,
 } from "@/components/WorkspaceRetention";
 import { SideNavWithTopNav } from "@/components/SideNavWithTopNav";
+import { SidebarGroupsProvider } from "@/components/SidebarTabNavigation";
+import {
+  SIDEBAR_GROUP_COOKIES,
+  sidebarStateCookie,
+} from "@/utils/panel-preference";
 import {
   MAIL_SIDEBAR_DEFAULT_WIDTH,
   MAIL_SIDEBAR_WIDTH_BOUNDS,
@@ -37,7 +42,7 @@ import { ProviderRateLimitBanner } from "@/app/(app)/ProviderRateLimitBanner";
 import { MailEngineRuntime } from "@/utils/mail-engine/MailEngineHost";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EmailViewer } from "@/components/EmailViewer";
-import { SettingsDialog } from "@/app/(app)/settings/SettingsDialog";
+import { SettingsNavigation } from "@/app/(app)/settings/SettingsNavigation";
 import { AnnouncementDialog } from "@/components/feature-announcements/AnnouncementDialog";
 import { captureException } from "@/utils/error";
 import { parsePanelWidthCookie } from "@/utils/panel-width";
@@ -83,7 +88,12 @@ export default async function AppLayout({
   if (!session?.user.email) redirect("/login");
 
   const cookieStore = await cookies();
-  const isClosed = cookieStore.get("left-sidebar:state")?.value === "false";
+  const isClosed =
+    cookieStore.get(sidebarStateCookie("left-sidebar"))?.value === "false";
+  const sidebarGroups = {
+    mail: cookieStore.get(SIDEBAR_GROUP_COOKIES.mail)?.value === "true",
+    tools: cookieStore.get(SIDEBAR_GROUP_COOKIES.tools)?.value === "true",
+  };
   const sidebarWidth =
     parsePanelWidthCookie(
       cookieStore.get(MAIL_SIDEBAR_WIDTH_COOKIE)?.value,
@@ -119,33 +129,35 @@ export default async function AppLayout({
         <AppProviders>
           <MailEngineRuntime>
             <WorkspaceRetentionProvider key={session.user.id}>
+              <SettingsNavigation />
               <AppBannerProvider>
-                <SideNavWithTopNav
-                  defaultOpen={!isClosed}
-                  feedbackEnabled={feedbackEnabled}
-                  chatSidebarWidth={chatSidebarWidth}
-                  sidebarWidth={sidebarWidth}
-                >
-                  <DesktopMailIndicators />
-                  <DesktopUpdateToast />
-                  <DesktopBrowserLinks />
-                  <AiAutomationStatusBanner />
-                  <ErrorMessages
-                    checkBeeper={
-                      process.env.LOCAL_BEEPER_ENABLED === "true" &&
-                      process.env.LOCAL_BEEPER_OWNER_ID === session.user.id
-                    }
-                    checkLinkedIn={bypassPremiumChecks}
-                  />
-                  <ProviderRateLimitBanner />
-                  <WorkspaceRetentionOutlet>
-                    {children}
-                  </WorkspaceRetentionOutlet>
-                </SideNavWithTopNav>
+                <SidebarGroupsProvider initialGroups={sidebarGroups}>
+                  <SideNavWithTopNav
+                    defaultOpen={!isClosed}
+                    feedbackEnabled={feedbackEnabled}
+                    chatSidebarWidth={chatSidebarWidth}
+                    sidebarWidth={sidebarWidth}
+                  >
+                    <DesktopMailIndicators />
+                    <DesktopUpdateToast />
+                    <DesktopBrowserLinks />
+                    <AiAutomationStatusBanner />
+                    <ErrorMessages
+                      checkBeeper={
+                        process.env.LOCAL_BEEPER_ENABLED === "true" &&
+                        process.env.LOCAL_BEEPER_OWNER_ID === session.user.id
+                      }
+                      checkLinkedIn={bypassPremiumChecks}
+                    />
+                    <ProviderRateLimitBanner />
+                    <WorkspaceRetentionOutlet>
+                      {children}
+                    </WorkspaceRetentionOutlet>
+                  </SideNavWithTopNav>
+                </SidebarGroupsProvider>
               </AppBannerProvider>
             </WorkspaceRetentionProvider>
             <EmailViewer />
-            <SettingsDialog />
             <AnnouncementDialog />
             {feedbackEnabled && <FeedbackDialog />}
             <ErrorBoundary extra={{ component: "AppLayout" }}>

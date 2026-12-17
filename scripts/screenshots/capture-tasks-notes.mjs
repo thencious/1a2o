@@ -24,6 +24,7 @@ const states = {
   ] },
 };
 const taskExample = process.argv.includes("--task-ai");
+const taskOnly = taskExample || process.argv.includes("--task-detail");
 if (taskExample) Object.assign(states.tasks.tasks[0], {
   title:"Review and sign the poster proof", confirmedTitle:"Review and sign the poster proof",
   notes:"Sam needs the signed poster proof by Thursday, May 13 at 3 PM. Allow 30 minutes to check the trim and sign off.",
@@ -32,7 +33,7 @@ if (taskExample) Object.assign(states.tasks.tasks[0], {
 const preferences = { policy: { autoAnalyze: false, estimateWork: true, urgentEnabled: true, remindersEnabled: false, calendarTimed: true, calendarAllDay: true }, defaultCalendar: null };
 const browser = await chromium.launch({ channel: process.env.SCREENSHOT_BROWSER ?? 'msedge', headless: true });
 try {
-  for (const workspace of (taskExample ? ['tasks'] : ['tasks', 'notes'])) {
+  for (const workspace of (taskOnly ? ['tasks'] : ['tasks', 'notes'])) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' });
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -67,7 +68,7 @@ try {
     }
     await page.waitForTimeout(700);
     await page.screenshot({ path: resolve(output, `${workspace}.png`), animations: 'disabled' });
-    if (taskExample) { await context.close(); continue; }
+    if (taskOnly) { await context.close(); continue; }
     await page.setViewportSize({width:412,height:892});
     await page.waitForTimeout(150);
     await page.screenshot({path:resolve(output, `${workspace}-mobile.png`),animations:'disabled'});
@@ -77,4 +78,4 @@ try {
     await context.close();
   }
 } finally { await browser.close(); }
-if (!taskExample) writeGalleryManifest();
+if (!taskOnly) writeGalleryManifest();

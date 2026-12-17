@@ -152,6 +152,115 @@ describe("useThread", () => {
     );
   });
 
+  it("loads an AI draft when the received message is already cached", async () => {
+    const incoming = message();
+    mail.client.observeConversation.mockReturnValue(
+      handle(
+        readySnapshot(
+          view({
+            key: { accountId: "account", conversationId: "reply-draft" },
+            messages: [
+              incoming,
+              message({
+                key: { accountId: "account", messageId: "draft-1" },
+                metadata: {
+                  ...incoming.metadata,
+                  roles: ["draft"],
+                  preview: "Draft preview",
+                },
+                content: { status: "not_requested" },
+              }),
+            ],
+          }),
+        ),
+      ),
+    );
+    const fetch = vi.fn(async () =>
+      Response.json({
+        thread: {
+          id: "reply-draft",
+          messages: [
+            {
+              id: "draft-1",
+              textHtml: "<p>Saved AI reply</p>",
+              headers: { references: "<original>" },
+              inline: [],
+            },
+          ],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() =>
+      useThread(
+        { id: "reply-draft" },
+        { foreground: true, includeDrafts: true },
+      ),
+    );
+    await waitFor(() =>
+      expect(result.current.data?.thread.messages[1]).toMatchObject({
+        id: "draft-1",
+        textHtml: "<p>Saved AI reply</p>",
+        headers: { references: "<original>" },
+      }),
+    );
+    expect(result.current.localAvailability?.missingBodyIds.size).toBe(0);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/threads/reply-draft?includeDrafts=true",
+      expect.any(Object),
+    );
+  });
+
+  it("retries a missing draft body through the foreground provider request", async () => {
+    const reference = message();
+    mail.client.observeConversation.mockReturnValue(
+      handle(
+        readySnapshot(
+          view({
+            key: { accountId: "account", conversationId: "draft-retry" },
+            messages: [
+              message({
+                metadata: { ...reference.metadata, roles: ["draft"] },
+                content: { status: "not_requested" },
+              }),
+            ],
+          }),
+        ),
+      ),
+    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          thread: {
+            id: "draft-retry",
+            messages: [{ id: "m-1", textPlain: "Restored draft", inline: [] }],
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() =>
+      useThread(
+        { id: "draft-retry" },
+        { foreground: true, includeDrafts: true },
+      ),
+    );
+    await waitFor(() =>
+      expect(result.current.localAvailability?.bodyLoadFailed).toBe(true),
+    );
+    await act(async () => {
+      await result.current.mutate();
+    });
+    await waitFor(() =>
+      expect(result.current.data?.thread.messages[0]?.textPlain).toBe(
+        "Restored draft",
+      ),
+    );
+    expect(result.current.localAvailability?.bodyLoadFailed).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("opens a conversation missing from the local store while preserving account scope", async () => {
     mail.client.observeConversation.mockImplementation((key) =>
       handle(readySnapshot(view({ key, messages: [] }))),

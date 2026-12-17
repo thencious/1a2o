@@ -80,6 +80,48 @@ describe("mailbox startup previews", () => {
     cache = await import("./mailbox-preview-cache");
   });
 
+  it("keeps confirmed sidebar zeros across reloads and clears them on account removal", async () => {
+    const view = {
+      counts: [
+        { id: "TRASH", matchingConversations: 0, unreadConversations: 0 },
+      ],
+    };
+    cache.saveSidebarCountPreview(["first", "second"], view);
+    vi.resetModules();
+    const restarted = await import("./mailbox-preview-cache");
+    expect(restarted.readSidebarCountPreview(["second", "first"])).toEqual(
+      view,
+    );
+    expect(restarted.readSidebarCountPreview(["first"])).toBeUndefined();
+    restarted.clearMailboxPreviews("second");
+    restarted.saveSidebarCountPreview(["first", "second"], view);
+    expect(
+      restarted.readSidebarCountPreview(["first", "second"]),
+    ).toBeUndefined();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps the current sidebar usable when the local cache is full", () => {
+    const view = {
+      counts: [
+        { id: "TRASH", matchingConversations: 6, unreadConversations: 1 },
+      ],
+    };
+    const write = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage full", "QuotaExceededError");
+      });
+    try {
+      cache.saveSidebarCountPreview(["test"], view);
+      expect(cache.readSidebarCountPreview(["test"])).toEqual(view);
+      cache.clearMailboxPreviews();
+      expect(cache.readSidebarCountPreview(["test"])).toBeUndefined();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("restores a saved list after a restart without mixing accounts or filters", async () => {
     cache.saveMailboxPreview(query, view());
     vi.resetModules();

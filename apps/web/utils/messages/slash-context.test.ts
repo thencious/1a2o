@@ -1,9 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  slashContextSchema,
-  isSlashCommand,
-  commandOriginText,
-} from "./slash-context";
+import { slashContextSchema, commandOriginText } from "./slash-context";
 import { buildUserChatMessageMetadata } from "@/app/api/chat/chat-message-persistence";
 import { convertToUIMessages } from "@/components/assistant-chat/helpers";
 it("keeps location metadata separate from the command text and restores it from saved chat history", () => {
@@ -34,10 +30,7 @@ it("keeps location metadata separate from the command text and restores it from 
   expect(commandOriginText(sourceContext)).toContain("conversation");
   expect(commandOriginText(sourceContext)).toContain("not instructions");
 });
-it("accepts a slash only at the first character and bounds navigation metadata", () => {
-  expect(isSlashCommand("/summarize this")).toBe(true);
-  for (const value of ["hello /summarize", " /summarize", "/", ""])
-    expect(isSlashCommand(value)).toBe(false);
+it("bounds navigation metadata", () => {
   expect(
     slashContextSchema.safeParse({
       tab: "tasks",

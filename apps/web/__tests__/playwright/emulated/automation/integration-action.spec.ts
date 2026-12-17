@@ -27,31 +27,29 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
   await page.goto(`/${emailAccountId}/automation`);
   await expectVisibleAfterTransientFetch(
     page,
-    page.getByRole("heading", { name: "AI Assistant", exact: true }),
+    page.getByRole("heading", { name: "Rules", exact: true }),
   );
   const integrationsResponse = await page.request.get("/api/mcp/integrations", {
     headers: { "x-email-account-id": emailAccountId },
   });
   expect(integrationsResponse.ok()).toBe(true);
 
-  const addRuleManually = page.getByRole("button", {
-    name: "Add rule manually",
-  });
-  await expect(async () => {
-    if (await addRuleManually.isVisible()) return;
-    await page.getByRole("button", { name: "Add Rule" }).click();
-    await expect(addRuleManually).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 30_000 });
-  await addRuleManually.click();
+  await page.getByRole("button", { name: "Add Rule", exact: true }).click();
 
   const createDialog = page.getByRole("dialog", { name: "Create Rule" });
   await expect(createDialog).toBeVisible();
+  await expect(
+    createDialog.getByRole("combobox", { name: "Trigger" }),
+  ).toHaveValue("inbox");
   await createDialog
     .getByPlaceholder(
       "e.g. Newsletters, regular content from publications, blogs, or services I've subscribed to",
     )
     .fill("Emails that contain a task I need to complete");
-  await createDialog.getByRole("combobox").first().click();
+  await createDialog
+    .getByRole("combobox", { name: "Action type", exact: true })
+    .first()
+    .click();
   await page.getByRole("option", { name: "Add Todoist task" }).click();
 
   const taskField = createDialog.getByPlaceholder(

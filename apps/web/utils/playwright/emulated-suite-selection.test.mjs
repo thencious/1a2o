@@ -39,7 +39,7 @@ describe("emulated Playwright suite selection", () => {
       "__tests__/playwright/emulated/mail/command-palette.spec.ts",
       "__tests__/playwright/emulated/mail/starring.spec.ts",
       "__tests__/playwright/emulated/mail/theme.spec.ts",
-      "__tests__/playwright/emulated/settings/settings-dialog.spec.ts",
+      "__tests__/playwright/emulated/settings/settings-workspace.spec.ts",
     ]);
   });
 
@@ -48,7 +48,7 @@ describe("emulated Playwright suite selection", () => {
       [
         "apps/web/hooks/useCommandPaletteCommands.ts",
         "apps/web/app/(app)/[emailAccountId]/mail/ThreadList.tsx",
-        "apps/web/__tests__/playwright/emulated/settings/settings-dialog.spec.ts",
+        "apps/web/__tests__/playwright/emulated/settings/settings-workspace.spec.ts",
       ].join("\n"),
       appRoot,
     );

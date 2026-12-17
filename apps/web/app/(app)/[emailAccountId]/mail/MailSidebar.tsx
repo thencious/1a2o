@@ -724,7 +724,7 @@ export function MailSidebar({
         <NavRow
           onClick={onOpenSettings}
           onNavigate={onNavigate}
-          active={false}
+          active={pathname === "/settings"}
           icon={<SettingsIcon className="size-4 shrink-0" />}
           name="Settings"
           count={null}

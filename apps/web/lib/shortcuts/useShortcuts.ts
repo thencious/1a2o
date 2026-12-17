@@ -207,6 +207,11 @@ function resolveTarget(
   event: KeyboardEvent,
   hotkeysEvent: HotkeysEvent,
 ): ShortcutTarget | undefined {
+  if (
+    event.target instanceof Element &&
+    event.target.closest("[data-rule-recorder]")
+  )
+    return;
   if (!bucket.allowWhileTyping && isTypingTarget(event.target)) return;
   if (
     !bucket.allowWhileTyping &&

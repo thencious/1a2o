@@ -38,6 +38,7 @@ export interface MatrixEvent {
   state_key?: string;
   redacts?: string;
   unsigned?: {
+    transaction_id?: string;
     redacted_because?: unknown;
     "m.relations"?: { "m.replace"?: MatrixEvent };
   };
@@ -92,7 +93,10 @@ export function visible(event: MatrixEvent) {
     event.content["m.relates_to"]?.rel_type !== "m.replace"
   );
 }
-export function message(room: Room, evt: MatrixEvent): Message {
+export function message(
+  room: Room,
+  evt: MatrixEvent,
+): Message & { transactionId?: string } {
   const recent = [...room.recent.values()];
   const relations = recent.filter(
     (e) =>
@@ -143,6 +147,7 @@ export function message(room: Room, evt: MatrixEvent): Message {
   const name = c.filename ?? c.body ?? "Attachment";
   return {
     id: evt.event_id,
+    transactionId: outgoing ? evt.unsigned?.transaction_id : undefined,
     chatID: room.id,
     accountID: room.account,
     senderID: evt.sender,
@@ -165,7 +170,8 @@ export function message(room: Room, evt: MatrixEvent): Message {
     sendStatus: outgoing
       ? {
           status:
-            status === "SUCCESS" || (evt.sender !== self && status === undefined)
+            status === "SUCCESS" ||
+            (evt.sender !== self && status === undefined)
               ? "SUCCESS"
               : status === "FAIL_PERMANENT"
                 ? "FAIL_PERMANENT"

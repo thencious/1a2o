@@ -1,24 +1,49 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import {
+  persistPanelPreference,
+  SIDEBAR_GROUP_COOKIES,
+} from "@/utils/panel-preference";
 
-const initialGroups = { mail: false, tools: false };
-let groups = initialGroups;
-const listeners = new Set<() => void>();
+type Group = keyof typeof SIDEBAR_GROUP_COOKIES;
+type Groups = Record<Group, boolean>;
+
+const SidebarGroups = createContext<{
+  groups: Groups;
+  toggleGroup: (group: Group) => void;
+} | null>(null);
+
+export function SidebarGroupsProvider({
+  children,
+  initialGroups = { mail: false, tools: false },
+}: {
+  children: ReactNode;
+  initialGroups?: Groups;
+}) {
+  const [groups, setGroups] = useState(initialGroups);
+  function toggleGroup(group: Group) {
+    const expanded = !groups[group];
+    setGroups({ ...groups, [group]: expanded });
+    persistPanelPreference(SIDEBAR_GROUP_COOKIES[group], expanded);
+  }
+  return (
+    <SidebarGroups.Provider value={{ groups, toggleGroup }}>
+      {children}
+    </SidebarGroups.Provider>
+  );
+}
 
 export function useSidebarGroups() {
-  const current = useSyncExternalStore(
-    subscribe,
-    () => groups,
-    () => initialGroups,
-  );
-  return {
-    groups: current,
-    toggleGroup: (group: keyof typeof groups) => {
-      groups = { ...groups, [group]: !groups[group] };
-      for (const listener of listeners) listener();
-    },
-  };
+  const value = useContext(SidebarGroups);
+  if (!value) throw new Error("SidebarGroupsProvider is missing.");
+  return value;
 }
 
 export function SidebarTabNavigation() {
@@ -97,11 +122,4 @@ function activate(element: HTMLElement | null | undefined) {
   element.focus({ preventScroll: true });
   element.scrollIntoView({ block: "nearest" });
   if (element instanceof HTMLAnchorElement) element.click();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }

@@ -28,8 +28,12 @@ export interface MonthProvider {
     start: string,
     end: string,
   ): Promise<MonthEvent[]>;
+  readEvent(calendar: MonthCalendar, eventId: string): Promise<MonthEvent>;
   remove(calendar: MonthCalendar, eventId: string, etag: string): Promise<void>;
-  save(calendar: MonthCalendar, input: SaveMonthEvent): Promise<{ id: string }>;
+  save(
+    calendar: MonthCalendar,
+    input: SaveMonthEvent,
+  ): Promise<{ id: string; etag?: string }>;
 }
 
 export async function createMonthProvider(
@@ -117,6 +121,8 @@ class GoogleMonthProvider implements MonthProvider {
         guest.email ? [guest.email] : [],
       ),
       etag: item.etag ?? "",
+      modifiedAt: item.updated ?? undefined,
+      createdAt: item.created ?? undefined,
       ...googleEventPermissions(item, calendar.writable),
       recurring: Boolean(item.recurringEventId),
       descriptionLocked: false,
@@ -128,6 +134,15 @@ class GoogleMonthProvider implements MonthProvider {
         )?.uri ??
         undefined,
     };
+  }
+  async readEvent(calendar: MonthCalendar, eventId: string) {
+    const { data } = await this.client.events.get(
+      { calendarId: calendar.calendarId, eventId },
+      { timeout: 20000 },
+    );
+    if (data.status === "cancelled")
+      throw new SafeError("The linked event was cancelled.");
+    return this.event(data, calendar);
   }
   async events(calendar: MonthCalendar, start: string, end: string) {
     const result: MonthEvent[] = [];
@@ -221,7 +236,7 @@ class GoogleMonthProvider implements MonthProvider {
         },
         { headers: { "If-Match": input.etag! }, timeout: 20_000 },
       );
-      return { id: data.id! };
+      return { id: data.id!, etag: data.etag ?? undefined };
     }
     const id = input.requestId.replaceAll("-", "");
     try {
@@ -235,7 +250,7 @@ class GoogleMonthProvider implements MonthProvider {
         },
         { timeout: 20_000 },
       );
-      return { id: data.id! };
+      return { id: data.id!, etag: data.etag ?? undefined };
     } catch (error) {
       if (Number((error as { code?: number }).code) !== 409) throw error;
       const { data } = await this.client.events.get(
@@ -246,7 +261,7 @@ class GoogleMonthProvider implements MonthProvider {
         throw new SafeError(
           "This event was deleted. Start a new event to create another.",
         );
-      return { id: data.id! };
+      return { id: data.id!, etag: data.etag ?? undefined };
     }
   }
   async remove(calendar: MonthCalendar, eventId: string, etag: string) {
@@ -289,6 +304,8 @@ type GraphEvent = {
   location?: { displayName?: string };
   attendees?: { emailAddress?: { address?: string }; type?: string }[];
   "@odata.etag"?: string;
+  lastModifiedDateTime?: string;
+  createdDateTime?: string;
 };
 
 class MicrosoftMonthProvider implements MonthProvider {
@@ -353,6 +370,8 @@ class MicrosoftMonthProvider implements MonthProvider {
         guest.emailAddress?.address ? [guest.emailAddress.address] : [],
       ),
       etag: item["@odata.etag"] ?? "",
+      modifiedAt: item.lastModifiedDateTime,
+      createdAt: item.createdDateTime,
       editable:
         calendar.writable && item.isOrganizer === true && !item.isCancelled,
       deletable: calendar.writable && !item.isCancelled,
@@ -365,6 +384,26 @@ class MicrosoftMonthProvider implements MonthProvider {
       descriptionLocked: item.isOnlineMeeting === true,
       url: item.webLink,
     };
+  }
+  async readEvent(calendar: MonthCalendar, eventId: string) {
+    const path =
+      this.path(calendar.calendarId) + "/events/" + encodeURIComponent(eventId);
+    let item = (await this.client
+      .api(path)
+      .header("Prefer", 'outlook.timezone="UTC"')
+      .get()) as GraphEvent;
+    if (item.isCancelled)
+      throw new SafeError("The linked event was cancelled.");
+    if (
+      item.isAllDay &&
+      item.originalStartTimeZone &&
+      item.originalStartTimeZone !== "UTC"
+    )
+      item = (await this.client
+        .api(path)
+        .header("Prefer", `outlook.timezone="${item.originalStartTimeZone}"`)
+        .get()) as GraphEvent;
+    return this.event(item, calendar);
   }
   async events(calendar: MonthCalendar, start: string, end: string) {
     const params = new URLSearchParams({
@@ -488,7 +527,10 @@ class MicrosoftMonthProvider implements MonthProvider {
       : await this.client
           .api(endpoint)
           .post({ ...body, transactionId: input.requestId });
-    return { id: (result as GraphEvent).id };
+    return {
+      id: (result as GraphEvent).id,
+      etag: (result as GraphEvent)["@odata.etag"],
+    };
   }
   async remove(calendar: MonthCalendar, eventId: string, etag: string) {
     await this.editable(calendar, eventId, etag, true);

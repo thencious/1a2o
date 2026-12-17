@@ -49,10 +49,12 @@
 .workspace-markdown .cm-content {
   position: relative;
   min-height: 100%;
-  padding: var(--workspace-editor-padding-top) var(--workspace-editor-padding-x)
-    80px;
+  max-width: calc(var(--file-line-width) - 2 * var(--workspace-editor-padding-x));
+  padding: var(--workspace-editor-padding-top) 0 80px;
 }
 .workspace-markdown .cm-scroller {
+  /* CodeMirror uses the content edges when painting a multiline selection. */
+  padding-inline: var(--workspace-editor-padding-x);
   overflow: auto;
   font-family: inherit;
 }
@@ -81,8 +83,7 @@
   .cm-content::before {
   position: absolute;
   top: var(--workspace-editor-padding-top);
-  right: var(--workspace-editor-padding-x);
-  left: var(--workspace-editor-padding-x);
+  inset-inline: 0;
   color: #737373;
   pointer-events: none;
   content: attr(data-placeholder);

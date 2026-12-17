@@ -44,7 +44,13 @@ import { DeleteChatDialog } from "@/components/assistant-chat/DeleteChatDialog";
 import { randomUuid } from "@/utils/uuid";
 import { VoiceInput } from "@/components/voice/VoiceInput";
 import { ChatGPTConnection } from "./ChatGPTConnection";
-import { globalSlashCommands } from "@/utils/messages/commands";
+import { usePathname } from "next/navigation";
+import {
+  leadingCommand,
+  pastedCommandStart,
+  slashOrigin,
+} from "@/utils/messages/slash-input";
+import { globalSlashCommands } from "@/utils/automation/activation";
 import { liveHistoryFromUiMessages } from "@/utils/voice/live-history";
 
 const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4MB
@@ -63,6 +69,7 @@ export function Chat({
   open: boolean;
   onClose?: () => void;
 }) {
+  const pathname = usePathname();
   const analytics = useProductAnalytics("assistant_chat");
   const {
     chat,
@@ -87,10 +94,11 @@ export function Chat({
   const [uploadQueue, setUploadQueue] = useState<string[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
+  const commandText = input.trimStart();
   const commands =
-    !commandsDismissed && /^\/[^\s]*$/.test(input)
+    sourceContext && !commandsDismissed && /^\/[^\s]*$/.test(commandText)
       ? globalSlashCommands.filter((item) =>
-          item.command.startsWith(input.toLowerCase()),
+          item.command.startsWith(commandText.toLowerCase()),
         )
       : [];
   const selectedCommand = Math.min(
@@ -312,7 +320,20 @@ export function Chat({
           value={input}
           placeholder="Ask me anything"
           onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
-            setInput(e.currentTarget.value);
+            const value = e.currentTarget.value;
+            const edit = e.nativeEvent as InputEvent;
+            if (
+              edit.inputType === "insertText" &&
+              edit.data === "/" &&
+              leadingCommand(value) &&
+              !value.slice(0, e.currentTarget.selectionStart - 1).trim()
+            )
+              setSourceContext(
+                slashOrigin(e.currentTarget, pathname, { tab: "chat" }),
+              );
+            else if (sourceContext && !value.trimStart().startsWith("/"))
+              setSourceContext(null);
+            setInput(value);
             setCommandsDismissed(false);
             setCommandIndex(0);
           }}
@@ -341,7 +362,7 @@ export function Chat({
               if (
                 event.key === "Enter" &&
                 !event.shiftKey &&
-                input.toLowerCase() !== commands[selectedCommand].command
+                commandText.toLowerCase() !== commands[selectedCommand].command
               ) {
                 event.preventDefault();
                 setInput(commands[selectedCommand].command);
@@ -354,7 +375,16 @@ export function Chat({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          onPaste={handlePaste}
+          onPaste={(event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+            if (
+              pastedCommandStart(
+                event.currentTarget,
+                event.clipboardData.getData("text/plain"),
+              )
+            )
+              setSourceContext(null);
+            void handlePaste(event);
+          }}
           className="pr-3"
         />
       </div>

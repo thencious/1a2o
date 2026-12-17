@@ -1,9 +1,7 @@
 "use server";
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { taskRuleList } from "@/utils/todo/task-rules";
-import { updateTodoIntegration } from "@/utils/todo/integration-store";
-import { SafeError } from "@/utils/error";
+import { saveTaskRules } from "@/utils/todo/integration-store";
 import { actionClientUser } from "./safe-action";
 import { saveTodo, analyzeTodo } from "./todo.validation";
 import { saveTodoState } from "@/utils/todo/storage";
@@ -66,13 +64,5 @@ export const saveTaskRulesAction = actionClientUser
   .metadata({ name: "saveTaskRules" })
   .inputSchema(z.object({ revision: z.string(), rules: taskRuleList }))
   .action(async ({ ctx: { userId }, parsedInput }) =>
-    updateTodoIntegration(userId, async (state) => {
-      if (state.rulesRevision !== parsedInput.revision)
-        throw new SafeError(
-          "Task rules changed in another window. Refresh before saving; your edits are still here.",
-        );
-      state.taskRules = parsedInput.rules;
-      state.rulesRevision = randomUUID();
-      return { saved: true };
-    }),
+    saveTaskRules(userId, parsedInput),
   );

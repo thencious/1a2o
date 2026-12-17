@@ -1,3 +1,4 @@
+import { readCounters, type Counters } from "@/utils/ai-usage/meter.mjs";
 import { VoiceRequestError } from "@/utils/voice/errors";
 import { VOICE_REQUEST_TIMEOUT_MS } from "@/utils/voice/limits";
 
@@ -59,6 +60,7 @@ export function extractErrorMessage(body: unknown): string | null {
 }
 
 export async function transcribeOpenAiCompatible(options: {
+  counters?: Counters;
   url: string;
   apiKey: string;
   model: string;
@@ -87,6 +89,7 @@ export async function transcribeOpenAiCompatible(options: {
     signal: voiceDeadline(options.signal),
   });
   const body = await readJsonBody(response);
+  if (options.counters) readCounters(body, options.counters);
   if (!response.ok) {
     throw voiceHttpError(
       "Voice provider",

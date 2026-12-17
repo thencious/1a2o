@@ -1,257 +1,416 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Clock3, Pause, Play, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import type { AgentPanel, AgentTask } from "@/utils/agents/types";
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Check,
+  Pause,
+  Play,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { AgentsMetadata } from "@/utils/agents/types";
 import { command } from "./agent-command";
+import {
+  isDelivering,
+  stepScheduleChoice,
+  scheduleStatus,
+  weeklySummary,
+  type ScheduledCall,
+} from "./agent-schedules";
+import {
+  CallOptions,
+  Countdown,
+  TimingOptions,
+  type CallSettings,
+} from "./ScheduleOptions";
+import { SchedulePrompt } from "./schedule-prompt";
+import { useScheduleControls } from "./useScheduleControls";
+import styles from "./agent-schedule.module.css";
+
+const Drafts = createContext<Map<string, SchedulePrompt> | null>(null);
+
+export function ScheduleDrafts({
+  children,
+  calls,
+}: {
+  children: ReactNode;
+  calls: ScheduledCall[];
+}) {
+  const [drafts] = useState(() => new Map<string, SchedulePrompt>());
+  useEffect(() => {
+    const active = new Set(calls.map(({ task }) => task.id));
+    for (const id of drafts.keys()) if (!active.has(id)) drafts.delete(id);
+  }, [drafts, calls]);
+  return <Drafts.Provider value={drafts}>{children}</Drafts.Provider>;
+}
+
+export function CloseScheduler({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      className={styles.icon}
+      onClick={onClose}
+      title="Close scheduler"
+      aria-label="Close scheduler"
+    >
+      <X />
+    </button>
+  );
+}
+
+export function useScheduledCall<T extends HTMLElement>(
+  { task, panel }: ScheduledCall,
+  refresh: () => Promise<unknown>,
+  metadata?: AgentsMetadata,
+  busy = false,
+) {
+  const target = { id: panel?.id ?? "", taskId: task.id };
+  const drafts = useContext(Drafts);
+  const [prompt] = useState(() => {
+    const current = drafts?.get(task.id) ?? new SchedulePrompt(target, refresh);
+    drafts?.set(task.id, current);
+    return current;
+  });
+  const snapshot = useSyncExternalStore(
+    prompt.subscribe,
+    prompt.snapshot,
+    prompt.snapshot,
+  );
+  const ref = useScheduleControls<T>((event) => {
+    if (!panel || busy || isDelivering(task)) return;
+    const choice = stepScheduleChoice(
+      event,
+      { ...task, ...prompt.snapshot().choice },
+      panel,
+      metadata,
+    );
+    if (choice) prompt.choose(choice);
+  });
+  return {
+    prompt,
+    snapshot,
+    ref,
+    task: snapshot.choice ? { ...task, ...snapshot.choice } : task,
+  };
+}
 
 export function AgentScheduleCard({
-  panel,
-  task,
-  index,
+  call,
+  metadata,
+  compact = false,
   refresh,
   onTerminalKey,
+  onDefaults,
+  tools,
+  onClose,
+  onBack,
 }: {
-  panel: AgentPanel;
-  task: AgentTask;
-  index: number;
+  call: ScheduledCall;
+  metadata?: AgentsMetadata;
+  compact?: boolean;
   refresh: () => Promise<unknown>;
-  onTerminalKey: (key: string) => void;
+  onTerminalKey?: (key: string) => void;
+  onDefaults?: (settings: CallSettings) => void;
+  tools?: ReactNode;
+  onClose?: () => void;
+  onBack?: () => void;
 }) {
-  const [message, setMessage] = useState(task.message ?? panel.message),
-    [delay, setDelay] = useState(task.delay),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [now, setNow] = useState(Date.now());
-  const lastMessage = useRef(task.message ?? panel.message),
-    saving = useRef(Promise.resolve());
-  const running = ["running", "resuming"].includes(task.status);
+  const { panel, title, index } = call;
+  const [busy, setBusy] = useState(false);
+  const { task, prompt, snapshot, ref } = useScheduledCall<HTMLElement>(
+    call,
+    refresh,
+    metadata,
+    busy,
+  );
+  const target = { id: panel?.id ?? "", taskId: task.id };
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const popover = useRef(false);
+  const running = isDelivering(task);
+  const disabled = running || busy || !panel;
+  const message = snapshot.text ?? task.message ?? "";
+  const active = task.status === "scheduled";
+  const paused = task.status === "paused";
+  const status = scheduleStatus(task, metadata);
+
+  useEffect(
+    () => () => {
+      prompt.end();
+    },
+    [prompt],
+  );
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const edit = () => {
-    if (message === lastMessage.current) return saving.current;
-    const operation = saving.current
-      .catch(() => undefined)
-      .then(async () => {
-        await command({
-          op: "edit_schedule",
-          id: panel.id,
-          taskId: task.id,
-          settings: { message },
-        });
-        lastMessage.current = message;
-      });
-    saving.current = operation;
-    return operation;
-  };
-  useEffect(() => {
-    if (message === lastMessage.current) return;
-    const timer = setTimeout(
-      () => edit().catch((error) => setError(error.message)),
-      400,
-    );
-    return () => clearTimeout(timer);
-  }, [message, edit]);
-  const hold = (active: boolean) =>
-    command({ op: "editing", id: panel.id, taskId: task.id, active }).catch(
-      () => {},
-    );
-  async function schedule() {
-    setBusy(true);
+    if (!saved) return;
+    const timeout = setTimeout(() => setSaved(false), 2000);
+    return () => clearTimeout(timeout);
+  }, [saved]);
+
+  async function operate(job: () => Promise<unknown>) {
+    if (disabled) return false;
     setError("");
+    setBusy(true);
     try {
-      if (!message.trim()) throw new Error("Enter a message to schedule.");
-      if (!delay.trim() || /^0+(?::0+)?$/.test(delay.trim()))
-        throw new Error(
-          "Choose a future delay. Enter schedules; it never sends now.",
-        );
-      if (
-        delay === task.delay &&
-        task.status === "scheduled" &&
-        task.due !== null &&
-        task.due <= Date.now() / 1000 + 5
-      )
-        throw new Error(
-          "This scheduled time has passed. Set a new future delay before scheduling.",
-        );
-      await edit();
-      if (delay !== task.delay || task.status !== "scheduled")
-        await command({ op: "timer", id: panel.id, taskId: task.id, delay });
-      await hold(false);
+      await prompt.flush();
+      await job();
       await refresh();
       return true;
-    } catch (error) {
+    } catch (e) {
       setError(
-        error instanceof Error ? error.message : "Could not schedule the call.",
+        e instanceof Error ? e.message : "Could not update this schedule.",
       );
       return false;
     } finally {
       setBusy(false);
     }
   }
-  async function operate(op: "cancel" | "pause") {
-    setBusy(true);
-    setError("");
-    try {
-      if (op === "pause") await edit();
-      await command({ op, id: panel.id, taskId: task.id });
-      await refresh();
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Could not change this schedule.",
-      );
-    } finally {
-      setBusy(false);
+  async function schedule() {
+    if (!message.trim()) {
+      setError("Enter a prompt to schedule.");
+      return;
+    }
+    const ok = await operate(async () => {
+      if (active && task.due && task.due <= Date.now() / 1000)
+        throw new Error("This timer has elapsed. Choose a new delay.");
+      if (paused) await command({ ...target, op: "pause" });
+      else if (!active)
+        await command({
+          ...target,
+          op: "timer",
+          delay: task.delay || undefined,
+        });
+      await prompt.end();
+    });
+    if (ok) {
+      input.current?.blur();
+      setSaved(true);
     }
   }
-  const remaining =
-    task.status === "paused"
-      ? task.remaining
-      : task.due
-        ? Math.max(0, task.due - now / 1000)
-        : 0;
-  const duration = [
-    Math.floor(remaining / 3600),
-    Math.floor(remaining / 60) % 60,
-    Math.floor(remaining) % 60,
-  ]
-    .map((value) => String(value).padStart(2, "0"))
-    .join(":");
+  const options = {
+    task,
+    metadata,
+    compact,
+    disabled,
+    error,
+    onOpen: (open: boolean) => {
+      popover.current = open;
+      if (open) {
+        setError("");
+        prompt.begin();
+      } else prompt.end();
+    },
+  };
+
+  const controls = (
+    <div className={styles.controls}>
+      {panel && (active || paused) && (
+        <button
+          type="button"
+          className={styles.icon}
+          title={paused ? "Resume" : "Pause"}
+          disabled={disabled}
+          aria-label={`${paused ? "Resume" : "Pause"} scheduled call ${index}`}
+          onClick={() =>
+            operate(async () => {
+              await command({ ...target, op: "pause" });
+              await prompt.end();
+            })
+          }
+        >
+          {paused ? <Play /> : <Pause />}
+        </button>
+      )}
+      {panel && (
+        <button
+          type="button"
+          className={`${styles.icon} ${styles.remove}`}
+          title="Cancel scheduled call"
+          aria-label={`Cancel scheduled call ${index}`}
+          disabled={disabled}
+          onClick={() => operate(() => command({ ...target, op: "cancel" }))}
+        >
+          <Trash2 />
+        </button>
+      )}
+      {onClose && <CloseScheduler onClose={onClose} />}
+    </div>
+  );
+  const timing = (
+    <TimingOptions
+      {...options}
+      onSave={(delay) =>
+        operate(() => command({ ...target, op: "timer", delay }))
+      }
+    />
+  );
+  const settings = panel && (
+    <CallOptions
+      {...options}
+      panel={panel}
+      onSave={(values) =>
+        operate(async () => {
+          await command({ ...target, op: "edit_schedule", settings: values });
+          onDefaults?.(values);
+        })
+      }
+    />
+  );
+  const actionLabel = running
+    ? "Running"
+    : paused
+      ? "Resume"
+      : saved
+        ? "Saved"
+        : "Schedule";
+  const action = (
+    <button
+      type="button"
+      className={styles.primary}
+      aria-label={actionLabel}
+      title={actionLabel}
+      disabled={disabled || !message.trim()}
+      onClick={() => schedule()}
+    >
+      <span>{actionLabel}</span>
+      {compact && (paused ? <Play /> : saved ? <Check /> : <CalendarClock />)}
+    </button>
+  );
+
   return (
     <section
-      aria-label={`Scheduled call ${index + 1}`}
+      ref={ref}
+      aria-label={`Scheduled call ${index}`}
       data-command-context={JSON.stringify({
         tab: "agents",
-        agentId: panel.id,
+        agentId: panel?.id,
         taskId: task.id,
-        title: panel.chat_title,
+        title,
       })}
-      className="rounded-md border bg-background p-2"
-      onFocusCapture={() => hold(true)}
+      className={compact ? styles.compact : styles.editor}
       onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          edit()
-            .then(() => hold(false))
-            .catch((error) => setError(error.message));
+        if (
+          !popover.current &&
+          !event.currentTarget.contains(event.relatedTarget as Node | null)
+        )
+          prompt.end();
       }}
     >
-      <div className="mb-1.5 flex items-center gap-1.5 text-[10px]">
-        <span className="font-medium">Call {index + 1}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {task.status}
-          {task.due ? ` · ${new Date(task.due * 1000).toLocaleString()}` : ""}
-        </span>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-6"
-          aria-label={`${task.status === "paused" ? "Resume" : "Pause"} scheduled call ${index + 1}`}
-          disabled={
-            busy || running || !["scheduled", "paused"].includes(task.status)
-          }
-          onClick={() => operate("pause")}
-        >
-          {task.status === "paused" ? (
-            <Play className="size-3" />
-          ) : (
-            <Pause className="size-3" />
+      {compact ? (
+        <div className={styles.bar}>
+          {tools}
+          {controls}
+        </div>
+      ) : (
+        <>
+          <div className={styles.bar}>
+            {onBack && (
+              <button
+                type="button"
+                className={`${styles.icon} ${styles.back}`}
+                aria-label="Back to schedules"
+                onClick={onBack}
+              >
+                <ArrowLeft />
+              </button>
+            )}
+            <div className={styles.heading}>
+              <h2 title={title}>{title}</h2>
+              <div className={styles.meta}>
+                <span>{status}</span>
+                {active && task.due && <Countdown task={task} />}
+              </div>
+            </div>
+            {controls}
+          </div>
+          <div className={styles.editorOptions}>
+            {timing}
+            {settings}
+          </div>
+          {typeof task.delay !== "string" && (
+            <div className={styles.conditions}>
+              <span>
+                Last {task.delay.windowHours}h before reset · Above{" "}
+                {task.delay.minRemaining}% remaining
+              </span>
+              <span>{weeklySummary(metadata)}</span>
+            </div>
           )}
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-6"
-          aria-label={`Cancel scheduled call ${index + 1}`}
-          title="Cancel this scheduled call"
-          disabled={busy || running}
-          onClick={() => operate("cancel")}
-        >
-          <X className="size-3.5" />
-        </Button>
-      </div>
-      <div className="mb-1.5 flex items-center gap-2">
-        <input
-          aria-label={`Delay for call ${index + 1}`}
-          className="h-7 w-20 rounded border bg-background px-1.5 text-xs"
-          placeholder="h:mm"
-          value={delay}
-          disabled={busy || running}
-          onChange={(event) => setDelay(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.stopPropagation();
-              const input = event.currentTarget;
-              schedule().then((ok) => {
-                if (ok) input.blur();
-              });
-            }
-          }}
-        />
-        <span className="text-xs tabular-nums">{duration}</span>
-        {(task.model || task.effort) && (
-          <span className="ml-auto truncate text-[10px] text-muted-foreground">
-            {task.model || "Default"} · {task.effort || "Default"}
-          </span>
-        )}
-      </div>
-      <div className="flex items-end gap-1.5">
+        </>
+      )}
+      <div className={styles.composer}>
         <textarea
-          aria-label={`Message for call ${index + 1}`}
-          rows={2}
-          className="min-h-12 min-w-0 flex-1 resize-y rounded border bg-background px-2 py-1 text-xs"
-          placeholder="Message to schedule…"
+          ref={input}
+          rows={compact ? 1 : 8}
+          aria-label={`Message for call ${index}`}
+          placeholder="Write a prompt…"
+          maxLength={200_000}
+          readOnly={disabled}
           value={message}
-          disabled={busy || running}
+          onFocus={() => {
+            if (!disabled) prompt.begin();
+          }}
           onChange={(event) => {
-            setMessage(event.target.value);
-            hold(true);
+            setError("");
+            setSaved(false);
+            prompt.update(event.target.value);
           }}
           onKeyDown={(event) => {
             event.stopPropagation();
+            if (event.nativeEvent.isComposing || disabled) return;
             if (
+              onTerminalKey &&
               event.shiftKey &&
-              ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"].includes(
-                event.key,
-              )
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              ["ArrowLeft", "ArrowRight"].includes(event.key)
             ) {
               event.preventDefault();
               onTerminalKey(event.key);
-            } else if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing
-            ) {
+            } else if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              const input = event.currentTarget;
-              schedule().then((ok) => {
-                if (ok) input.blur();
-              });
+              schedule();
             }
           }}
         />
-        <Button
-          size="sm"
-          className="h-8 gap-1 px-2 text-xs"
-          disabled={busy || running || !message.trim()}
-          onClick={() => schedule()}
-        >
-          <Clock3 className="size-3" />
-          Schedule
-        </Button>
+        <div className={styles.footer}>
+          {compact ? (
+            <>
+              {timing}
+              {settings}
+            </>
+          ) : (
+            <span role="status" className={styles.note}>
+              {!panel
+                ? "Agent panel unavailable"
+                : snapshot.text !== undefined
+                  ? snapshot.error
+                    ? "Unsaved changes"
+                    : "Saving…"
+                  : saved
+                    ? "Saved"
+                    : null}
+            </span>
+          )}
+          {panel && action}
+        </div>
       </div>
-      {error || task.error ? (
-        <p role="alert" className="mt-1 text-xs text-destructive">
-          {error || task.error}
-        </p>
-      ) : null}
-      <p className="mt-1 text-[10px] text-muted-foreground">
-        Enter schedules · Shift+Enter adds a line
-      </p>
+      {(error || snapshot.error || task.error) && (
+        <div role="alert" className={styles.error}>
+          {error || snapshot.error || task.error}
+        </div>
+      )}
     </section>
   );
 }

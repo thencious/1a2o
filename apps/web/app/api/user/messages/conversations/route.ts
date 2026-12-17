@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@/utils/middleware";
 import { listConversations, listMessages } from "@/utils/beeper/service";
+import { applyClassification } from "@/utils/automation/apply-classification";
 import { labelRuleItems } from "@/utils/automation/local-rules-service";
 export const GET = withAuth("messages/conversations", async (request) => {
   const cursor = request.nextUrl.searchParams.get("cursor") || undefined;
@@ -29,6 +30,16 @@ export const GET = withAuth("messages/conversations", async (request) => {
         )
         .join("\n");
     },
+    (rule, item, since) =>
+      applyClassification(
+        request.auth.userId,
+        "messages",
+        rule,
+        item,
+        since,
+        { time: Date.parse(item.version), chatId: item.id, sender: item.title },
+        request.logger,
+      ),
   );
   return NextResponse.json(
     {

@@ -754,6 +754,12 @@ function messageRow(message: Message, chat?: Chat): ChatMessage {
   }
   return {
     id: message.id,
+    transactionId:
+      message.isSender &&
+      "transactionId" in message &&
+      typeof message.transactionId === "string"
+        ? message.transactionId
+        : undefined,
     chatId: message.chatID,
     sender: messagingDisplayName(
       message.senderName || message.senderID,

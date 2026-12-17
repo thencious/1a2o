@@ -1,3 +1,4 @@
+import { actionModel } from "@/utils/ai-routing/dispatch";
 import {
   APICallError,
   type ModelMessage,
@@ -1407,6 +1408,8 @@ async function resolveModelCandidates({
     emailAccountId,
   });
 
+  const override = await actionModel(userId,label);
+  if(override) return {modelOptions:override, modelCandidates:[override]};
   const effectiveModelOptions = await getCostControlledModelOptions({
     modelOptions,
     userEmail,

@@ -17,23 +17,47 @@ import {
 const logger = createScopedLogger("webhook");
 const WEBHOOK_REQUEST_TIMEOUT_MS = 1000;
 
-type WebhookPayload = {
-  email: {
-    threadId: string;
-    messageId: string;
-    subject: string;
-    from: string;
-    cc?: string;
-    bcc?: string;
-    headerMessageId: string;
-  };
+type WebhookPayload = (
+  | {
+      item: {
+        source: string;
+        title: string;
+        text: string;
+        sender?: string;
+        email?: string;
+        start?: string;
+        end?: string;
+      };
+    }
+  | {
+      email: {
+        threadId: string;
+        messageId: string;
+        subject: string;
+        from: string;
+        cc?: string;
+        bcc?: string;
+        headerMessageId: string;
+      };
+    }
+) & {
   executedRule: Pick<
     ExecutedRule,
     "id" | "ruleId" | "reason" | "automated" | "createdAt"
   >;
 };
 
-export const callWebhook = async (
+// Mail's existing webhook calls are best-effort. Workspace history also needs
+// the delivery outcome without changing the mail runner's return contract.
+export async function callWebhook(
+  userId: string,
+  url: string,
+  payload: WebhookPayload,
+) {
+  await deliverWebhook(userId, url, payload);
+}
+
+export const deliverWebhook = async (
   userId: string,
   url: string,
   payload: WebhookPayload,
@@ -48,7 +72,7 @@ export const callWebhook = async (
       logger.info(
         "Skipping webhook action because webhook actions are disabled",
       );
-      return;
+      return false;
     }
 
     throw error;
@@ -83,12 +107,12 @@ export const callWebhook = async (
 
     if (response.blocked) {
       logger.warn("Webhook request blocked after DNS revalidation", { url });
-      return;
+      return false;
     }
 
     if (response.ok) {
       logger.info("Webhook called", { url, statusCode: response.statusCode });
-      return;
+      return true;
     }
 
     logger.warn("Webhook call rejected", {
@@ -100,6 +124,7 @@ export const callWebhook = async (
     // Don't throw the error since we want to continue execution
     logger.info("Continuing after webhook timeout/error");
   }
+  return false;
 };
 
 async function sendWebhookRequest({

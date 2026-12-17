@@ -89,7 +89,7 @@ Missing entry points or a spec without a declaration also disable narrowing for
 that area. Areas without a manifest retain their existing selection behavior.
 Mail is the first area with feature declarations. Explicit shared-feature entry
 points in `sharedFeatureMappings` use focused cross-page coverage: command-palette
-changes run its command, starring, theme, and settings-dialog specs. This mapping
+changes run its command, starring, theme, and settings-workspace specs. This mapping
 does not extend to those entry points' imported foundations. Missing target specs
 fall back to broad coverage, and other files in the PR still add their own tests.
 

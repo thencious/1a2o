@@ -11,7 +11,7 @@ import {
   SparklesIcon,
   CopyIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { LoadingContent } from "@/components/LoadingContent";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader } from "@/components/ui/card";
@@ -57,8 +57,10 @@ import {
 
 export function Rules({
   showAddRuleButton = true,
+  children,
 }: {
   showAddRuleButton?: boolean;
+  children?: ReactNode;
 }) {
   const { data, isLoading, error, mutate } = useRules();
   const { setOpen } = useSidebar();
@@ -176,7 +178,7 @@ export function Rules({
     <div className="space-y-6">
       <Card>
         <LoadingContent loading={isLoading} error={error}>
-          {hasRules ? (
+          {hasRules || children ? (
             <RulesTable
               headerAction={
                 showAddRuleButton ? (
@@ -237,7 +239,10 @@ export function Rules({
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell p-2 sm:p-4">
+                    <TableCell className="p-2 text-sm sm:p-4">
+                      {rule.runOnThreads ? "New email" : "New thread"}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell max-w-64 p-2 sm:p-4 text-sm text-muted-foreground">
                       <TruncatedTooltipText
                         text={conditionsToString(rule)}
                         maxLength={50}
@@ -382,6 +387,7 @@ export function Rules({
                   </RulesTableRow>
                 );
               })}
+              {children}
             </RulesTable>
           ) : (
             <NoRules />

@@ -67,3 +67,26 @@ it("keeps newer received messages ahead of older draft timestamps and recognizes
   saveMessageDraft(local, "a", "  ", 6000);
   expect(readMessageDrafts(local)).toEqual({});
 });
+
+it("shows rule drafts on the combined conversation and gives a handwritten draft precedence", () => {
+  const member = {
+    id: "a",
+    time: new Date(1000).toISOString(),
+    preview: "Previous message",
+  } as Conversation;
+  const thread = { ...member, id: "group", members: [member] };
+  const proposals = [
+    { domain: "messages", target: "a", at: 3000, text: "Proposed reply" },
+    { domain: "agents", target: "a", at: 4000, text: "Agent command" },
+  ];
+  expect(conversationsWithDrafts([thread], {}, proposals)[0].preview).toBe(
+    "Proposed reply",
+  );
+  expect(
+    conversationsWithDrafts(
+      [thread],
+      { group: { text: "My draft", updatedAt: 2000 } },
+      proposals,
+    )[0].preview,
+  ).toBe("My draft");
+});

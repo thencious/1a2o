@@ -1,9 +1,28 @@
 "use client";
+import { RuleDraftStrip } from "@/components/RuleDraftStrip";
 import { uncachedJsonReader } from "@/utils/workspace/read-json";
-import { useEffect, useRef, useState, type HTMLAttributes } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+} from "react";
 import useSWR from "swr";
-import { Clock3, Plus, RefreshCw, Search, X } from "lucide-react";
+import {
+  Clock3,
+  MessageSquare,
+  Minimize2,
+  Plus,
+  RefreshCw,
+  Search,
+  Terminal,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FileDropHint, useFileDrop } from "@/components/FileDropHint";
+import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
 import {
   Dialog,
   DialogContent,
@@ -11,13 +30,37 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { command } from "./agent-command";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { command, type AgentConnection } from "./agent-command";
 import {
   parseSavedOrder,
   applySavedOrder,
   moveItem,
 } from "@/utils/workspace/item-order";
-import { AgentScheduleCard } from "./AgentScheduleCard";
+import type { AgentActivity } from "./agent-activity";
+import { ThreadComposer } from "./thread-composer";
+import {
+  useDefaultAgentEditor,
+  type AgentEditor,
+} from "@/hooks/useWorkspaceViewDefaults";
+import { CloseScheduler, ScheduleDrafts } from "./AgentScheduleCard";
+import {
+  AgentViews,
+  AgentScheduler,
+  CompactScheduler,
+  NewSchedule,
+} from "./AgentScheduler";
+import {
+  scheduledCalls,
+  type ScheduledCall,
+  type ModelChoice,
+} from "./agent-schedules";
+import scheduleStyles from "./agent-schedule.module.css";
+import dynamic from "next/dynamic";
 
 import type {
   AgentPanel,
@@ -25,11 +68,13 @@ import type {
   AgentsState,
   AgentsMetadata,
 } from "@/utils/agents/types";
-import {
-  AgentTerminal,
-  type AgentTerminalHandle,
-  type AgentTerminalStatus,
-} from "./AgentTerminal";
+import { AgentTerminal, type AgentTerminalHandle } from "./AgentTerminal";
+
+const AgentConversation = dynamic(
+  () =>
+    import("./AgentConversation").then((module) => module.AgentConversation),
+  { ssr: false },
+);
 
 const AGENT_PANEL_ORDER_KEY = "zenro:agent-panel-order:v1";
 const readAgents = uncachedJsonReader("Could not load Agents.");
@@ -57,12 +102,17 @@ export function AgentsWorkspace() {
     }
   });
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragFromControl = useRef(false);
   const [failure, setFailure] = useState("");
   const [adding, setAdding] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [schedulerOpen, setSchedulerOpen] = useState(false);
+  const [selectedTask, selectTask] = useState<string>();
+  const [scheduleSearch, setScheduleSearch] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
   const existingPanels = useRef(new Set<string>());
   const preparedChat = useRef<Promise<AgentPanel> | null>(null);
   const preparationGeneration = useRef(0);
@@ -115,6 +165,7 @@ export function AgentsWorkspace() {
       }
       await mutate();
       preparedChat.current = null;
+      setExpandedId(null);
       setPickerOpen(false);
       setFailure("");
     } catch (error) {
@@ -134,10 +185,49 @@ export function AgentsWorkspace() {
     ) ?? [],
     panelOrder,
   );
+  // Both views share the panel's live choice, including the brief window
+  // before the desktop host acknowledges a settings change.
+  const [choices, setChoices] = useState<Record<string, ModelChoice>>({});
+  const reportChoice = useCallback((id: string, choice: ModelChoice) => {
+    setChoices((known) =>
+      known[id]?.model === choice.model && known[id]?.effort === choice.effort
+        ? known
+        : { ...known, [id]: choice },
+    );
+  }, []);
+  const calls = scheduledCalls(
+    panels.map((panel) => ({
+      ...panel,
+      ...choices[`${panel.id}:${panel.chat_id}`],
+    })),
+    data?.tasks ?? [],
+    metadata,
+  );
+  async function createSchedule(panel: AgentPanel) {
+    setCreatingTask(true);
+    setFailure("");
+    try {
+      const task = await command<AgentTask>({
+        op: "timer",
+        id: panel.id,
+        append: true,
+      });
+      setScheduleSearch("");
+      selectTask(task.id);
+      await mutate();
+    } catch (error) {
+      setFailure(
+        error instanceof Error ? error.message : "Could not create a schedule.",
+      );
+    } finally {
+      setCreatingTask(false);
+    }
+  }
   const finishDrag = () => {
     setDraggingId(null);
     setDropTarget(null);
   };
+  const expanded = panels.some((panel) => panel.id === expandedId);
   const reorder = (target: string) => {
     if (!draggingId) return;
     const next = moveItem(
@@ -151,6 +241,9 @@ export function AgentsWorkspace() {
     } catch {}
     finishDrag();
   };
+  const workspaceError = [error?.message, data?.schedulerError]
+    .filter(Boolean)
+    .join("\n");
   const query = search.trim().toLowerCase();
   const chats = metadata?.chats.filter((chat) =>
     `${chat.title} ${chat.cwd} ${chat.model} ${chat.id}`
@@ -162,125 +255,190 @@ export function AgentsWorkspace() {
       aria-label="Agents workspace"
       className="flex min-h-0 flex-1 flex-col gap-3 p-3"
     >
-      <header className="flex shrink-0 items-center gap-3">
-        <h1 className="text-xl font-semibold">Agents</h1>
-        <span className="mr-auto text-xs text-muted-foreground">
-          {panels?.length ?? 0} panels
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Refresh agents"
-          onClick={() => {
-            mutate();
-            refreshMetadata();
-          }}
-        >
-          <RefreshCw className="size-4" />
-        </Button>
-        <Button size="sm" disabled={adding} onClick={openPicker}>
-          <Plus className="mr-1 size-4" />
-          Add agent
-        </Button>
+      <header className="flex shrink-0 flex-wrap items-center gap-2">
+        <h1 className="mr-1 text-xl font-semibold">Agents</h1>
+        <AgentViews
+          active={schedulerOpen}
+          panels={panels.length}
+          count={calls.length}
+          onChange={setSchedulerOpen}
+        />
+        {workspaceError && (
+          <AgentStatusDot
+            status="Disconnected"
+            detail={workspaceError}
+            onRetry={() => {
+              mutate();
+              refreshMetadata();
+            }}
+          />
+        )}
+        <div className="flex-1" />
+        {schedulerOpen && panels.length ? (
+          <NewSchedule
+            panels={panels}
+            metadata={metadata}
+            onAdd={createSchedule}
+            disabled={creatingTask}
+          />
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh agents"
+              onClick={() => {
+                mutate();
+                refreshMetadata();
+              }}
+            >
+              <RefreshCw className="size-4" />
+            </Button>
+            <button
+              type="button"
+              className={`${scheduleStyles.primary} ${scheduleStyles.create}`}
+              aria-label="Add agent"
+              title="Add agent"
+              disabled={adding}
+              onClick={openPicker}
+            >
+              <Plus />
+              <span>Add agent</span>
+            </button>
+          </>
+        )}
+        {schedulerOpen && (
+          <CloseScheduler onClose={() => setSchedulerOpen(false)} />
+        )}
       </header>
-      {(error || failure) && (
+      {failure && (
         <p role="alert" className="text-sm text-destructive">
-          {failure || error?.message}
+          {failure}
         </p>
       )}
       {!data && !error && <p role="status">Loading agents…</p>}
-      {data && !panels?.length && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed text-muted-foreground">
-          <p>Add an agent, then choose a conversation or start a new one.</p>
-          <Button variant="outline" onClick={openPicker}>
-            <Plus className="mr-1 size-4" />
-            Add agent
-          </Button>
-        </div>
-      )}
-      {!!panels?.length && (
-        <div
-          className="agents-grid grid min-h-0 flex-1 gap-3 overflow-auto px-2"
-          style={{
-            gridTemplateColumns: `repeat(${Math.min(4, panels.length)},minmax(0,1fr))`,
-            gridAutoRows: "minmax(360px,1fr)",
-          }}
-        >
-          {panels.map((panel, index) => (
-            <AgentPane
-              key={`${panel.id}:${panel.new_chat ? "new" : panel.chat_id}`}
-              panel={panel}
-              isDragging={draggingId === panel.id}
-              dropSide={
-                dropTarget === panel.id && draggingId && draggingId !== panel.id
-                  ? panels.findIndex((item) => item.id === draggingId) > index
-                    ? "before"
-                    : "after"
-                  : undefined
-              }
-              dragHandleProps={{
-                draggable: panels.length > 1,
-                title: "Drag to reorder agent panels",
-                onPointerDownCapture: (event) => {
-                  dragFromControl.current = !!(event.target as Element).closest(
-                    "button, input, select, textarea, a",
-                  );
-                },
-                onDragStart: (event) => {
-                  if (dragFromControl.current) {
-                    event.preventDefault();
-                    return;
-                  }
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData(
-                    "application/x-zenro-agent-panel",
-                    panel.id,
-                  );
-                  setDraggingId(panel.id);
-                },
-                onDragEnd: finishDrag,
-              }}
-              dropProps={{
-                onDragOver: (event) => {
-                  if (!draggingId) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                  setDropTarget(panel.id);
-                },
-                onDragLeave: (event) => {
-                  if (
-                    !event.currentTarget.contains(
-                      event.relatedTarget as Node | null,
-                    )
+      <ScheduleDrafts calls={calls}>
+        {data && schedulerOpen && (panels.length > 0 || calls.length > 0) && (
+          <AgentScheduler
+            calls={calls}
+            metadata={metadata}
+            selected={selectedTask}
+            select={selectTask}
+            query={scheduleSearch}
+            onSearch={(value) => {
+              setScheduleSearch(value);
+              selectTask(undefined);
+            }}
+            onBack={() => selectTask(undefined)}
+            refresh={() => mutate()}
+          />
+        )}
+        {data && !panels?.length && !(schedulerOpen && calls.length) && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed text-muted-foreground">
+            <p>Add an agent, then choose a conversation or start a new one.</p>
+            <Button variant="outline" onClick={openPicker}>
+              <Plus className="mr-1 size-4" />
+              Add agent
+            </Button>
+          </div>
+        )}
+        {!!panels?.length && (
+          <div
+            hidden={schedulerOpen}
+            className={`${expanded ? "" : "agents-grid"} grid min-h-0 flex-1 gap-3 overflow-auto px-2`}
+            style={{
+              display: schedulerOpen ? "none" : undefined,
+              gridTemplateColumns: `repeat(${expanded ? 1 : Math.min(4, panels.length)},minmax(0,1fr))`,
+              gridAutoRows: expanded ? "minmax(0,1fr)" : "minmax(360px,1fr)",
+            }}
+          >
+            {panels.map((panel, index) => (
+              <AgentPane
+                key={`${panel.id}:${panel.new_chat ? "new" : panel.chat_id}`}
+                panel={panel}
+                reportChoice={reportChoice}
+                expanded={expandedId === panel.id}
+                hidden={schedulerOpen || (expanded && expandedId !== panel.id)}
+                toggleExpanded={() =>
+                  setExpandedId((current) =>
+                    current === panel.id ? null : panel.id,
                   )
-                    setDropTarget(null);
-                },
-                onDrop: (event) => {
-                  if (
-                    !draggingId ||
-                    event.dataTransfer.getData(
+                }
+                isDragging={draggingId === panel.id}
+                dropSide={
+                  dropTarget === panel.id &&
+                  draggingId &&
+                  draggingId !== panel.id
+                    ? panels.findIndex((item) => item.id === draggingId) > index
+                      ? "before"
+                      : "after"
+                    : undefined
+                }
+                dragHandleProps={{
+                  draggable: !expanded && panels.length > 1,
+                  title: expanded
+                    ? "Double-click to restore panels"
+                    : "Double-click to expand · Drag to reorder",
+                  onPointerDownCapture: (event) => {
+                    dragFromControl.current = !!(
+                      event.target as Element
+                    ).closest("button, input, select, textarea, a");
+                  },
+                  onDragStart: (event) => {
+                    if (dragFromControl.current) {
+                      event.preventDefault();
+                      return;
+                    }
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData(
                       "application/x-zenro-agent-panel",
-                    ) !== draggingId
-                  )
-                    return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  reorder(panel.id);
-                },
-              }}
-              metadata={metadata}
-              tasks={(
-                panel.taskIds ?? (panel.taskId ? [panel.taskId] : [])
-              ).flatMap((id) =>
-                data?.tasks.find((task) => task.id === id)
-                  ? [data.tasks.find((task) => task.id === id)!]
-                  : [],
-              )}
-              refresh={() => mutate()}
-            />
-          ))}
-        </div>
-      )}
+                      panel.id,
+                    );
+                    setDraggingId(panel.id);
+                  },
+                  onDragEnd: finishDrag,
+                }}
+                dropProps={{
+                  onDragOver: (event) => {
+                    if (!draggingId) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setDropTarget(panel.id);
+                  },
+                  onDragLeave: (event) => {
+                    if (
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    )
+                      setDropTarget(null);
+                  },
+                  onDrop: (event) => {
+                    if (
+                      !draggingId ||
+                      event.dataTransfer.getData(
+                        "application/x-zenro-agent-panel",
+                      ) !== draggingId
+                    )
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    reorder(panel.id);
+                  },
+                }}
+                metadata={metadata}
+                calls={calls.filter((call) => call.panel?.id === panel.id)}
+                openScheduler={(taskId) => {
+                  setScheduleSearch("");
+                  selectTask(taskId);
+                  setSchedulerOpen(true);
+                }}
+                refresh={() => mutate()}
+              />
+            ))}
+          </div>
+        )}
+      </ScheduleDrafts>
       <Dialog
         open={pickerOpen}
         onOpenChange={(open) => {
@@ -396,21 +554,31 @@ export function AgentsWorkspace() {
 
 function AgentPane({
   panel,
+  reportChoice,
+  expanded,
+  hidden,
+  toggleExpanded,
   metadata,
-  tasks,
+  calls,
+  openScheduler,
   refresh,
   isDragging,
   dropSide,
   dragHandleProps,
   dropProps,
 }: {
+  expanded: boolean;
+  hidden: boolean;
+  toggleExpanded: () => void;
   isDragging: boolean;
   dropSide?: "before" | "after";
   dragHandleProps: HTMLAttributes<HTMLElement>;
   dropProps: HTMLAttributes<HTMLElement>;
   panel: AgentPanel;
+  reportChoice: (id: string, choice: ModelChoice) => void;
   metadata?: AgentsMetadata;
-  tasks: AgentTask[];
+  calls: ScheduledCall[];
+  openScheduler: (taskId: string) => void;
   refresh: () => Promise<unknown>;
 }) {
   const [values, setValues] = useState(panel),
@@ -418,38 +586,94 @@ function AgentPane({
     [busy, setBusy] = useState(false),
     [generation, setGeneration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(false);
-  const [terminalStatus, setTerminalStatus] =
-    useState<AgentTerminalStatus>("Connecting");
+  const [selectedCall, selectCall] = useState<string>();
+  const [terminalStatus, setTerminalStatus] = useState<AgentConnection>({
+    status: "Connecting",
+  });
+  const [appStatus, setAppStatus] = useState<AgentConnection>({
+    status: "Connecting",
+  });
+  const [appGeneration, setAppGeneration] = useState(0);
+  const [activity, setActivity] = useState<AgentActivity>();
+  const [defaultEditor] = useDefaultAgentEditor();
+  const [editor, setEditor] = useState<AgentEditor>();
+  const appVisible = !!values.chat_id && (editor ?? defaultEditor) === "chat";
+  const composer = useMemo(
+    () =>
+      values.chat_id
+        ? new ThreadComposer(values.chat_id, setFailure)
+        : undefined,
+    [values.chat_id],
+  );
+  useEffect(() => {
+    composer?.load();
+  }, [composer]);
+  const [appOpened, setAppOpened] = useState(false);
+  const connection = appVisible ? appStatus : terminalStatus;
+  const status =
+    values.chat_id || values.new_chat ? connection.status : "Choose chat";
 
   const terminal = useRef<AgentTerminalHandle>(null),
-    saved = useRef(JSON.stringify(panel));
+    chatInput = useRef<HTMLTextAreaElement>(null),
+    saved = useRef(JSON.stringify(panelSettings(panel)));
+  function openConversation() {
+    setEditor("chat");
+  }
+  useEffect(() => {
+    if (appVisible) setAppOpened(true);
+  }, [appVisible]);
+  const pendingFiles = useRef<File[]>([]);
+  const [dropVersion, setDropVersion] = useState(0);
+  const takeDroppedFiles = useCallback(
+    () => pendingFiles.current.splice(0),
+    [],
+  );
+  const fileDrop = useFileDrop({
+    disabled: values.chat_id
+      ? undefined
+      : "Choose a conversation to attach files",
+    allowDirectories: !!getInboxZeroDesktopApp()?.getDroppedFilePath,
+    onFiles(files) {
+      pendingFiles.current.push(...files);
+      setDropVersion((version) => version + 1);
+      openConversation();
+      return;
+    },
+  });
   // Conversation metadata owns the name; panel state only owns editable settings.
   const chatTitle =
     metadata?.chats.find((chat) => chat.id === values.chat_id)?.title ||
     values.chat_title;
-  const settings = {
-    chat_id: values.chat_id,
-    chat_title: chatTitle,
-    cwd: values.cwd,
-    model: values.model,
-    effort: values.effort,
-    message: values.message,
-    cwd_manual: values.cwd_manual,
-  };
+  const [cliChoice, setCliChoice] = useState<ModelChoice>();
+  const [chatChoice, setChatChoice] = useState<ModelChoice>();
+  // The two editors remain mounted. Only the one chosen for this panel
+  // owns its defaults, including changes made before the next message.
+  const liveChoice = appVisible
+    ? chatChoice
+    : cliChoice && metadata?.levels[cliChoice.model]?.includes(cliChoice.effort)
+      ? cliChoice
+      : undefined;
+  useEffect(() => {
+    if (liveChoice && values.chat_id)
+      reportChoice(`${panel.id}:${values.chat_id}`, liveChoice);
+  }, [panel.id, values.chat_id, liveChoice, reportChoice]);
+  const currentPanel = { ...values, ...liveChoice, chat_title: chatTitle };
+  const settings = panelSettings(currentPanel);
   const serialized = JSON.stringify(settings);
   useEffect(() => {
     if (serialized === saved.current) return;
     const timer = setTimeout(() => {
+      const previous = saved.current;
+      saved.current = serialized;
       command({
         op: "configure",
         id: panel.id,
         settings: JSON.parse(serialized),
-      })
-        .then(() => {
-          saved.current = serialized;
-        })
-        .catch((error) => setFailure(error.message));
-    }, 500);
+      }).catch((error) => {
+        if (saved.current === serialized) saved.current = previous;
+        setFailure(error.message);
+      });
+    }, 100);
     return () => clearTimeout(timer);
   }, [serialized, panel.id]);
   const run = async (operation: () => Promise<unknown>) => {
@@ -485,25 +709,30 @@ function AgentPane({
   const addSchedule = () =>
     run(async () => {
       await flush();
-      await command({ op: "timer", id: panel.id, append: true });
+      const created = await command<AgentTask>({
+        op: "timer",
+        id: panel.id,
+        append: true,
+      });
+      selectCall(created.id);
     });
+  const closeControls = () => setControlsVisible(false);
   const toggleControls = () => {
-    if (controlsVisible) {
-      setControlsVisible(false);
-      return;
-    }
+    if (controlsVisible) return closeControls();
     setControlsVisible(true);
-    if (!tasks.length && values.chat_id) return addSchedule();
+    if (!calls.length && values.chat_id) return addSchedule();
   };
-  const field =
-    "h-7 min-w-0 rounded border bg-background px-1.5 py-0 text-xs leading-normal";
-  const tasksBusy = tasks.some((task) =>
+  const tasksBusy = calls.some(({ task }) =>
     ["running", "resuming"].includes(task.status),
   );
   const mutate = (change: Partial<AgentPanel>) =>
     setValues((value) => ({ ...value, ...change }));
   return (
-    <div {...dropProps} className="relative flex min-h-0 min-w-0">
+    <div
+      {...dropProps}
+      hidden={hidden}
+      className={hidden ? "hidden" : "relative flex min-h-0 min-w-0"}
+    >
       {dropSide && (
         <span
           aria-hidden="true"
@@ -511,16 +740,55 @@ function AgentPane({
         />
       )}
       <article
+        {...fileDrop.dropProps}
+        data-rule-source="agents"
+        data-rule-item={JSON.stringify({ title: chatTitle })}
         aria-label={`Agent panel ${chatTitle}`}
         className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card ${isDragging ? "opacity-50" : ""}`}
       >
+        <FileDropHint hint={fileDrop.hint} />
         <header
           {...dragHandleProps}
+          onClick={(event) => {
+            if (isAgentHeaderControl(event.target)) return;
+            if (appVisible) chatInput.current?.focus({ preventScroll: true });
+            else terminal.current?.focus();
+          }}
+          onDoubleClick={(event) => {
+            if (!isAgentHeaderControl(event.target)) toggleExpanded();
+          }}
           className="flex h-8 shrink-0 cursor-grab select-none items-center gap-1 border-b px-2 active:cursor-grabbing"
         >
-          <span className="min-w-0 flex-1 truncate text-xs" title={chatTitle}>
+          <AgentStatusDot
+            status={status}
+            detail={status === "Choose chat" ? undefined : connection.detail}
+            onRetry={
+              status === "Disconnected"
+                ? () => {
+                    if (appVisible) setAppGeneration((value) => value + 1);
+                    else setGeneration((value) => value + 1);
+                  }
+                : undefined
+            }
+          />
+          <span
+            className="min-w-0 flex-1 truncate ps-[3px] text-xs"
+            title={chatTitle}
+          >
             {chatTitle}
           </span>
+          {expanded && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-6"
+              aria-label="Restore panel grid"
+              title="Restore panel grid"
+              onClick={toggleExpanded}
+            >
+              <Minimize2 className="size-3.5" />
+            </Button>
+          )}
           <Button
             variant={controlsVisible ? "secondary" : "ghost"}
             size="icon"
@@ -528,20 +796,33 @@ function AgentPane({
             aria-label="Timer and agent settings"
             aria-expanded={controlsVisible}
             aria-controls={`agent-controls-${panel.id}`}
-            title="Show or hide timer, settings, and message input"
+            title={controlsVisible ? "Hide scheduler" : "Show scheduler"}
             disabled={busy}
             onClick={toggleControls}
           >
             <Clock3 className="size-3.5" />
           </Button>
-          <span className="text-[10px] text-muted-foreground" role="status">
-            {tasks.length
-              ? `${tasks.length} scheduled call${tasks.length === 1 ? "" : "s"}`
-              : values.chat_id || values.new_chat
-                ? terminalStatus
-                : "Choose chat"}
-          </span>
-          {terminalStatus === "CLI exited" && (
+          <Button
+            variant={appVisible ? "secondary" : "ghost"}
+            size="icon"
+            className="size-6"
+            aria-label={appVisible ? "Show CLI editor" : "Show Chat editor"}
+            title={appVisible ? "Show CLI editor" : "Show Chat editor"}
+            disabled={!values.chat_id}
+            onClick={() => {
+              if (appVisible) {
+                setEditor("cli");
+                requestAnimationFrame(() => terminal.current?.focus());
+              } else openConversation();
+            }}
+          >
+            {appVisible ? (
+              <Terminal className="size-3.5" />
+            ) : (
+              <MessageSquare className="size-3.5" />
+            )}
+          </Button>
+          {!appVisible && terminalStatus.status === "CLI exited" && (
             <Button
               variant="ghost"
               size="sm"
@@ -562,28 +843,36 @@ function AgentPane({
             variant="ghost"
             className="size-6"
             aria-label={
-              controlsVisible
-                ? "Cancel schedules and close scheduler"
-                : "Close agent panel"
+              controlsVisible ? "Hide scheduler" : "Close agent panel"
             }
-            title={
+            title={controlsVisible ? "Hide scheduler" : "Close agent panel"}
+            disabled={!controlsVisible && (busy || tasksBusy)}
+            onClick={
               controlsVisible
-                ? "Cancel all scheduled calls and close scheduler"
-                : "Close agent panel"
-            }
-            disabled={busy || tasksBusy}
-            onClick={() =>
-              run(async () => {
-                if (controlsVisible) {
-                  await command({ op: "cancel_all", id: panel.id });
-                  setControlsVisible(false);
-                } else await command({ op: "remove", id: panel.id });
-              })
+                ? closeControls
+                : () => run(() => command({ op: "remove", id: panel.id }))
             }
           >
             <X className="size-3.5" />
           </Button>
         </header>
+        {composer && values.chat_id && (
+          <RuleDraftStrip
+            domain="agents"
+            target={values.chat_id}
+            label="Insert"
+            onUse={async (draft) => {
+              await composer.load();
+              composer.setDraft((current) => ({
+                ...current,
+                text: current.text
+                  ? `${current.text}\n${draft.text}`
+                  : draft.text,
+              }));
+              openConversation();
+            }}
+          />
+        )}
         {failure && (
           <p
             role="alert"
@@ -595,134 +884,177 @@ function AgentPane({
         <div
           id={`agent-controls-${panel.id}`}
           hidden={!controlsVisible}
-          className="max-h-[60vh] shrink-0 space-y-1.5 overflow-y-auto border-b p-2"
+          data-theme="scheduler"
+          className={scheduleStyles.slot}
         >
-          <div className="flex flex-wrap items-center gap-1">
-            <select
-              aria-label="Agent chat"
-              value={values.chat_id}
-              disabled={busy || tasksBusy}
-              onChange={(event) => selectChat(event.target.value)}
-              className={`${field} w-full flex-1 basis-36`}
-            >
-              <option value="">Choose chat…</option>
-              {values.chat_id &&
-                !metadata?.chats.some((chat) => chat.id === values.chat_id) && (
-                  <option value={values.chat_id}>{chatTitle}</option>
-                )}
-              {metadata?.chats.map((chat) => (
-                <option key={chat.id} value={chat.id}>
-                  {chat.title} · {chat.id.slice(-8)}
-                </option>
-              ))}
-              {!values.chat_id && <option value="__new__">+ New chat</option>}
-            </select>
-            <select
-              aria-label="Agent model"
-              value={values.model}
-              disabled={tasksBusy}
-              onChange={(event) => mutate({ model: event.target.value })}
-              className={`${field} max-w-full flex-1 basis-24`}
-            >
-              <option value="">Default model</option>
-              {Array.from(
-                new Set([
-                  ...Object.keys(metadata?.levels ?? {}),
-                  ...(values.model ? [values.model] : []),
-                ]),
-              ).map((model) => (
-                <option key={model}>{model}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Thinking level"
-              value={values.effort}
-              disabled={tasksBusy}
-              onChange={(event) => mutate({ effort: event.target.value })}
-              className={`${field} w-24`}
-            >
-              <option>Default</option>
-              {(
-                metadata?.levels[values.model] ?? [
-                  "low",
-                  "medium",
-                  "high",
-                  "xhigh",
-                  "max",
-                ]
-              ).map((level) => (
-                <option key={level}>{level}</option>
-              ))}
-            </select>
-          </div>
-          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            Folder
-            <input
-              aria-label="Working folder"
-              disabled={tasksBusy}
-              className={`${field} flex-1`}
-              value={values.cwd}
-              onChange={(event) =>
-                mutate({ cwd: event.target.value, cwd_manual: true })
+          {controlsVisible && !hidden && (
+            <CompactScheduler
+              panel={currentPanel}
+              calls={calls}
+              selected={selectedCall}
+              select={selectCall}
+              metadata={metadata}
+              busy={busy}
+              refresh={refresh}
+              onAdd={addSchedule}
+              onOpen={openScheduler}
+              onClose={closeControls}
+              onChat={selectChat}
+              onDefaults={(settings) =>
+                mutate({
+                  cwd: settings.cwd,
+                  cwd_manual: settings.cwd !== values.cwd || values.cwd_manual,
+                })
+              }
+              onTerminalKey={
+                appVisible
+                  ? undefined
+                  : (key) => {
+                      terminal.current?.key(
+                        {
+                          ArrowLeft: "\x1b[1;2D",
+                          ArrowRight: "\x1b[1;2C",
+                        }[key]!,
+                      );
+                      terminal.current?.focus();
+                    }
               }
             />
-          </label>
-          <p className="text-[10px] text-muted-foreground">
-            Defaults for new calls. Each call keeps its own message and time.
-          </p>
-          {tasks.map((task, index) => (
-            <AgentScheduleCard
-              key={task.id}
-              panel={{ ...values, chat_title: chatTitle }}
-              task={task}
-              index={index}
-              refresh={refresh}
-              onTerminalKey={(key) => {
-                terminal.current?.key(
-                  {
-                    ArrowLeft: "\x1b[1;2D",
-                    ArrowUp: "\x1b[1;2A",
-                    ArrowDown: "\x1b[1;2B",
-                    ArrowRight: "\x1b[1;2C",
-                  }[key]!,
-                );
-                terminal.current?.focus();
-              }}
-            />
-          ))}
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full gap-1 text-xs"
-            disabled={busy || !values.chat_id}
-            onClick={addSchedule}
-          >
-            <Plus className="size-3" />
-            Add scheduled call{tasks.length ? " (+1 hour)" : ""}
-          </Button>
+          )}
         </div>
         {values.chat_id || values.new_chat ? (
-          <AgentTerminal
-            key={generation}
-            ref={terminal}
-            id={panel.id}
-            threadId={values.chat_id || "new"}
-            onError={setFailure}
-            onStatus={setTerminalStatus}
-            onSession={(session) =>
-              setValues((value) =>
-                value.chat_id === session.chat_id
-                  ? value
-                  : { ...value, ...session },
-              )
-            }
-          />
+          <div
+            hidden={appVisible}
+            className={appVisible ? "" : "flex min-h-0 flex-1 flex-col"}
+          >
+            <AgentTerminal
+              key={`${generation}:${values.chat_id || "new"}`}
+              ref={terminal}
+              id={panel.id}
+              composer={composer}
+              active={!appVisible && !hidden}
+              onActivity={setActivity}
+              onModel={setCliChoice}
+              threadId={values.chat_id || "new"}
+              onError={setFailure}
+              onStatus={setTerminalStatus}
+              onSession={(session) =>
+                setValues((value) =>
+                  value.chat_id === session.chat_id
+                    ? value
+                    : { ...value, ...session },
+                )
+              }
+            />
+          </div>
         ) : (
           <div className="flex min-h-20 flex-1 items-center justify-center px-4 text-center text-xs text-muted-foreground">
             Use the clock above to choose a chat and open its CLI here.
           </div>
         )}
+        {(appOpened || appVisible) && composer && values.chat_id && (
+          <div
+            hidden={!appVisible}
+            className={appVisible ? "flex min-h-0 flex-1 flex-col" : ""}
+          >
+            <AgentConversation
+              key={values.chat_id}
+              id={panel.id}
+              threadId={values.chat_id}
+              composer={composer}
+              inputRef={chatInput}
+              onModel={setChatChoice}
+              nativeActivity={
+                terminalStatus.status === "Connected" ? activity : undefined
+              }
+              active={appVisible && !hidden}
+              dropVersion={dropVersion}
+              takeDroppedFiles={takeDroppedFiles}
+              generation={appGeneration}
+              onStatus={setAppStatus}
+            />
+          </div>
+        )}
       </article>
     </div>
   );
+}
+
+function isAgentHeaderControl(target: EventTarget) {
+  return (
+    target instanceof Element &&
+    target.closest("button, input, select, textarea, a, [tabindex]") !== null
+  );
+}
+
+const agentStatusColor = {
+  Connected: "bg-green-500",
+  Connecting: "bg-amber-400",
+  Reconnecting: "bg-amber-400",
+  Disconnected: "bg-red-500",
+  "CLI exited": "bg-red-500",
+  "Choose chat": "bg-muted-foreground",
+};
+
+function AgentStatusDot({
+  status,
+  detail,
+  onRetry,
+}: {
+  status: keyof typeof agentStatusColor;
+  detail?: string;
+  onRetry?: () => void;
+}) {
+  const dot = (
+    <span
+      role="status"
+      aria-label={status}
+      className={`block size-2 rounded-full ${agentStatusColor[status]}`}
+    />
+  );
+  const hitArea =
+    "-mx-1 inline-flex size-4 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-1";
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>
+        {onRetry ? (
+          <button
+            className={hitArea}
+            type="button"
+            aria-label="Reconnect"
+            onClick={onRetry}
+          >
+            {dot}
+          </button>
+        ) : (
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can focus this status to read its tooltip.
+          <span className={hitArea} tabIndex={0}>
+            {dot}
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom"
+        align="start"
+        collisionPadding={8}
+        className="max-w-72 whitespace-pre-line break-words"
+      >
+        <span className="block font-medium">{status}</span>
+        {detail && <span className="block">{detail}</span>}
+        {onRetry && <span className="block">Click to retry</span>}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function panelSettings(values: AgentPanel, chatTitle = values.chat_title) {
+  return {
+    chat_id: values.chat_id,
+    chat_title: chatTitle,
+    cwd: values.cwd,
+    model: values.model,
+    effort: values.effort,
+    message: values.message,
+    cwd_manual: values.cwd_manual,
+  };
 }

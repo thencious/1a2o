@@ -1,19 +1,29 @@
+import { actionCompletion } from "@/utils/ai-routing/dispatch";
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { getTodoIntegration } from "./integration-store";
 import { taskPolicy } from "./task-rules";
-import { assertTodoOwner } from "./storage";
+import { assertTodoOwner, getTodoState } from "./storage";
 
 export async function requestTodoAnalysis(
   userId: string,
   request: Record<string, unknown>,
   workspace: "tasks" | "notes" = "tasks",
+  preparedPolicy?: ReturnType<typeof taskPolicy>,
 ) {
   assertTodoOwner(userId);
   if (!Array.isArray(request.messages) || !Array.isArray(request.tools))
     throw new Error("Invalid deadline analysis request.");
-  const policy = taskPolicy((await getTodoIntegration(userId)).taskRules);
+  const { ruleTaskId, ...payload } = request;
+  const overrides =
+    workspace === "tasks" && !preparedPolicy && typeof ruleTaskId === "string"
+      ? (await getTodoState(userId)).tasks.find((t) => t.id === ruleTaskId)
+          ?.rulePolicy
+      : undefined;
+  const policy =
+    preparedPolicy ??
+    taskPolicy((await getTodoIntegration(userId)).taskRules, overrides);
   const timePickingInstructions = (
     await readFile(
       resolve(process.cwd(), "public/open-todo-zero/TIME-PICKING.md"),
@@ -42,7 +52,8 @@ export async function requestTodoAnalysis(
       };
     return message;
   });
-  const response = await fetch(
+  const response = await actionCompletion(
+    userId,
     "http://127.0.0.1:3010/api/v1/chat/completions",
     {
       method: "POST",
@@ -57,7 +68,7 @@ export async function requestTodoAnalysis(
         "x-inbox-zero-items": "1",
       },
       body: JSON.stringify({
-        ...request,
+        ...payload,
         messages,
         model: undefined,
         stream: false,

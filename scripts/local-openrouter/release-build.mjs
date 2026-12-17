@@ -4,7 +4,7 @@ import {resolve,sep} from "node:path";
 import {connect} from "node:net";
 import {randomUUID} from "node:crypto";
 import {setTimeout as delay} from "node:timers/promises";
-import {activeReleaseDirectory,switchRelease,validateReleaseDirectory,availableProbePort} from "./release-policy.mjs";
+import {activeReleaseDirectory,switchRelease,validateReleaseDirectory,availableProbePort,writeReleaseFile,writeReleaseStatus} from "./release-policy.mjs";
 import {compactRelease} from "./compact-release.mjs";
 import {buildProgress} from "../../apps/web/utils/local-update/progress.mjs";
 import {watchBuildOutput} from "./build-progress-output.mjs";
@@ -21,9 +21,13 @@ if(resumeCandidate&&!resumeCandidate.startsWith('.next-releases/'))throw new Err
 const id=`${Date.now()}-${randomUUID().slice(0,8)}`,candidate=resumeCandidate??`.next-releases/${id}`,stage=resolve(app,".next-candidate");
 let locked=false,probe=null,progress=buildProgress("prepare");
 
-function atomic(file,value){const temp=`${file}.${randomUUID()}.tmp`;writeFileSync(temp,value);renameSync(temp,file);}
 function status(phase,error,stage){if(stage)progress=buildProgress(stage);else if(phase==="checking")progress=buildProgress("check");else if(phase==="switching")progress=buildProgress("install");writeStatus(phase,error);console.log(`Local update: ${phase}`);}
-function writeStatus(phase,error){atomic(statusFile,JSON.stringify({pid:process.pid,phase,candidate,at:new Date().toISOString(),progress,error}));}
+function writeStatus(phase,error){
+  writeReleaseStatus(statusFile,{
+    pid:process.pid,phase,candidate,at:new Date().toISOString(),
+    progress:phase==="ready"?{...progress,percent:100}:progress,error,
+  });
+}
 function reportBuildProgress(next){if(next.percent>=progress.percent){progress=next;try{writeStatus("building");}catch{/* A missed progress sample must not stop compilation. */}}}
 function releasePath(directory){validateReleaseDirectory(directory);const result=resolve(app,directory);if(!result.startsWith(app+sep))throw new Error("Release escaped the application directory");return result;}
 async function portOpen(port){return new Promise(done=>{const socket=connect({host:"127.0.0.1",port});socket.setTimeout(500);socket.once("connect",()=>{socket.destroy();done(true);});socket.once("error",()=>done(false));socket.once("timeout",()=>{socket.destroy();done(false);});});}
@@ -87,7 +91,7 @@ try{
  probe.kill();await delay(250);probe=null;
  const assets=["sw.js","sw.js.map"].map(name=>({name,old:existsSync(resolve(app,"public",name))?readFileSync(resolve(app,"public",name)):null}));
  status("switching");
- await switchRelease({previous,candidate,checkCandidate:async directory=>{if(!existsSync(resolve(releasePath(directory),"BUILD_ID")))throw new Error("Candidate disappeared");},stopWeb:async()=>stopWeb(),writeActive:async directory=>atomic(pointer,JSON.stringify({directory,installedAt:new Date().toISOString()})),installAssets:async()=>{for(const asset of assets){const source=resolve(destination,asset.name);if(existsSync(source))atomic(resolve(app,"public",asset.name),readFileSync(source));}},restoreAssets:async()=>{for(const asset of assets)if(asset.old)atomic(resolve(app,"public",asset.name),asset.old);},startWeb:async()=>startWeb()});
+ await switchRelease({previous,candidate,checkCandidate:async directory=>{if(!existsSync(resolve(releasePath(directory),"BUILD_ID")))throw new Error("Candidate disappeared");},stopWeb:async()=>stopWeb(),writeActive:async directory=>writeReleaseFile(pointer,JSON.stringify({directory,installedAt:new Date().toISOString()})),installAssets:async()=>{for(const asset of assets){const source=resolve(destination,asset.name);if(existsSync(source))writeReleaseFile(resolve(app,"public",asset.name),readFileSync(source));}},restoreAssets:async()=>{for(const asset of assets)if(asset.old)writeReleaseFile(resolve(app,"public",asset.name),asset.old);},startWeb:async()=>startWeb()});
  status("ready");
 }catch(error){if(locked)status("failed",error.message);console.error(error.message);process.exitCode=1;}
 finally{if(probe)probe.kill();if(locked)try{unlinkSync(updateLock);}catch{}}

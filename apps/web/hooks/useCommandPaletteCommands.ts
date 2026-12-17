@@ -18,7 +18,7 @@ import {
   MailsIcon,
 } from "lucide-react";
 import type { Command } from "@/lib/commands/types";
-import { useSettingsDialog } from "@/hooks/useSettingsDialog";
+import { useOpenSettings } from "@/hooks/useOpenSettings";
 import { useRules } from "@/hooks/useRules";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { prefixPath } from "@/utils/path";
@@ -35,7 +35,7 @@ export function useCommandPaletteCommands({
   enabled?: boolean;
 } = {}) {
   const router = useRouter();
-  const { openSettings } = useSettingsDialog();
+  const openSettings = useOpenSettings();
   const { emailAccountId, provider } = useAccount();
   const { data: rulesData, isLoading: rulesLoading } = useRules(
     undefined,

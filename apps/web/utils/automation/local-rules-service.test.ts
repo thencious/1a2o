@@ -15,6 +15,11 @@ vi.mock("@/utils/encryption", () => ({
 vi.mock("node:fs", () => ({ existsSync: () => true }));
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn(async () => undefined),
+  open: vi.fn(async () => ({
+    writeFile: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+  })),
+  unlink: vi.fn(async () => {}),
   readFile: vi.fn(async (file: string) => {
     if (!mocks.files.has(file))
       throw Object.assign(new Error("missing"), { code: "ENOENT" });
@@ -80,6 +85,18 @@ describe("saved conversation rules", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+  it("retains a label explicitly assigned while a prediction was pending", async () => {
+    await service.labelRuleItems("owner", "messages", [item]);
+    await service.assignRuleLabel("owner", "messages", item.id, "Follow up");
+    await mocks.tasks[0]();
+    expect(
+      (await service.labelRuleItems("owner", "messages", [item]))[item.id],
+    ).toBe("Follow up");
+    await service.assignRuleLabel("owner", "messages", item.id, "Done");
+    expect(
+      (await service.labelRuleItems("owner", "messages", [item]))[item.id],
+    ).toBe("Done");
+  });
   it("schedules one batch, saves labels, and never reclassifies unchanged conversations", async () => {
     await service.labelRuleItems("owner", "messages", [item]);
     await service.labelRuleItems("owner", "messages", [item]);
@@ -93,6 +110,44 @@ describe("saved conversation rules", () => {
     expect(
       [...mocks.files.values()].every((text) => text.startsWith("encrypted:")),
     ).toBe(true);
+  });
+  it("discards queued predictions when their classifier moves to a manual trigger", async () => {
+    const settings = await service.getLocalRules("owner", "messages");
+    const [business, ...rest] = settings.rules;
+    const apply = vi.fn();
+    await service.labelRuleItems("owner", "messages", [item], undefined, apply);
+    await service.saveClassification(
+      "owner",
+      {
+        domain: "messages",
+        revision: settings.revision,
+        enabled: true,
+        rules: rest,
+      },
+      {
+        domain: "messages",
+        revision: "initial",
+        enabled: true,
+        rules: [
+          {
+            id: business.id,
+            enabled: true,
+            name: business.name,
+            trigger: "messages.command",
+            command: "/work",
+            filters: [],
+            prompt: business.condition,
+            actions: [{ kind: "messages.label", label: business.label }],
+          },
+        ],
+      },
+    );
+    await mocks.tasks[0]();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect((await service.getLocalRules("owner", "messages")).history).toEqual(
+      [],
+    );
   });
   it("preserves labels when paused and rejects a stale settings save", async () => {
     await service.labelRuleItems("owner", "messages", [item]);

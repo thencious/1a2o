@@ -1,3 +1,7 @@
+import {
+  mailActionProblem,
+  workspaceIntegration,
+} from "@/utils/automation/mail-action";
 import type { CreateOrUpdateRuleSchema } from "@/utils/ai/rule/create-rule-schema";
 import { after } from "next/server";
 import prisma from "@/utils/prisma";
@@ -876,7 +880,11 @@ export async function assertIntegrationActionsConnected(
   const integrationNames = [
     ...new Set(
       actions
-        .filter((action) => action.type === ActionType.INTEGRATION)
+        .filter(
+          (action) =>
+            action.type === ActionType.INTEGRATION &&
+            action.integrationName !== workspaceIntegration,
+        )
         .map(
           (action) =>
             action.integrationName ?? getOnlyIntegrationToolSpec()?.integration,
@@ -910,10 +918,31 @@ export async function assertIntegrationActionsConnected(
 }
 
 async function assertIntegrationActionsEnabled(
-  actions: readonly { type: ActionType }[],
+  actions: readonly {
+    type: ActionType;
+    integrationName?: string | null;
+    integrationToolName?: string | null;
+    integrationArgs?: unknown;
+  }[],
   emailAccountId: string,
 ) {
-  if (!actions.some((action) => action.type === ActionType.INTEGRATION)) return;
+  for (const action of actions) {
+    if (
+      action.type !== ActionType.INTEGRATION ||
+      action.integrationName !== workspaceIntegration
+    )
+      continue;
+    const problem = mailActionProblem(action);
+    if (problem) throw new SafeError(problem);
+  }
+  if (
+    !actions.some(
+      (action) =>
+        action.type === ActionType.INTEGRATION &&
+        action.integrationName !== workspaceIntegration,
+    )
+  )
+    return;
 
   if (!(await isIntegrationActionEnabledForEmailAccountId(emailAccountId))) {
     throw new SafeError("Integration actions are not enabled for this user.");

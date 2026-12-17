@@ -1,4 +1,5 @@
 import useSWR from "swr";
+import { getAccountScopedKey } from "@/utils/swr";
 import type { GetIntegrationArgOptionsResponse } from "@/app/api/mcp/[integration]/arg-options/route";
 
 /**
@@ -11,18 +12,23 @@ export function useIntegrationArgOptions({
   tool,
   argKey,
   enabled,
+  emailAccountId,
 }: {
   integration: string | null | undefined;
   tool: string | null | undefined;
   argKey: string | null | undefined;
   enabled: boolean;
+  emailAccountId?: string | null;
 }) {
   const canFetch = enabled && !!integration && !!tool && !!argKey;
   const query = new URLSearchParams({ tool: tool ?? "", argKey: argKey ?? "" });
 
   return useSWR<GetIntegrationArgOptionsResponse>(
     canFetch
-      ? `/api/mcp/${encodeURIComponent(integration)}/arg-options?${query}`
+      ? getAccountScopedKey(
+          `/api/mcp/${encodeURIComponent(integration)}/arg-options?${query}`,
+          emailAccountId,
+        )
       : null,
   );
 }

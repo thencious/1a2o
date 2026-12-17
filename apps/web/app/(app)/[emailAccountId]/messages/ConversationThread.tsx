@@ -1,4 +1,6 @@
 "use client";
+import { inlineCommand as runsInComposer } from "@/utils/automation/workspace";
+import { RuleDraftStrip } from "@/components/RuleDraftStrip";
 
 import { PendingMessageAttachment } from "./PendingMessageAttachment";
 import { MessageLaterDialog } from "./MessageLaterDialog";
@@ -8,12 +10,15 @@ import { prepareMessageInviteAction } from "@/utils/actions/message-invite";
 import { addMessageContactsAction } from "@/utils/actions/message-add-contacts";
 import {
   matchingMessageCommands,
-  parseDraftOrLater,
+  resolveMessageCommand,
 } from "@/utils/messages/commands";
 import {
   draftConversationReplyAction,
   runMessageCommandAction,
 } from "@/utils/actions/message-command";
+import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
+import { matchHotkeyRule, normalizeText } from "@/utils/automation/activation";
+import { runManualRuleAction } from "@/utils/actions/workspace-rules";
 import { useChat } from "@/providers/ChatProvider";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -24,13 +29,14 @@ import type { ScheduledMessagePreview } from "@/utils/messages/later-time";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
 } from "react";
-import useSWR, { mutate as mutateCache } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { MessageMedia } from "./MessageMedia";
 import {
   networkHue as hue,
@@ -52,6 +58,8 @@ import { LoadingContent } from "@/components/LoadingContent";
 import { getActionErrorMessage } from "@/utils/error";
 import { useMessageHistory } from "@/hooks/useMessageHistory";
 import { persistMessageDraft } from "@/hooks/useMessageDrafts";
+import { inlineMessageCommandEvent } from "@/utils/messages/slash-context";
+import { leadingCommand, slashAtBoundary } from "@/utils/messages/slash-input";
 import { messageDraftPrefix } from "@/utils/beeper/message-drafts";
 import type {
   ChatMessage,
@@ -76,6 +84,8 @@ import { messagePreviewLinks } from "@/utils/beeper/message-links";
 import { useFocusedConversation } from "@/hooks/useFocusedConversation";
 import { conversationHistoryScope } from "@/utils/messages/conversation-groups";
 import { readMessages } from "./read-messages";
+import type { RoomPresence } from "@/utils/messages/presence";
+import { ConversationPresence } from "./ConversationPresence";
 import {
   messageDisplayTime,
   formatScheduledMessageTime,
@@ -83,11 +93,13 @@ import {
 
 export function ConversationThread({
   conversation,
+  statuses,
   onBack,
   onSent,
   onForward,
 }: {
   conversation: Conversation;
+  statuses?: RoomPresence;
   onBack: () => void;
   onSent: () => void;
   onForward: (message: ChatMessage) => void;
@@ -117,6 +129,24 @@ export function ConversationThread({
       return "";
     }
   });
+  const literalKey = `1a2o-literal-slash:${conversation.id}`;
+  const [literalTrigger, setLiteralTrigger] = useState(() => {
+    try {
+      return !!localStorage.getItem(literalKey);
+    } catch {
+      return false;
+    }
+  });
+  const markLiteral = (literal: boolean) => {
+    setLiteralTrigger(literal);
+    try {
+      if (literal) localStorage.setItem(literalKey, "1");
+      else localStorage.removeItem(literalKey);
+    } catch {}
+  };
+  const { mutate: mutateCache } = useSWRConfig();
+  const { data: workflows, mutate: reloadCommands } = useWorkflows("messages");
+  const commandText = literalTrigger ? "" : leadingCommand(text) || text;
   const [composerHeight, setComposerHeight] = useState(() => {
     try {
       return Math.max(
@@ -147,6 +177,11 @@ export function ConversationThread({
   const [later, setLater] = useState<{
     chatId: string;
     message: string;
+    keepDraft: boolean;
+    ruleRunId?: string;
+    scheduleId?: string;
+    command: string;
+    minutes: number;
   } | null>(null);
   const laterRecipient = [
     conversation.title,
@@ -221,7 +256,9 @@ export function ConversationThread({
     );
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandsClosed, setCommandsClosed] = useState(false);
-  const commands = commandsClosed ? [] : matchingMessageCommands(text);
+  const commands = commandsClosed
+    ? []
+    : matchingMessageCommands(commandText, workflows?.rules);
   const selectedCommand = Math.min(
     commandIndex,
     Math.max(0, commands.length - 1),
@@ -234,10 +271,14 @@ export function ConversationThread({
   const [emailRequestDraft, setEmailRequestDraft] = useState<string | null>(
     null,
   );
-  const { outbox, submit } = useMessageOutbox(destination.id, () => {
-    refresh();
-    onSent();
-  });
+  const { outbox, submit } = useMessageOutbox(
+    destination.id,
+    () => {
+      refresh();
+      onSent();
+    },
+    conversation.members?.map((member) => member.id),
+  );
   const [recalled, setRecalled] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<ChatMessage>();
   const messages = useMemo(
@@ -311,6 +352,7 @@ export function ConversationThread({
     if (follow) node.scrollTop = node.scrollHeight;
   }, [history, last]);
   const updateText = (value: string) => {
+    if (literalTrigger && !value.trim()) markLiteral(false);
     setText(value);
     setCommandsClosed(false);
     setCommandIndex(0);
@@ -328,26 +370,33 @@ export function ConversationThread({
     // A request may finish after this thread was closed and reopened.
     if (!replyDraft?.saved || composer.current?.value) return;
     try {
-      if (localStorage.getItem(draftKey) === replyDraft.saved)
+      if (localStorage.getItem(draftKey) === replyDraft.saved) {
+        setLiteralTrigger(!!localStorage.getItem(literalKey));
         setText(replyDraft.saved);
+      }
     } catch {}
-  }, [replyDraft?.saved, draftKey]);
-  async function draftReply(requirements: string) {
+  }, [replyDraft?.saved, draftKey, literalKey]);
+  async function draftReply(
+    requirements: string,
+    command: string,
+    keepDraft: boolean,
+    binding: string,
+  ) {
     if (draftLock.current || replyDraft?.pending) return;
     draftLock.current = true;
-    const command = text;
-    updateText("");
+    if (!keepDraft) updateText("");
     setFailure("");
     setAssistantResult("");
     setContactResult("");
     composer.current?.focus();
-    void setReplyDraft({ pending: true }, false);
+    setReplyDraft({ pending: true }, false);
     let value = command;
     let errorMessage = "";
     try {
       const result = await draftConversationReplyAction({
         chatId: conversation.id,
         requirements,
+        command: binding,
       });
       if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
       value = result.data.text;
@@ -358,6 +407,7 @@ export function ConversationThread({
     try {
       let saved = false;
       if (!composer.current?.value && !localStorage.getItem(draftKey)) {
+        if (!errorMessage) markLiteral(true);
         if (composer.current) updateText(value);
         else persistMessageDraft(conversation.id, value);
         saved = true;
@@ -374,105 +424,200 @@ export function ConversationThread({
       draftLock.current = false;
     }
   }
-  const send = async () => {
-    if (destination.readOnly || (!text.trim() && !attachments.length)) return;
-    const localCommand = parseDraftOrLater(text);
-    if (localCommand?.command === "later") {
-      if (attachments.length || replyTo) {
-        setFailure(
-          "Remove attachments or the quoted reply to schedule a text message.",
-        );
-        return;
-      }
-      setFailure("");
-      setAssistantResult("");
-      setCommandsClosed(true);
-      setLater({
-        chatId: destination.id,
-        message: localCommand.argument,
-      });
+  const send = async (
+    inlineCommand?: string,
+    activation?: { id: string; revision: string; hotkey: boolean },
+  ) => {
+    if (
+      destination.readOnly ||
+      (!inlineCommand && !text.trim() && !attachments.length)
+    )
       return;
-    }
-    if (localCommand?.command === "draft") {
-      await draftReply(localCommand.argument);
-      return;
-    }
-    if (text.trim().toLowerCase() === "/add") {
-      if (attachments.length) {
-        setFailure("Remove attachments before using /add.");
-        return;
-      }
-      updateText("");
-      composer.current?.focus();
-      if (addingContactsRef.current) return;
-      addingContactsRef.current = true;
-      setAddingContacts(true);
-      setContactResult("");
-      setFailure("");
-      setCommandsClosed(true);
+    const activeCommand = inlineCommand ?? commandText;
+    let config = workflows;
+    if (activeCommand && !config) {
       try {
-        const result = await addMessageContactsAction({
-          chatId: destination.id,
-        });
-        if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-        const { created, updated, warnings, lines, profiles } = result.data;
-        setContactResult(
-          `${created} new, ${updated} updated contacts from ${lines} lines.${!created && !updated ? (profiles ? " Participant contact information is already saved." : " No new attributable contact details found.") : ""}${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
-        );
-        await mutateCache("/api/user/messages/contacts").catch(() => {});
-        await mutateCache(
-          (key) =>
-            typeof key === "string" &&
-            key.includes("/api/user/messages/conversations"),
-        ).catch(() => {});
-      } catch (error) {
-        setFailure(
-          error instanceof Error
-            ? error.message
-            : "Could not add contact information.",
-        );
-      } finally {
-        addingContactsRef.current = false;
-        setAddingContacts(false);
-      }
-      return;
-    }
-    if (text.trim().toLowerCase() === "/invite") {
-      if (attachments.length) {
-        setFailure("Remove attachments before using /invite.");
+        config = await reloadCommands();
+      } catch {}
+      if (!config) {
+        setFailure("Could not load your commands. Your draft is still here.");
         return;
       }
-      updateText("");
-      composer.current?.focus();
-      if (invitePreparation.current) return;
-      invitePreparation.current = true;
-      setPreparingInvite(true);
-      setFailure("");
-      try {
-        const result = await prepareMessageInviteAction({
-          chatId: destination.id,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
-        if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-        if (result.data.kind === "email_request") {
-          setEmailRequestDraft(result.data.text);
-        } else {
-          setInviteDraft(result.data.proposal);
-          setReviewingInvite(false);
+    }
+    const hotkey = activation?.hotkey
+      ? matchHotkeyRule(activeCommand, config?.rules ?? [])
+      : undefined;
+    const localCommand = hotkey
+      ? { rule: hotkey, action: hotkey.actions[0], argument: "" }
+      : resolveMessageCommand(activeCommand, config?.rules);
+    if (
+      activation &&
+      (localCommand?.rule.id !== activation.id ||
+        activation.revision !== config?.revision)
+    ) {
+      setFailure("This rule changed. Try the trigger again.");
+      return;
+    }
+    if (localCommand && !localCommand.rule.enabled) {
+      setFailure(`${localCommand.rule.command} is turned off in Rules.`);
+      return;
+    }
+    if (localCommand) {
+      const kind = runsInComposer(localCommand.rule)
+        ? localCommand.action.kind
+        : null;
+      if (kind === "messages.later") {
+        if (attachments.length || replyTo) {
+          setFailure(
+            "Remove attachments or the quoted reply to schedule a text message.",
+          );
+          return;
         }
+        setFailure("");
+        setAssistantResult("");
+        setCommandsClosed(true);
+        setLater({
+          chatId: destination.id,
+          message: localCommand.argument || localCommand.action.text || "",
+          command: localCommand.rule.command!,
+          minutes: localCommand.action.minutes ?? 60,
+          keepDraft: !!inlineCommand,
+        });
+        return;
+      }
+      if (kind === "messages.reply") {
+        await draftReply(
+          localCommand.argument,
+          activeCommand,
+          !!inlineCommand,
+          localCommand.rule.command!,
+        );
+        return;
+      }
+      if (kind === "contacts.extract") {
+        if (attachments.length) {
+          setFailure(
+            "Remove attachments before using " +
+              localCommand.rule.command +
+              ".",
+          );
+          return;
+        }
+        if (!inlineCommand) updateText("");
+        composer.current?.focus();
+        if (addingContactsRef.current) return;
+        addingContactsRef.current = true;
+        setAddingContacts(true);
+        setContactResult("");
+        setFailure("");
+        setCommandsClosed(true);
+        try {
+          const result = await addMessageContactsAction({
+            command: localCommand.rule.command,
+            chatId: destination.id,
+          });
+          if (!result?.data)
+            throw new Error(getActionErrorMessage(result ?? {}));
+          const { created, updated, warnings, lines, profiles } = result.data;
+          setContactResult(
+            `${created} new, ${updated} updated contacts from ${lines} lines.${!created && !updated ? (profiles ? " Participant contact information is already saved." : " No new attributable contact details found.") : ""}${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
+          );
+          await mutateCache("/api/user/messages/contacts").catch(() => {});
+          await mutateCache(
+            (key) =>
+              typeof key === "string" &&
+              key.includes("/api/user/messages/conversations"),
+          ).catch(() => {});
+        } catch (error) {
+          setFailure(
+            error instanceof Error
+              ? error.message
+              : "Could not add contact information.",
+          );
+        } finally {
+          addingContactsRef.current = false;
+          setAddingContacts(false);
+        }
+        return;
+      }
+      if (kind === "calendars.invite") {
+        if (attachments.length) {
+          setFailure(
+            "Remove attachments before using " +
+              localCommand.rule.command +
+              ".",
+          );
+          return;
+        }
+        if (!inlineCommand) updateText("");
+        composer.current?.focus();
+        if (invitePreparation.current) return;
+        invitePreparation.current = true;
+        setPreparingInvite(true);
+        setFailure("");
+        try {
+          const result = await prepareMessageInviteAction({
+            command: localCommand.rule.command,
+            chatId: destination.id,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          });
+          if (!result?.data)
+            throw new Error(getActionErrorMessage(result ?? {}));
+          if (result.data.kind === "email_request") {
+            setEmailRequestDraft(result.data.text);
+          } else {
+            setInviteDraft(result.data.proposal);
+            setReviewingInvite(false);
+          }
+        } catch (error) {
+          setFailure(
+            error instanceof Error
+              ? error.message
+              : "Could not prepare the invitation.",
+          );
+        } finally {
+          invitePreparation.current = false;
+          setPreparingInvite(false);
+        }
+        return;
+      }
+      if (attachments.length) {
+        setFailure("Remove attachments before using this command.");
+        return;
+      }
+      if (assistantBusy.current) return;
+      assistantBusy.current = true;
+      setAssistantRunning(true);
+      setCommandsClosed(true);
+      setFailure("");
+      if (!inlineCommand) updateText("");
+      composer.current?.focus();
+      try {
+        const result = await runManualRuleAction({
+          domain: "messages",
+          id: localCommand.rule.id,
+          revision: config!.revision,
+          selection: { chatId: destination.id },
+          binding: localCommand.rule.command!,
+          argument: localCommand.argument,
+          requestId: crypto.randomUUID(),
+        });
+        if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+        setAssistantResult(result.data.message);
+        mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
       } catch (error) {
         setFailure(
-          error instanceof Error
-            ? error.message
-            : "Could not prepare the invitation.",
+          error instanceof Error ? error.message : "Could not run command.",
         );
+        if (!inlineCommand && composer.current && !composer.current.value)
+          updateText(activeCommand);
       } finally {
-        invitePreparation.current = false;
-        setPreparingInvite(false);
+        assistantBusy.current = false;
+        setAssistantRunning(false);
       }
       return;
     }
-    if (text.startsWith("/")) {
+    if (activeCommand.startsWith("/")) {
       if (attachments.length) {
         setFailure("Remove attachments before using an AI command.");
         return;
@@ -481,8 +626,8 @@ export function ConversationThread({
         setFailure("The previous AI command is still running.");
         return;
       }
-      if (text.trim().length <= 1) return;
-      const command = text;
+      if (activeCommand.trim().length <= 1) return;
+      const command = activeCommand;
       const chatId = destination.id;
       const pending = commandRetry.current;
       const requestId =
@@ -495,7 +640,7 @@ export function ConversationThread({
       setAssistantResult("");
       setContactResult("");
       setFailure("");
-      updateText("");
+      if (!inlineCommand) updateText("");
       composer.current?.focus();
       try {
         const result = await runMessageCommandAction(emailAccountId, {
@@ -576,6 +721,21 @@ export function ConversationThread({
     setAttachments([]);
     setFailure("");
   };
+  const handleCommand = useEffectEvent((event: Event) => {
+    const command = (event as CustomEvent).detail;
+    if (typeof command === "string" && command.startsWith("/")) send(command);
+    else if (typeof command?.text === "string" && command.activation?.id) {
+      command.accepted = !destination.readOnly && !later;
+      if (command.accepted) send(command.text, command.activation);
+    }
+  });
+  useEffect(() => {
+    const field = composer.current;
+    const onCommand = (e: Event) => handleCommand(e);
+    field?.addEventListener(inlineMessageCommandEvent, onCommand);
+    return () =>
+      field?.removeEventListener(inlineMessageCommandEvent, onCommand);
+  }, []);
   return (
     <div
       {...dropProps}
@@ -621,8 +781,12 @@ export function ConversationThread({
           <ArrowLeft className="size-4" />
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">
-            {conversation.title}
+          <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+            <ConversationPresence
+              conversation={conversation}
+              statuses={statuses}
+            />
+            <span className="truncate">{conversation.title}</span>
           </h2>
           <p className="truncate text-xs text-muted-foreground">
             {networkName(conversation.network)} · {conversation.account}
@@ -948,17 +1112,29 @@ export function ConversationThread({
             chatId={later.chatId}
             recipient={laterRecipient}
             initialText={later.message}
+            defaultMinutes={later.minutes}
+            command={later.command}
+            ruleRunId={later.ruleRunId}
+            scheduleId={later.scheduleId}
             onMessageChange={(message) =>
-              updateText(message ? `/later ${message}` : "/later")
+              !later.keepDraft &&
+              updateText(
+                message ? `${later.command} ${message}` : later.command,
+              )
             }
             onCancel={(message) => {
               setLater(null);
-              updateText(message ? `/later ${message}` : "/later");
+              if (!later.keepDraft)
+                updateText(
+                  message ? `${later.command} ${message}` : later.command,
+                );
               setCommandsClosed(true);
               requestAnimationFrame(() => composer.current?.focus());
             }}
             onScheduled={(saved) => {
-              updateText("");
+              if (later.ruleRunId)
+                mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
+              if (!later.keepDraft) updateText("");
               setLater(null);
               saveScheduledRow(saved);
               requestAnimationFrame(() => composer.current?.focus());
@@ -986,6 +1162,47 @@ export function ConversationThread({
             <span />
           </div>
         )}
+        <RuleDraftStrip
+          domain="messages"
+          target={destination.id}
+          alternatives={
+            text || attachments.length || replyTo
+              ? undefined
+              : conversation.members
+          }
+          disabled={destination.readOnly || !!later}
+          label={text ? "Append to draft" : "Use draft"}
+          onUse={(draft) => {
+            if (draft.target !== destination.id) setSendingVia(draft.target);
+            if (draft.invite) {
+              if (inviteDraft || emailRequestDraft)
+                throw new Error("Finish the current invitation first.");
+              if (draft.invite.kind === "email_request")
+                setEmailRequestDraft(draft.invite.text);
+              else {
+                setInviteDraft(draft.invite.proposal);
+                setReviewingInvite(false);
+              }
+              return;
+            }
+            if (draft.action === "messages.later") {
+              setLater({
+                chatId: draft.target,
+                command: "/later",
+                message: draft.text,
+                minutes: draft.minutes ?? 60,
+                keepDraft: true,
+                ruleRunId: draft.id,
+                scheduleId: draft.scheduleId,
+              });
+              return false;
+            }
+            const value = text ? `${text}\n${draft.text}` : draft.text;
+            markLiteral(true);
+            updateText(value);
+            composer.current?.focus();
+          }}
+        />
         {scheduledMessages.length > 0 && (
           <ul
             aria-label="Scheduled messages"
@@ -1090,12 +1307,13 @@ export function ConversationThread({
                 variant="ghost"
                 onClick={() => {
                   if (!replyDraft.suggestion) return;
+                  if (!replyDraft.error) markLiteral(true);
                   updateText(
                     text
-                      ? text + "\n" + replyDraft.suggestion
+                      ? `${text}\n${replyDraft.suggestion}`
                       : replyDraft.suggestion,
                   );
-                  void setReplyDraft({}, false);
+                  setReplyDraft({}, false);
                   composer.current?.focus();
                 }}
               >
@@ -1104,7 +1322,7 @@ export function ConversationThread({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => void setReplyDraft({}, false)}
+                onClick={() => setReplyDraft({}, false)}
               >
                 Dismiss
               </Button>
@@ -1118,6 +1336,7 @@ export function ConversationThread({
               size="sm"
               variant="ghost"
               onClick={() => {
+                markLiteral(true);
                 updateText(emailRequestDraft);
                 setEmailRequestDraft(null);
                 composer.current?.focus();
@@ -1291,6 +1510,14 @@ export function ConversationThread({
             disabled={destination.readOnly}
             onPaste={(event) => {
               if (destination.readOnly) return;
+              if (
+                !event.currentTarget.value
+                  .slice(0, event.currentTarget.selectionStart)
+                  .trim() &&
+                event.clipboardData.getData("text/plain").trim() &&
+                !event.clipboardData.files.length
+              )
+                markLiteral(true);
               const files = Array.from(event.clipboardData.files).filter(
                 (file) => file.type.startsWith("image/"),
               );
@@ -1320,6 +1547,12 @@ export function ConversationThread({
             onKeyDown={(event) => {
               event.stopPropagation();
               if (event.nativeEvent.isComposing) return;
+              if (
+                literalTrigger &&
+                event.key === "/" &&
+                slashAtBoundary(event.currentTarget)
+              )
+                markLiteral(false);
               if (mentions.handleKeyDown(event)) return;
               if (commands.length) {
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1340,7 +1573,8 @@ export function ConversationThread({
                   event.preventDefault();
                   const command = commands[selectedCommand].command;
                   setCommandsClosed(true);
-                  if (text.toLowerCase() === command) send();
+                  if (normalizeText(commandText) === normalizeText(command))
+                    send();
                   else {
                     updateText(command);
                     setCommandsClosed(true);
@@ -1387,7 +1621,7 @@ export function ConversationThread({
             disabled={
               destination.readOnly || (!text.trim() && !attachments.length)
             }
-            onClick={send}
+            onClick={() => send()}
           >
             <Send className="size-4" />
           </Button>

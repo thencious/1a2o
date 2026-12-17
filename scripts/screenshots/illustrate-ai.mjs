@@ -44,9 +44,10 @@ try{
  }});
  await publish(id,"messages");
  }
- if(selected("task-ai")){
- execFileSync(process.execPath,["scripts/screenshots/capture-tasks-notes.mjs","--task-ai"],{cwd:root,stdio:"inherit"});
- await publish("task-ai","tasks","tasks");
+ for(const id of ["task-detail","task-ai"]){
+   if(!selected(id))continue;
+   execFileSync(process.execPath,["scripts/screenshots/capture-tasks-notes.mjs","--"+id],{cwd:root,stdio:"inherit"});
+   await publish(id,"tasks","tasks");
  }
  if(selected("mail-autodraft")){
  const reply="<p>Hi Iris, everyone will get a sketchbook and pencils at the workshop, so there's nothing they need to buy. They can bring their own markers if they'd like.</p><p>See you Saturday!<br>Alex</p>";

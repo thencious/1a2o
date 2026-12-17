@@ -21,6 +21,8 @@ export type MonthEvent = {
   allDay: boolean;
   guests: string[];
   etag: string;
+  modifiedAt?: string;
+  createdAt?: string;
   editable: boolean;
   deletable?: boolean;
   readOnlyReason?: string;

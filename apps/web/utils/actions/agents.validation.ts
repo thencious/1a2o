@@ -16,6 +16,7 @@ export const agentCommand = z.object({
     "cancel_all",
   ]),
   id: z.string().uuid().optional(),
+  view: z.enum(["app"]).optional(),
   taskId: z.uuid().optional(),
   append: z.boolean().optional(),
   delay: z.string().max(30).optional(),
@@ -31,4 +32,15 @@ export const agentCommand = z.object({
       cwd_manual: z.boolean().optional(),
     })
     .optional(),
+});
+
+const weeklyDelay = z.strictObject({
+  kind: z.literal("weekly"),
+  windowHours: z.number().int().min(1).max(168),
+  minRemaining: z.number().int().min(0).max(99),
+});
+export type WeeklyDelay = z.infer<typeof weeklyDelay>;
+
+export const agentEditorCommand = agentCommand.extend({
+  delay: z.union([agentCommand.shape.delay.unwrap(), weeklyDelay]).optional(),
 });

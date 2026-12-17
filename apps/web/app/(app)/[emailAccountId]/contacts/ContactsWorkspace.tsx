@@ -162,6 +162,23 @@ export function ContactsWorkspace() {
   return (
     <section
       aria-label="Unified contacts"
+      data-rule-source="contacts"
+      data-rule-item={JSON.stringify(
+        current
+          ? {
+              title: current.name,
+              sender: current.name,
+              email: contactValues(current, "email")[0],
+              text: [
+                ...contactValues(current, "email"),
+                ...contactValues(current, "phoneNumber"),
+                ...contactValues(current, "company"),
+              ]
+                .join("\n")
+                .slice(0, 16000),
+            }
+          : {},
+      )}
       data-command-context={JSON.stringify({
         tab: "contacts",
         contactKey: current?.key ?? "",

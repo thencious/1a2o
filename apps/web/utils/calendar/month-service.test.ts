@@ -34,6 +34,7 @@ const connection = {
   isConnected: true,
 };
 const provider = {
+  readEvent: vi.fn(),
   calendars: vi.fn(),
   calendar: vi.fn(),
   events: vi.fn(),

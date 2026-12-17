@@ -31,12 +31,15 @@ export function RulesTable({
   headerAction?: ReactNode;
 }) {
   return (
-    <Table>
+    <Table className="workspace-rules-table">
       <TableHeader>
         <TableRow>
-          <TableHead className="w-16 px-2 sm:px-4">Enabled</TableHead>
+          <TableHead className="w-12 px-2 sm:w-16 sm:px-4">
+            <span className="sr-only sm:not-sr-only">Enabled</span>
+          </TableHead>
           <TableHead className="px-2 sm:px-4">Name</TableHead>
-          <TableHead className="hidden px-2 sm:table-cell sm:px-4">
+          <TableHead className="px-2 sm:px-4">Trigger</TableHead>
+          <TableHead className="hidden px-2 md:table-cell sm:px-4">
             Prompt
           </TableHead>
           <TableHead className="px-2 sm:px-4">Action</TableHead>

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createServer} from "node:net";
-import {validateReleaseDirectory,switchRelease,availableProbePort} from "./release-policy.mjs";
+import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {validateReleaseDirectory,switchRelease,availableProbePort,writeReleaseFile,writeReleaseStatus} from "./release-policy.mjs";
 
 test("release paths cannot escape the owned build directory",()=>{
   for(const value of ["../outside",".next-releases/../outside","C:/outside",".next-candidate",null]) assert.throws(()=>validateReleaseDirectory(value));
@@ -27,4 +30,47 @@ test("failed startup restores the previous release and its service worker",async
 test('a release probe chooses a free port without stopping an existing local service',async()=>{
  const service=createServer();await new Promise(resolve=>service.listen(0,'127.0.0.1',resolve));
  try{const port=await availableProbePort();assert.notEqual(port,service.address().port);assert(service.listening);assert(port>0&&port<65536);}finally{await new Promise(resolve=>service.close(resolve));}
+});
+
+test("a transient Windows sharing violation cannot leave a healthy app stuck installing", () => {
+  const folder = mkdtempSync(join(tmpdir(), "1a2o-update-"));
+  const target = join(folder, "status.json");
+  try {
+    writeReleaseFile(target, "switching");
+    let attempts = 0;
+    writeReleaseFile(target, "ready", (source, file) => {
+      assert.equal(readFileSync(file, "utf8"), "switching");
+      if (++attempts < 3) throw Object.assign(new Error("file is open"), {code:"EPERM"});
+      renameSync(source, file);
+    });
+    assert.equal(attempts, 3);
+    assert.equal(readFileSync(target, "utf8"), "ready");
+    assert.throws(() => writeReleaseFile(target, "error", () => {
+      throw Object.assign(new Error("unrecoverable"), {code:"ENOENT"});
+    }), /unrecoverable/);
+    assert.equal(readFileSync(target, "utf8"), "ready");
+    assert.deepEqual(readdirSync(folder), ["status.json"]);
+  } finally {
+    rmSync(folder, {recursive:true, force:true});
+  }
+});
+
+test("final status survives a Windows sharing lock longer than a progress update", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "1a2o-release-"));
+  const file = join(folder, "update-status.json");
+  t.after(() => rmSync(folder, {recursive:true, force:true}));
+  writeReleaseStatus(file, {phase:"switching"});
+  let attempts = 0;
+  writeReleaseStatus(file, {phase:"ready"}, (source, target) => {
+    if (++attempts <= 9) throw Object.assign(new Error("temporarily locked"), {code:"EPERM"});
+    renameSync(source, target);
+  });
+  assert.equal(attempts, 10);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).phase, "ready");
+  const warning = t.mock.method(console, "warn", () => {});
+  const fail = () => {throw Object.assign(new Error("missing file"), {code:"ENOENT"});};
+  writeReleaseStatus(file, {phase:"ready"}, fail);
+  assert.match(warning.mock.calls[0].arguments[0], /ready.*missing file/);
+  assert.throws(() => writeReleaseStatus(file, {phase:"switching"}, fail), /missing file/);
+  assert.deepEqual(readdirSync(folder), ["update-status.json"]);
 });

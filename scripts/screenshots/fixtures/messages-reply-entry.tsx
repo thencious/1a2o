@@ -1,6 +1,7 @@
 
 import {SWRConfig} from 'swr';
 import {createRoot} from 'react-dom/client';
+import {commandDefaults} from '../../../apps/web/utils/automation/workspace';
 import {MessagesWorkspace} from '../../../apps/web/app/(app)/[emailAccountId]/messages/MessagesWorkspace';
 const now=Date.now();
 const conversations=[
@@ -47,6 +48,7 @@ window.fetch=async(input:any)=>{
  else if(url.pathname.endsWith('/thread')){const chatId=url.searchParams.get('chatId')!;data={items:history[chatId].map((m:any)=>({...m})),hasMore:false,cursor:null};}
  else if(url.pathname.endsWith('/scheduled'))data=fixture.scheduledMessages.filter(row=>row.chatId===url.searchParams.get('chatId'));
  else if(url.pathname.endsWith('/receipt'))data=receipts[url.searchParams.get('pendingId')!];
+ else if(url.pathname.endsWith('/automation/workflows'))data=url.searchParams.has('view')?[]:{enabled:true,revision:'initial',rules:commandDefaults};
  else if(url.pathname.includes('/automation'))data={enabled:false,working:false,rules:[]};
  else data={items:[],accounts:[],contacts:[],enabled:false};
  return new Response(JSON.stringify(data),{status:data?200:404,headers:{'Content-Type':'application/json'}});

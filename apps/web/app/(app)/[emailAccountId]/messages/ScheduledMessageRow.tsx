@@ -141,7 +141,6 @@ export function ScheduledMessageRow({
           <textarea
             aria-label="Scheduled message text"
             ref={focusEditor}
-            data-slash-native
             rows={1}
             maxLength={12_000}
             className="h-6 min-w-0 flex-1 resize-none rounded border bg-background px-1 leading-5 text-foreground"

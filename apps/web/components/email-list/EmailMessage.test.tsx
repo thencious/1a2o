@@ -310,7 +310,33 @@ describe("EmailMessage reply", () => {
     );
   });
 
-  it("names To and Cc recipients in the recipient summary", () => {
+  it("offers retry when the saved draft body could not be fetched", () => {
+    const refetch = vi.fn();
+    const message = createMessage("original");
+    const props = {
+      message,
+      expanded: true,
+      onSendSuccess: vi.fn(),
+      refetch,
+      showReplyButton: true,
+    };
+    const draft = createMessage("draft-1");
+    const { rerender } = render(
+      <EmailMessage
+        {...props}
+        draftMessages={[draft]}
+        missingBodyIds={new Set([draft.id])}
+        bodyLoadFailed
+      />,
+    );
+    expect(screen.queryByTestId("composer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry draft" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    rerender(<EmailMessage {...props} draftMessages={[draft]} />);
+    expect(screen.getByTestId("composer")).toBeTruthy();
+  });
+
+  it("lists To and Cc recipient addresses in the recipient summary", () => {
     const message = createMessage("message-1");
     render(
       <EmailMessage
@@ -329,7 +355,11 @@ describe("EmailMessage reply", () => {
       />,
     );
 
-    expect(screen.getByText("to me, Alex, Jane, Sam")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "→ alex@example.com, user@example.com, jane@example.com, sam@example.com",
+      ),
+    ).toBeTruthy();
   });
 });
 

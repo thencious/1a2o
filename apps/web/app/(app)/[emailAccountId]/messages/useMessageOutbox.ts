@@ -5,6 +5,8 @@ import { sendBeeperMessageAction } from "@/utils/actions/beeper";
 import { getActionErrorMessage } from "@/utils/error";
 import {
   messageDelivery,
+  applySendReceipt,
+  outboxKey,
   type OutgoingMessage,
 } from "@/utils/beeper/message-delivery";
 import type { ChatMessage } from "@/utils/beeper/types";
@@ -12,16 +14,26 @@ import type { MessageMention } from "@/utils/beeper/mentions";
 
 const queues = new Map<string, { settled: Promise<void>; lastTime: number }>();
 
-export function useMessageOutbox(chatId: string, onSubmitted: () => void) {
+export function useMessageOutbox(
+  chatId: string,
+  onSubmitted: () => void,
+  memberIds?: string[],
+) {
   const { mutate } = useSWRConfig();
-  const key = ["beeper-message-outbox", chatId];
-  const { data: outbox = [] } = useSWR<OutgoingMessage[]>(key, null, {
+  const key = outboxKey;
+  const { data: all = [] } = useSWR<OutgoingMessage[]>(key, null, {
     fallbackData: [],
   });
   const update = (change: (entries: OutgoingMessage[]) => OutgoingMessage[]) =>
     mutate<OutgoingMessage[]>(key, (entries) => change(entries ?? []), {
       revalidate: false,
     });
+  const visible = new Set([chatId, ...(memberIds ?? [])]);
+  const outbox = all.filter(
+    (entry) =>
+      visible.has(entry.message.chatId) ||
+      (entry.receiptChatId && visible.has(entry.receiptChatId)),
+  );
   const pending = outbox.filter(
     (entry) => entry.pendingId && messageDelivery(entry.message) === "pending",
   );
@@ -43,13 +55,15 @@ export function useMessageOutbox(chatId: string, onSubmitted: () => void) {
       Promise.all(
         pending.map(async (entry) => {
           try {
+            const receiptStartedAt = performance.now();
             const response = await fetch(
-              `/api/user/messages/receipt?${new URLSearchParams({ chatId: entry.receiptChatId ?? chatId, pendingId: entry.pendingId! })}`,
+              `/api/user/messages/receipt?${new URLSearchParams({ chatId: entry.receiptChatId ?? entry.message.chatId, pendingId: entry.pendingId! })}`,
               { cache: "no-store", signal: AbortSignal.timeout(10_000) },
             );
             if (!response.ok) return null;
             return {
               requestId: entry.requestId,
+              receiptStartedAt,
               message: (await response.json()) as ChatMessage,
             };
           } catch {
@@ -63,13 +77,19 @@ export function useMessageOutbox(chatId: string, onSubmitted: () => void) {
         const resolved = new Map(
           receipts
             .filter((receipt) => receipt !== null)
-            .map((receipt) => [receipt.requestId, receipt.message]),
+            .map((receipt) => [receipt.requestId, receipt]),
         );
         if (resolved.size)
           update((entries) =>
             entries.map((entry) => {
-              const message = resolved.get(entry.requestId);
-              return message ? { ...entry, message, error: undefined } : entry;
+              const receipt = resolved.get(entry.requestId);
+              return receipt
+                ? applySendReceipt(
+                    entry,
+                    receipt.message,
+                    receipt.receiptStartedAt,
+                  )
+                : entry;
             }),
           );
       },

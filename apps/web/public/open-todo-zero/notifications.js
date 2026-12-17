@@ -54,11 +54,12 @@
   }
   const trigger = (task) => {
     const policy = window.InboxTodoHost?.policy();
-    if (policy && !policy.remindersEnabled) return null;
+    const override = task.rulePolicy?.reminderLeadMinutes;
+    if (override === undefined && policy && !policy.remindersEnabled)
+      return null;
+    const minutes = override ?? policy?.reminderLeadMinutes;
     const lead =
-      policy?.reminderLeadMinutes > 0
-        ? policy.reminderLeadMinutes * 60
-        : Number(task.estimatedSeconds) || 0;
+      minutes > 0 ? minutes * 60 : Number(task.estimatedSeconds) || 0;
     return !task.completedAt && Number.isFinite(task.deadline?.at)
       ? task.deadline.at - lead * 1000
       : null;
@@ -220,7 +221,7 @@
     sync,
     tick,
     enable,
-    topic: () => config.topic || "",
+    topic: () => window.InboxTodoHost?.ntfyTopic?.() ?? config.topic ?? "",
     token,
     status: () => status,
     onStatus: (fn) => statusListeners.add(fn),

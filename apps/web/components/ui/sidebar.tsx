@@ -7,6 +7,10 @@ import { PanelLeft } from "lucide-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/utils";
+import {
+  persistPanelPreference,
+  sidebarStateCookie,
+} from "@/utils/panel-preference";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -20,7 +24,6 @@ import {
 
 // multi sidebar support based on: https://gist.github.com/ercnshngit/e1510e966860e04e47d752d16be3cbc1/revisions?diff=unified&w
 
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
@@ -90,11 +93,12 @@ const SidebarProvider = React.forwardRef<
           _setOpen(openState);
         }
 
-        // This sets the cookie to keep the sidebar state.
-        // This sets the cookie to keep the sidebar state.
-        sidebarNames.forEach((sidebarName) => {
-          document.cookie = `${sidebarName}:state=${openState.includes(sidebarName)}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}; SameSite=Lax; Secure`;
-        });
+        for (const name of sidebarNames) {
+          const expanded = openState.includes(name);
+          if (expanded !== open.includes(name)) {
+            persistPanelPreference(sidebarStateCookie(name), expanded);
+          }
+        }
       },
       [setOpenProp, open, sidebarNames],
     );
