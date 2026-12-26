@@ -43,18 +43,18 @@ export function CalendarDefaultsSettings() {
   }
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
-      <h3 className="text-sm font-medium">Calendar and meeting defaults</h3>
+      <h3 className="text-sm font-semibold">Calendar and meeting defaults</h3>
       <p className="text-xs text-muted-foreground">
         Used by /invite and New event in Calendars. Saved across restarts and
         devices.
       </p>
       {value ? (
         <>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Default calendar
             <select
               aria-label="Default calendar"
-              className="h-10 w-full rounded-md border bg-background px-3 text-foreground"
+              className="ui-field h-9 w-full"
               value={value.defaultCalendarId ?? ""}
               onChange={(event) =>
                 setEditing({
@@ -81,11 +81,11 @@ export function CalendarDefaultsSettings() {
                 ))}
             </select>
           </label>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Online meeting service
             <select
               aria-label="Online meeting service"
-              className="h-10 w-full rounded-md border bg-background px-3 text-foreground"
+              className="ui-field h-9 w-full"
               value={value.meetingProvider}
               onChange={(event) =>
                 setEditing({
@@ -101,7 +101,7 @@ export function CalendarDefaultsSettings() {
               <option value="zoom">Zoom (saved personal meeting link)</option>
             </select>
           </label>
-          <label htmlFor={zoomInputId} className="block space-y-1 text-sm">
+          <label htmlFor={zoomInputId} className="grid gap-1.5 text-sm">
             Zoom meeting link
             <Input
               id={zoomInputId}

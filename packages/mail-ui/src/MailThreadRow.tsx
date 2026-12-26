@@ -174,6 +174,7 @@ export function MailThreadRow({
       {accountLabel ? (
         <span className="sr-only">Inbox: {accountLabel}</span>
       ) : null}
+      {isUnread && <span className="sr-only">Unread</span>}
       {isStarred && <span className="sr-only">Starred conversation</span>}
       <span
         className={cx(

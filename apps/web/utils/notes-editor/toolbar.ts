@@ -13,6 +13,7 @@ const groups = [
     ["link", "Insert link"],
     ["code", "Inline code"],
     ["quote", "Blockquote"],
+    ["table", "Insert table"],
   ],
 ] as const;
 

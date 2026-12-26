@@ -10,10 +10,12 @@ import {
 } from "./action-catalog";
 import {
   actionsFor,
+  actionGroups,
+  type ActionGroup,
   actionProblem,
-  inlineCommand,
   commandDefaults,
 } from "./workspace";
+import { schedulerRule } from "@/utils/messages/commands";
 import { describe, it, expect } from "vitest";
 import {
   actionKinds,
@@ -70,9 +72,23 @@ describe("Action destinations are independent of where a rule starts", () => {
   });
   it("keeps a selected conversation action when changing trigger and across native mail persistence", () => {
     const actions: RuleAction[] = [
-      { ...newAction("messages.reply"), target: "chat-3" },
+      {
+        ...newAction("messages.text"),
+        target: "chat-3",
+        transform: { prompt: "One sentence", historyLimit: 10 },
+      },
       { ...newAction("calendars.invite"), target: "chat-4" },
-      { ...newAction("contacts.extract"), target: "chat-5" },
+      {
+        kind: "contacts.save",
+        fromPrompt: true,
+        includeProfiles: true,
+        target: "chat-5",
+        transform: {
+          prompt: "Get contacts",
+          format: "contacts",
+          historyLimit: 100,
+        },
+      },
       { ...newAction("messages.later"), target: "chat-6" },
     ];
     for (const action of actions) {
@@ -100,10 +116,14 @@ describe("Action destinations are independent of where a rule starts", () => {
       trigger: `${source}.command` as const,
       command: "/example",
     };
-    const menu = domains.flatMap(actionsFor);
+    const menu = (Object.keys(actionGroups) as ActionGroup[]).flatMap(
+      actionsFor,
+    );
     expect(new Set(menu)).toEqual(new Set(actionKinds));
     for (const kind of menu) {
       const action = newAction(kind);
+      if (kind === "general.operation")
+        action.operation = { name: "contacts.search", input: "{}" };
       if (needsConversation(kind)) action.target = "chat";
       if (kind === "calendars.label") action.target = "calendar:event";
       if (
@@ -130,7 +150,9 @@ describe("Action destinations are independent of where a rule starts", () => {
         action.target = "agent";
         action.text = "Review {title}.";
       }
-      if (taskPolicyKey(kind)) action.target = "task";
+      if (taskPolicyKey(kind) || kind === "tasks.calendar")
+        action.target = "task";
+      if (action.timer) action.timer.name = "Follow up";
       if (kind === "tasks.instruction")
         action.text = "Use the sender's time zone.";
       if (needsApproval(kind)) {
@@ -146,36 +168,45 @@ describe("Action destinations are independent of where a rule starts", () => {
       ).toEqual(action);
     }
   });
-  it("only takes over a composer for a single command on the selected conversation", () => {
-    for (const rule of commandDefaults) {
-      expect(inlineCommand(rule)).toBe(true);
+  it("offers only input-returning rules in the scheduler, even after renames or action swaps", () => {
+    const original = commandDefaults[2];
+    expect(schedulerRule("/draft a short reply", [original])?.argument).toBe(
+      "a short reply",
+    );
+    const renamed = { ...original, command: "/compose", id: "copy" };
+    expect(schedulerRule("/compose", [renamed])?.rule).toBe(renamed);
+    expect(schedulerRule("/draft", [renamed])).toBeNull();
+    for (const action of [
+      newAction("messages.later"),
+      newAction("notes.create"),
+    ]) {
       expect(
-        inlineCommand({
-          ...rule,
-          actions: [...rule.actions, newAction("notes.create")],
-        }),
-      ).toBe(false);
-      expect(
-        inlineCommand({
-          ...rule,
-          actions: [{ ...rule.actions[0], target: "other" }],
-        }),
-      ).toBe(false);
-      expect(inlineCommand({ ...rule, prompt: "If urgent" })).toBe(false);
+        schedulerRule("/draft", [
+          { ...original, actions: [...original.actions, action] },
+        ]),
+      ).toBeNull();
     }
+    expect(
+      schedulerRule("/draft", [{ ...original, enabled: false }]),
+    ).toBeNull();
   });
   it("keeps entered label and instruction values on alternate triggers and revokes copied approvals", () => {
-    const messages = { ...defaultEditorRule("messages"), label: "For later" };
+    const messages = {
+      ...defaultEditorRule("messages"),
+      actions: [{ kind: "messages.label" as const, label: "For later" }],
+    };
     expect(switchTrigger(messages, "messages.hotkey").actions).toEqual([
       { kind: "messages.label", label: "For later" },
     ]);
     const tasks = {
       ...defaultEditorRule("tasks"),
-      prompt: "Preserve quoted dates",
+      actions: [
+        { ...newAction("tasks.instruction"), text: "Preserve quoted dates" },
+      ],
     };
     const command = switchTrigger(tasks, "tasks.command");
     expect(command.actions).toEqual([
-      { kind: "tasks.instruction", text: tasks.prompt },
+      { kind: "tasks.instruction", text: "Preserve quoted dates", value: 0 },
     ]);
     expect(command.prompt).toBeUndefined();
     const prior: RuleAction[] = [
@@ -206,8 +237,7 @@ describe("Action destinations are independent of where a rule starts", () => {
       "mail.reply",
       "messages.label",
       "calendars.label",
-      "messages.reply",
-      "contacts.extract",
+      "messages.text",
       "calendars.invite",
       "messages.later",
     ] as const) {

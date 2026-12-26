@@ -24,18 +24,20 @@ export default function RuleHistorySelectPage() {
 
   if (isLoading) {
     return (
-      <LoadingContent loading={isLoading}>Loading rules...</LoadingContent>
+      <LoadingContent loading={isLoading}>
+        Loading automations...
+      </LoadingContent>
     );
   }
 
   if (error) {
     return (
       <div className="container mx-auto p-4">
-        <PageHeading>Rule History</PageHeading>
+        <PageHeading>Automation History</PageHeading>
         <Alert variant="destructive" className="mt-4">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            Error loading rules: {error.error || "Unknown error"}
+            Error loading automations: {error.error || "Unknown error"}
           </AlertDescription>
         </Alert>
       </div>
@@ -46,10 +48,10 @@ export default function RuleHistorySelectPage() {
 
   return (
     <div className="container mx-auto p-4">
-      <PageHeading>Select Rule to View History</PageHeading>
+      <PageHeading>Select Automation to View History</PageHeading>
 
       {rules.length === 0 ? (
-        <p className="mt-4 text-muted-foreground">No rules found.</p>
+        <p className="mt-4 text-muted-foreground">No automations found.</p>
       ) : (
         <div className="mt-4 space-y-4">
           {rules.map((rule) => (

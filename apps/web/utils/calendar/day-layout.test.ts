@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayEventLayout } from "./day-layout";
+import { dayEventLayout, timelinePosition, timelineMinute } from "./day-layout";
 import type { MonthEvent } from "./month-types";
 const day = new Date(2026, 9, 30);
 function event(id: string, startHour: number, endHour: number): MonthEvent {
@@ -20,6 +20,17 @@ function event(id: string, startHour: number, endHour: number): MonthEvent {
   };
 }
 describe("day timeline layout", () => {
+  it("maps event offsets and pointer positions to the same time at different heights", () => {
+    for (const height of [1440, 1771.5, 2100]) {
+      const box = { top: -347.75, height };
+      for (const minute of [0, 15, 480, 615, 720, 1439, 1440]) {
+        const y =
+          box.top +
+          (Number.parseFloat(timelinePosition(minute)) * height) / 100;
+        expect(timelineMinute(y, box)).toBeCloseTo(minute);
+      }
+    }
+  });
   it("gives overlapping events separate lanes and reuses lanes after an event ends", () => {
     const items = dayEventLayout(
       [

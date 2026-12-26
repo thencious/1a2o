@@ -61,7 +61,8 @@ export const deleteRuleTool = ({
         if (rule.systemType) {
           return {
             success: false,
-            error: "Default rules cannot be deleted. Disable the rule instead.",
+            error:
+              "Default automations cannot be deleted. Disable the automation instead.",
             ruleId: rule.id,
             ruleName: rule.name,
             systemType: rule.systemType,
@@ -83,7 +84,7 @@ export const deleteRuleTool = ({
         logger.error("Failed to prepare rule deletion", { error, ruleName });
         return {
           success: false,
-          error: "Failed to prepare rule deletion",
+          error: "Failed to prepare automation deletion",
         };
       }
     },

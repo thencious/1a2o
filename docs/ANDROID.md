@@ -1,16 +1,20 @@
 # 1a2o for Android
 
-The Android app connects to the same 1a2o server as your computer. Mail, Messages, Chat, Calendar, Tasks, Notes, Contacts, Rules and the cleanup/usage tools share the existing backend and accounts. Agents is intentionally desktop-only. The client uses Android System WebView to run the same application, so features and fixes are shared instead of maintaining a separate mobile implementation.
+The Android app connects to the same 1a2o server as your computer. Home, Mail, Messages, Calendar, Tasks, Notes, Contacts and Tools share the existing backend and accounts through Android System WebView.
+
+**Only need Agents?** Select **Open Agents** on the connection screen, or choose **Agents** inside the app. Follow the [phone pairing guide](PHONE-AGENTS.md) to use the Chat editor on a different network. The phone includes this editor so you can reach an online PC even when the main workspace address is unavailable.
 
 ## Connect for the first time
 
-1. Install the APK on your Android phone or tablet. Android may ask you to allow installation from the app you used to download it.
-2. On the computer, open **Settings > Android** in 1a2o. Enable the private-network connection if you are using the local Windows installation, then create a pairing link.
-3. Scan the QR with your phone's camera to open the Android app. If the camera does not recognize app links, copy the pairing link and use **Paste pairing link** inside the app. You can also enter the displayed server address and one-time code separately.
-4. Check the server address and tap **Connect**. Pairing signs this device into the existing account; you do not need to reconnect every mailbox or messaging platform.
-5. Optionally enable background notifications. Android asks for permission, and an ongoing connection notification makes the background service visible. You can decline and enable it later from the connection menu.
+1. Install the signed APK and open 1a2o on the Android device. If Android asks, allow installation from the app you used to download it.
+2. On the computer, open **Settings → General → Android**. Check that the suggested address is reachable from the phone and select **Create pairing code**. The local Windows host enables its private-network listener on port 3012 when requested.
+3. On the phone, tap **Scan QR code** and scan the computer screen. Camera permission is only needed for scanning. **Paste pairing link** skips the camera. Use **Enter address and code** if neither is convenient.
+4. Check the server address and tap **Connect**. Only enable background notifications here if you want them. You can also turn them on later in the **⋮** menu. Android will ask for notification permission when it is needed.
+5. Your existing accounts open together. The computer replaces the code with a confirmation automatically. No individual mailbox or messaging logins are needed just to pair a device.
 
-The computer/server must remain online. On a private network, keep both devices on the same trusted Wi-Fi or private VPN. An ordinary public HTTPS installation can be reached away from home. `localhost` on an Android device means that device, not your computer. Pairing codes expire and are single-use; generate another if one no longer works.
+Keep the computer or server online. Use private HTTP only on a trusted network. Use HTTPS or a private VPN on shared networks or away from home. A pairing code expires after five minutes or its first use. Creating a new code replaces the previous one. The pairing link and QR code grant access to the workspace, so keep them private.
+
+For a development phone connected over USB, `adb reverse tcp:3012 tcp:3012` lets the phone reach the running Windows gateway at `http://127.0.0.1:3012`. After unplugging or restarting, reconnect one authorized USB phone and double-click **[Connect 1a2o USB.cmd](../apps/android/Connect%201a2o%20USB.cmd)** on Windows to restore the mapping. It checks the app and server first, keeps existing port assignments intact and never stores a pairing code. If the phone is showing a connection error, this also retries the page. If you are working in local Tasks and Notes, tap **Reconnect** when ready. Without it, a loopback address refers to the phone itself. To change networks, use **⋮ → Pair again or change server**. Cancelling returns to the current workspace.
 
 ## Everyday use
 
@@ -18,16 +22,20 @@ The computer/server must remain online. On a private network, keep both devices 
 - In Messages, enter `/draft` for a suggested reply based on the current conversation. Add instructions after the command to guide the draft. Enter `/later` with optional message text to open the scheduler. It starts at one hour and lets you choose a delay, today, tomorrow, or a specific date and time.
 - The app remembers your connection and session across restarts. Tasks and Notes keep their browser-local copies in WebView storage as well as using the server's normal synchronization. Clearing app storage or uninstalling removes this device's local copies. The Android app pins Tasks/Notes static files in private application storage independently of the browser's evictable cache. After one successful connection to an updated server, **Local Tasks and Notes** in the connection menu and **Open local Tasks and Notes** on the retry screen open that workspace without the server. Pending edits remain local until a connection can sync them. Other features require the server.
 - The connection menu contains reload, server details, notification controls, and **Pair again or change server**. A network failure shows a retry screen while retaining the saved connection.
-- Android Back navigates within the workspace and exits full-screen media first.
+- Android Back closes the keyboard, the current dialog, a selection, or a detail view before leaving the workspace. It exits full-screen media first.
+- Long-press a tab in the navigation drawer to move it up or down. Long-press a mail row to select it and tap other rows to extend the selection. Use **Select** in Messages or Contacts for multi-selection, and the message menu for actions that normally appear on hover.
+- In Notes, use the dotted grip to move a note in manual order. Drag by the grip in Tasks to reorder rows. Swipe a formatting toolbar horizontally when space is limited. The phone switches to a full-width editor in short landscape windows.
+- Use the section picker at the top of Settings on a phone. **General → Android** lists paired devices and offers **Pair another device** when already connected.
 - Files and photos use Android's document picker, including multiple selection. Downloads use the document picker to choose where to save them; generated browser files up to 32 MB are supported. Network downloads stream to the selected destination. Session cookies are never sent to a different download origin after redirects.
 - Provider authorization and external websites open in your browser. Google sign-in is not embedded in a WebView. Add and authorize accounts on the computer if your local OAuth callbacks are configured for localhost.
 - Background notifications use an optional foreground `remoteMessaging` service, not Firebase or a proprietary push account. It checks the paired server about every 30 seconds, backs off while offline, and consumes events without alerting while 1a2o is foregrounded. Android battery restrictions and server availability affect delivery. Tapping an alert returns to the existing app activity and opens the relevant tab. The ongoing Android notification has a Stop action.
 
 ## Build
 
-Requires JDK 17, Gradle 8.11.1, Android platform 35 and build tools 35.0.0. Android Studio can open `apps/android` directly. The client uses the platform WebView and NanoHTTPD 2.3.1 for its loopback HTTP transport. There is no bundled JavaScript framework; application features are shared with the connected server.
+Requires Node.js 24, pnpm, JDK 17, Gradle 8.11.1, Android platform 35 and build tools 35.0.0. Install the web dependencies from the repository root before opening `apps/android` in Android Studio or running the build script. Gradle bundles the phone Agents editor and its licenses from `apps/web/phone-agents`. The main workspace uses the platform WebView and NanoHTTPD 2.3.1 for its loopback HTTP transport.
 
 ```powershell
+pnpm --filter inbox-zero-ai... install --frozen-lockfile --ignore-scripts
 $env:JAVA_HOME = '<your JDK 17 directory>'
 $env:ANDROID_HOME = '<your Android SDK directory>'
 powershell -NoProfile -ExecutionPolicy Bypass -File ./apps/android/build.ps1
@@ -37,7 +45,7 @@ The script also recognizes private toolchains under `.context/android-tools/{jdk
 
 A debug APK is suitable for local testing. For a stable signed release, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, then run `powershell -NoProfile -ExecutionPolicy Bypass -File ./apps/android/build.ps1 -Release`. The script can also read local private signing configuration from `.context/android-signing/signing.json`. Keep the same signing key for updates and never commit it.
 
-The relay is covered by JVM HTTP-contract checks (raw multipart bodies, header rewrites, cookie isolation, redirects, and security headers). Chromium verification confirms loopback OPFS, Workers, cryptography, UUIDs and secure-cookie-prefix round trips. A physical Android-device test is still recommended before a public production rollout.
+The relay is covered by JVM HTTP-contract checks (raw multipart bodies, header rewrites, cookie isolation, redirects, and security headers). Chromium verification confirms loopback OPFS, Workers, cryptography, UUIDs and secure-cookie-prefix round trips. After installing the web build, run `node scripts/screenshots/phone-layout-test.mjs` to exercise touch selection, media retry and preview bounds against the built styles. The test uses sample conversations and accepts a Chromium channel as its first argument. Check camera pairing, Android Back, rotation and offline recovery on a physical phone before distributing a release.
 
 The Android workflow signs release APKs when the repository has `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets configured. Pull requests build development APKs without release credentials. A signed APK is directly installable; Play Store publication is a separate process.
 

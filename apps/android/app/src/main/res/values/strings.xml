@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connection_options">Connection options</string>
+    <string name="background_notifications">Background notifications</string>
+    <string name="connecting">Connecting…</string>
+</resources>

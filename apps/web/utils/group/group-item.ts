@@ -1,6 +1,6 @@
 import prisma from "@/utils/prisma";
 import { isDuplicateError } from "@/utils/prisma-helpers";
-import { GroupItemSource, type GroupItemType } from "@/generated/prisma/enums";
+import { GroupItemSource, GroupItemType } from "@/generated/prisma/enums";
 
 export async function addGroupItem(data: {
   groupId: string;
@@ -45,10 +45,19 @@ export async function saveGroupItem({
     source:
       source === GroupItemSource.USER || exclude === true ? source : undefined,
   };
+  // Older installations stored the original From header casing. The unique
+  // index is case sensitive, so an ordinary normalized upsert could create a
+  // second row and invalidate a user's earlier exclusion.
+  const variant =
+    type === GroupItemType.FROM &&
+    (await prisma.groupItem.findFirst({
+      where: legacySenderWhere(groupId, normalizedValue),
+      select: { id: true },
+    }));
   const updateWhere = {
     groupId,
     type,
-    value: normalizedValue,
+    value: variant ? senderValue(normalizedValue) : normalizedValue,
     ...(source !== GroupItemSource.USER && {
       source: { not: GroupItemSource.USER },
     }),
@@ -58,7 +67,9 @@ export async function saveGroupItem({
     where: updateWhere,
     data: updateData,
   });
-  if (updated.count > 0) return;
+  // An existing manual correction may have rejected this automatic update.
+  // Never create a competing row under a different spelling.
+  if (updated.count > 0 || variant) return;
 
   try {
     return await prisma.groupItem.create({
@@ -95,4 +106,19 @@ export async function deleteGroupItem({
 
 export function normalizeGroupItemValue(value: string) {
   return value.trim().toLowerCase();
+}
+
+// IN with a case-insensitive comparison treats literal "_" and "%" as
+// address characters, not single- and multi-character ILIKE wildcards.
+export function senderValue(value: string) {
+  return { in: [normalizeGroupItemValue(value)], mode: "insensitive" as const };
+}
+
+export function legacySenderWhere(groupId: string, value: string) {
+  return {
+    groupId,
+    type: GroupItemType.FROM,
+    value: senderValue(value),
+    NOT: { value: normalizeGroupItemValue(value) },
+  };
 }

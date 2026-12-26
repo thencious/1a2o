@@ -1,3 +1,4 @@
+import { mailRuleAction } from "@/utils/ai-routing/catalog";
 import { z } from "zod";
 import { createGenerateObject } from "@/utils/llms";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
@@ -14,6 +15,11 @@ import { runDecisionModelOrFallback } from "@/utils/decision-model/decision-mode
 
 const logger = createScopedLogger("determine-thread-status");
 
+type StatusRule = Pick<
+  RuleWithActions,
+  "enabled" | "instructions" | "systemType"
+>;
+
 const STATUS_ORDER = [
   SystemType.TO_REPLY,
   SystemType.AWAITING_REPLY,
@@ -29,7 +35,7 @@ const STATUS_ORDER = [
  * below only says how to read a thread, not what the labels mean.
  */
 export function getConversationStatusDefinitions(
-  conversationRules: RuleWithActions[],
+  conversationRules: StatusRule[],
   statuses: readonly ConversationStatus[] = STATUS_ORDER,
 ): { systemType: ConversationStatus; instructions: string }[] {
   return statuses.map((systemType) => {
@@ -100,7 +106,7 @@ export async function aiDetermineThreadStatus({
   threadMessages: EmailForLLM[];
   modelType?: ModelType;
   userSentLastEmail?: boolean;
-  conversationRules?: RuleWithActions[];
+  conversationRules?: StatusRule[];
 }): Promise<{ status: ConversationStatus; rationale: string }> {
   // If the user sent the last email, FYI is not an option: from their
   // perspective they already know what they sent.
@@ -174,7 +180,7 @@ Based on the full thread context above, determine the current status of this thr
 
   const generateObject = createGenerateObject({
     emailAccount,
-    label: "Determine thread status",
+    label: mailRuleAction,
     modelOptions,
     promptHardening: { trust: "untrusted", level: "compact" },
   });

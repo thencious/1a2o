@@ -1,3 +1,4 @@
+import { senderLearningEnabled } from "@/utils/rule/pattern-preference";
 import { NextResponse, after } from "next/server";
 import { headers } from "next/headers";
 import { withError } from "@/utils/middleware";
@@ -72,7 +73,10 @@ async function process({
       return NextResponse.json({ success: false }, { status: 404 });
     }
 
-    if (!shouldLearnAiSenderPatterns({ user: emailAccount.user })) {
+    if (
+      !(await senderLearningEnabled(emailAccount.userId)) ||
+      !shouldLearnAiSenderPatterns({ user: emailAccount.user })
+    ) {
       logger.info("Skipping sender pattern detection - learning disabled");
       return NextResponse.json({ success: true });
     }
@@ -144,7 +148,7 @@ async function process({
     });
 
     if (!senderHistory.hasConsistentRule) {
-      logger.info("Sender does not have consistent rule history", {
+      logger.info("Sender does not have consistent automation history", {
         totalEmails: senderHistory.totalEmails,
         uniqueRulesMatched: senderHistory.ruleMatches.size,
       });
@@ -156,7 +160,7 @@ async function process({
       return NextResponse.json({ success: true });
     }
 
-    logger.info("Sender has consistent rule history", {
+    logger.info("Sender has consistent automation history", {
       consistentRule: senderHistory.consistentRuleName,
       totalEmails: senderHistory.totalEmails,
     });
@@ -174,6 +178,8 @@ async function process({
       logger,
     });
 
+    if (!(await senderLearningEnabled(emailAccount.userId)))
+      return NextResponse.json({ success: true });
     if (patternResult?.matchedRule) {
       // Verify the AI matched the same rule as the historical data
       if (patternResult.matchedRule === senderHistory.consistentRuleName) {
@@ -190,13 +196,16 @@ async function process({
             source: GroupItemSource.AI,
           });
         } else {
-          logger.error("Matched rule not found in email account rules", {
-            ruleName: patternResult.matchedRule,
-            availableRules: emailAccount.rules.map((r) => r.name),
-          });
+          logger.error(
+            "Matched automation not found in email account automations",
+            {
+              ruleName: patternResult.matchedRule,
+              availableRules: emailAccount.rules.map((r) => r.name),
+            },
+          );
         }
       } else {
-        logger.warn("AI suggested different rule than historical data", {
+        logger.warn("AI suggested different automation than historical data", {
           aiRule: patternResult.matchedRule,
           historicalRule: senderHistory.consistentRuleName,
         });

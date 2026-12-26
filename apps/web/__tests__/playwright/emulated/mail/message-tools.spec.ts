@@ -21,7 +21,7 @@ test("prints, downloads, shows the source of, and creates a rule from messages",
 
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await expect(
-    page.getByRole("menuitem", { name: "Create rule for sender" }),
+    page.getByRole("menuitem", { name: "Create automation for sender" }),
   ).toBeVisible();
   await capturePlaywrightCheckpoint(page, testInfo, "thread-actions-menu");
   await page.getByRole("menuitem", { name: "Print", exact: true }).click();
@@ -32,8 +32,10 @@ test("prints, downloads, shows the source of, and creates a rule from messages",
   );
 
   await page.getByRole("button", { name: "More actions", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Create rule for sender" }).click();
-  const ruleDialog = page.getByRole("dialog", { name: "Create Rule" });
+  await page
+    .getByRole("menuitem", { name: "Create automation for sender" })
+    .click();
+  const ruleDialog = page.getByRole("dialog", { name: "Create Automation" });
   await expect(ruleDialog.locator("input[name$='.from']")).toHaveValue(
     "dana@example.com",
   );

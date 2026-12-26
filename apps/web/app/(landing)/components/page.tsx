@@ -698,7 +698,7 @@ function ComponentsDemo() {
                 result={{
                   createdAt: new Date("2025-01-01"),
                   reason:
-                    "The email looks automated and part of an existing thread, so no eligible rule was selected.",
+                    "The email looks automated and part of an existing thread, so no eligible automation was selected.",
                   status: ExecutedRuleStatus.SKIPPED,
                   selectionMetadata: {
                     isThread: true,
@@ -722,7 +722,7 @@ function ComponentsDemo() {
                 result={{
                   createdAt: new Date("2025-01-01"),
                   reason:
-                    "A learned exclusion removed the expected system rule before AI matching.",
+                    "A learned exclusion removed the expected system automation before AI matching.",
                   status: ExecutedRuleStatus.SKIPPED,
                   selectionMetadata: {
                     isThread: false,
@@ -997,7 +997,7 @@ function ComponentsDemo() {
         <div>
           <div className="underline">ListCard</div>
           <MutedText className="mt-2">
-            A bordered card of rows separated by rules, for lists where each row
+            A bordered card of rows separated by lines, for lists where each row
             is a record rather than a standalone card. Pass <code>Item</code>{" "}
             rows with <code>rounded-none</code>.
           </MutedText>
@@ -1126,7 +1126,7 @@ function ComponentsDemo() {
 function getRule(): Rule {
   return {
     id: "1",
-    name: "Test rule",
+    name: "Test automation",
     instructions: "Test instructions",
     from: null,
     to: null,

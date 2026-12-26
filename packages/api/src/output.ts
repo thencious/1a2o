@@ -10,7 +10,7 @@ export function printJson(value: unknown) {
 
 export function printRulesTable(rules: Rule[]) {
   if (rules.length === 0) {
-    process.stdout.write("No rules found.\n");
+    process.stdout.write("No automations found.\n");
     return;
   }
 

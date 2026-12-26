@@ -1,3 +1,4 @@
+import { isAutomationRule } from "@/utils/rule/scope";
 import { useRules } from "@/hooks/useRules";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingContent } from "@/components/LoadingContent";
@@ -12,16 +13,17 @@ import { parseAsString, useQueryState } from "nuqs";
 import { ChevronDown, Tag } from "lucide-react";
 
 export function RulesSelect() {
-  const { data, isLoading, error } = useRules();
+  const { data: stored, isLoading, error } = useRules();
+  const data = stored?.filter(isAutomationRule);
   const [ruleId, setRuleId] = useQueryState(
     "ruleId",
     parseAsString.withDefault("all"),
   );
   const getCurrentLabel = () => {
-    if (ruleId === "all") return "All rules";
+    if (ruleId === "all") return "All automations";
     if (ruleId === "skipped") return "No match";
     const rule = data?.find((rule) => rule.id === ruleId);
-    if (!rule) return "All rules";
+    if (!rule) return "All automations";
     return rule.enabled ? rule.name : `${rule.name} (disabled)`;
   };
 
@@ -40,12 +42,12 @@ export function RulesSelect() {
           >
             <Tag className="mr-2 h-4 w-4" />
             {getCurrentLabel()}
-            <ChevronDown className="ml-2 h-4 w-4 text-gray-400" />
+            <ChevronDown className="ml-2 h-4 w-4 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => setRuleId("all")}>
-            All rules
+            All automations
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setRuleId("skipped")}>
             No match

@@ -2,6 +2,7 @@ import type { Terminal } from "@xterm/xterm";
 import type { CodexItem } from "./CodexOutput";
 
 export type AgentActivity = {
+  itemId?: string;
   label: string;
   detail?: string;
   elapsed?: string;
@@ -61,6 +62,7 @@ export function turnActivity(items: CodexItem[], step?: string): AgentActivity {
           (other) => other.processId === item.processId && other.command,
         )?.command);
     return {
+      itemId: item.id,
       label: waiting ? "Waiting for background terminal" : "Running command",
       detail: command || undefined,
       startedAt,
@@ -72,6 +74,7 @@ export function turnActivity(items: CodexItem[], step?: string): AgentActivity {
     collabAgentToolCall: "Working with agents",
   };
   return {
+    itemId: item.id,
     label: item.progress || labels[item.type] || item.tool || "Calling tool",
     startedAt,
   };

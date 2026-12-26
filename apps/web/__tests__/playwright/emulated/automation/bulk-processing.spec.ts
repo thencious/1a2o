@@ -34,7 +34,7 @@ for (const tier of ["PLUS_MONTHLY", "PROFESSIONAL_MONTHLY"] as const) {
       await expect(dialog).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 30_000 });
     await expect(
-      dialog.getByText("Run your rules on emails already in your inbox."),
+      dialog.getByText("Run your automations on emails already in your inbox."),
     ).toBeVisible();
     const generateDraftReplies = dialog.getByRole("switch", {
       name: "Generate draft replies",

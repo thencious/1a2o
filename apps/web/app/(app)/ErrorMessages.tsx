@@ -8,7 +8,7 @@ import { retryInboundMailAction } from "@/utils/actions/attention";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { useAction } from "next-safe-action/hooks";
-import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { Button } from "@/components/ui/button";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { getActionErrorMessage } from "@/utils/error";
@@ -177,7 +177,7 @@ export function ErrorMessages({
   return (
     <>
       {warnings.map((warning) => (
-        <AppAlertBanner
+        <WorkspaceAlert
           key={warning.id}
           id={warning.id}
           variant="warning"
@@ -203,7 +203,7 @@ export function ErrorMessages({
         />
       ))}
       {errors.length > 0 && (
-        <AppAlertBanner
+        <WorkspaceAlert
           id={JSON.stringify(
             errors.map(({ message, actionUrl }) => [message, actionUrl]),
           )}

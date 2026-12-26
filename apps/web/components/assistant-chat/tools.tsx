@@ -900,7 +900,7 @@ export function PendingCreateRuleToolCard({
     setIsConfirming(true);
     try {
       if (!chatId) {
-        toastError({ description: "Could not create this rule." });
+        toastError({ description: "Could not create this automation." });
         return;
       }
 
@@ -914,14 +914,14 @@ export function PendingCreateRuleToolCard({
 
       const createdId = result?.data?.ruleId;
       if (!createdId) {
-        toastError({ description: "Could not create this rule." });
+        toastError({ description: "Could not create this automation." });
         return;
       }
 
       setRuleIdOverride(createdId);
-      toastSuccess({ description: "Rule created and enabled." });
+      toastSuccess({ description: "Automation created and enabled." });
     } catch {
-      toastError({ description: "Could not create this rule." });
+      toastError({ description: "Could not create this automation." });
     } finally {
       setIsConfirming(false);
     }
@@ -1123,7 +1123,8 @@ function PendingCreateRuleCardContent({
         <AlertTitle>Review before enabling</AlertTitle>
         <AlertDescription className="space-y-2 text-sm">
           <p>
-            This rule can send email automatically. Review it before enabling.
+            This automation can send email automatically. Review it before
+            enabling.
           </p>
           {riskMessages.length === 1 ? (
             <p className="text-muted-foreground">{riskMessages[0]}</p>
@@ -1154,7 +1155,7 @@ function PendingCreateRuleCardContent({
               Creating...
             </>
           ) : (
-            "Create & enable rule"
+            "Create & enable automation"
           )}
         </Button>
       </div>
@@ -1398,7 +1399,7 @@ export function UpdatedLearnedPatterns({
   preview?: boolean;
 }) {
   const actions = preview ? (
-    <Tooltip content="Edit rule">
+    <Tooltip content="Edit automation">
       <Button variant="ghostMuted" size="iconSm">
         <PencilIcon className="size-4" />
       </Button>
@@ -1496,7 +1497,7 @@ export function PendingDeleteRuleToolCard({
 
   const handleDelete = async () => {
     if (!ruleId) {
-      toastError({ description: "Could not delete this rule." });
+      toastError({ description: "Could not delete this automation." });
       return;
     }
 
@@ -1509,9 +1510,9 @@ export function PendingDeleteRuleToolCard({
       }
 
       setDeleted(true);
-      toastSuccess({ description: "The rule has been deleted." });
+      toastSuccess({ description: "The automation has been deleted." });
     } catch {
-      toastError({ description: "Failed to delete rule." });
+      toastError({ description: "Failed to delete automation." });
     } finally {
       setIsDeleting(false);
     }
@@ -1524,7 +1525,7 @@ export function PendingDeleteRuleToolCard({
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-semibold">{ruleName}</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            {deleted ? "Deleted rule" : "Pending deletion"}
+            {deleted ? "Deleted automation" : "Pending deletion"}
           </p>
         </div>
         {deleted && (
@@ -1541,9 +1542,9 @@ export function PendingDeleteRuleToolCard({
             className="border-amber-500/40 bg-amber-500/5"
           >
             <AlertTriangleIcon className="size-4 text-amber-600" />
-            <AlertTitle>Confirm rule deletion</AlertTitle>
+            <AlertTitle>Confirm automation deletion</AlertTitle>
             <AlertDescription className="text-sm text-muted-foreground">
-              This will permanently delete the rule and its actions.
+              This will permanently delete the automation and its actions.
             </AlertDescription>
           </Alert>
 
@@ -1561,7 +1562,7 @@ export function PendingDeleteRuleToolCard({
                   Deleting...
                 </>
               ) : (
-                "Delete rule"
+                "Delete automation"
               )}
             </Button>
           </div>
@@ -1588,7 +1589,7 @@ export function PendingDeleteRulePreviewCard({
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-semibold">{ruleName}</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            {deleted ? "Deleted rule" : "Pending deletion"}
+            {deleted ? "Deleted automation" : "Pending deletion"}
           </p>
         </div>
         {deleted && (
@@ -1605,15 +1606,15 @@ export function PendingDeleteRulePreviewCard({
             className="border-amber-500/40 bg-amber-500/5"
           >
             <AlertTriangleIcon className="size-4 text-amber-600" />
-            <AlertTitle>Confirm rule deletion</AlertTitle>
+            <AlertTitle>Confirm automation deletion</AlertTitle>
             <AlertDescription className="text-sm text-muted-foreground">
-              This will permanently delete the rule and its actions.
+              This will permanently delete the automation and its actions.
             </AlertDescription>
           </Alert>
 
           <div className="flex justify-end">
             <Button variant="destructive" size="sm" disabled>
-              Delete rule
+              Delete automation
             </Button>
           </div>
         </CardContent>
@@ -1681,12 +1682,14 @@ function RuleActions({
   return (
     <div className="flex items-center gap-1.5">
       <RuleEditToggleActions ruleId={ruleId} initialEnabled={initialEnabled} />
-      <Tooltip content="Delete rule">
+      <Tooltip content="Delete automation">
         <Button
           variant="ghostMuted"
           size="iconSm"
           onClick={async () => {
-            const yes = confirm("Are you sure you want to delete this rule?");
+            const yes = confirm(
+              "Are you sure you want to delete this automation?",
+            );
             if (yes) {
               try {
                 const result = await deleteRuleAction(emailAccountId, {
@@ -1696,11 +1699,11 @@ function RuleActions({
                   toastError({ description: result.serverError });
                 } else {
                   toastSuccess({
-                    description: "The rule has been deleted.",
+                    description: "The automation has been deleted.",
                   });
                 }
               } catch {
-                toastError({ description: "Failed to delete rule." });
+                toastError({ description: "Failed to delete automation." });
               }
             }
           }}
@@ -1728,7 +1731,7 @@ function RuleEditToggleActions({
 
   return (
     <>
-      <Tooltip content="Edit rule">
+      <Tooltip content="Edit automation">
         <Button
           variant="ghostMuted"
           size="iconSm"
@@ -1746,13 +1749,13 @@ function RuleEditToggleActions({
             if (result?.serverError) {
               setEnabled(!checked);
               toastError({
-                description: `Failed to ${checked ? "enable" : "disable"} rule.`,
+                description: `Failed to ${checked ? "enable" : "disable"} automation.`,
               });
             }
           } catch {
             setEnabled(!checked);
             toastError({
-              description: `Failed to ${checked ? "enable" : "disable"} rule.`,
+              description: `Failed to ${checked ? "enable" : "disable"} automation.`,
             });
           }
         }}
@@ -1772,7 +1775,7 @@ function RuleActionsPreview({ enabled = true }: { enabled?: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
       <RuleEditToggleActionsPreview enabled={enabled} />
-      <Tooltip content="Delete rule">
+      <Tooltip content="Delete automation">
         <Button variant="ghostMuted" size="iconSm">
           <TrashIcon className="size-4" />
         </Button>
@@ -1788,7 +1791,7 @@ function RuleEditToggleActionsPreview({
 }) {
   return (
     <>
-      <Tooltip content="Edit rule">
+      <Tooltip content="Edit automation">
         <Button variant="ghostMuted" size="iconSm">
           <PencilIcon className="size-4" />
         </Button>
@@ -1803,7 +1806,7 @@ function LearnedPatternsActions({ ruleId }: { ruleId: string }) {
 
   return (
     <>
-      <Tooltip content="Edit rule">
+      <Tooltip content="Edit automation">
         <Button
           variant="ghostMuted"
           size="iconSm"

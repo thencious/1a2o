@@ -61,15 +61,15 @@ test("persists draft cleanup settings and disables all account rules", async ({
 
   const disableRulesItem = accountCard.card
     .locator('[data-slot="item"]')
-    .filter({ hasText: "Disable All Rules" });
+    .filter({ hasText: "Disable All Automations" });
   await expect(disableRulesItem).toBeVisible({ timeout: 60_000 });
   await disableRulesItem.getByRole("button", { name: "Disable All" }).click();
   const confirmation = page.getByRole("alertdialog", {
-    name: "Disable all rules?",
+    name: "Disable all automations?",
   });
   await confirmation.getByRole("button", { name: "Disable All" }).click();
   await expect(
-    page.getByText("All rules disabled", { exact: true }),
+    page.getByText("All automations disabled", { exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await expect
@@ -97,5 +97,7 @@ test("persists draft cleanup settings and disables all account rules", async ({
       name: "Toggle 'Sent with Inbox Zero'",
     }),
   ).not.toBeChecked();
-  await expect(accountCard.card.getByText("Disable All Rules")).toHaveCount(0);
+  await expect(
+    accountCard.card.getByText("Disable All Automations"),
+  ).toHaveCount(0);
 });

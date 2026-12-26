@@ -1,59 +1,47 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import {
+  AlertRetry,
+  WorkspaceAlert,
+} from "@/components/workspace/WorkspaceAlerts";
+
 import {
   indexConversations,
+  conversationCategories,
   conversationCounts,
 } from "@/utils/messages/conversation-list";
 import { useListSelection } from "@/hooks/useListSelection";
 import { combineConversationsAction } from "@/utils/actions/combine-conversations";
+
 import {
-  groupConversations,
-  type ConversationGroup,
-} from "@/utils/messages/conversation-groups";
-import { CombineMenu } from "@/components/workspace/CombineMenu";
+  CombineDialog,
+  CombineMenu,
+  CombineToolbar,
+} from "@/components/workspace/CombineMenu";
 import { FilterTabs } from "@/components/workspace/FilterTabs";
-import { ConversationSummary } from "./ConversationSummary";
+import {
+  conversationRowProps,
+  ConversationSummary,
+} from "./ConversationSummary";
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { useRouter, useSearchParams } from "next/navigation";
-import { networkName, networkColor } from "@/utils/beeper/network";
-import useSWRInfinite from "swr/infinite";
+import { networkName, networkBadge } from "@/utils/beeper/network";
+import { useConversationInbox } from "@/hooks/useConversationInbox";
 import { Mail, MessageSquare, Search, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MailListToolbarSurface } from "@inboxzero/mail-ui/MailListToolbarSurface";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
 import {
   ResizablePanelGroup,
   ResizablePanel,
   ResizableHandle,
 } from "@/components/ui/resizable";
 import { LoadingContent } from "@/components/LoadingContent";
-import { readBeeperChatAction } from "@/utils/actions/beeper";
 import { getActionErrorMessage } from "@/utils/error";
-import { useRuleDrafts } from "@/hooks/useWorkflows";
-import { useMessageDrafts } from "@/hooks/useMessageDrafts";
-import { conversationsWithDrafts } from "@/utils/beeper/message-drafts";
-import { uniqueConversations } from "@/utils/beeper/conversations";
-import type {
-  ChatMessage,
-  Conversation,
-  ConversationPage,
-} from "@/utils/beeper/types";
-import { ForwardMessageDialog } from "./ForwardMessageDialog";
-import { conversationHistoryScope } from "@/utils/messages/conversation-groups";
-import {
-  readMessages,
-  useMessagingStatus,
-  conversationListUrl,
-} from "@/hooks/useMessagingStatus";
-import { ConversationThread } from "./ConversationThread";
+import { ActiveConversation } from "./ActiveConversation";
+import { readMessages, useMessagingStatus } from "@/hooks/useMessagingStatus";
 import { useVisiblePresence } from "./ConversationPresence";
-import { presenceRooms } from "@/utils/messages/presence";
 
 export function MessagesWorkspace() {
   const { mutate: mutateCache } = useSWRConfig();
@@ -78,22 +66,32 @@ export function MessagesWorkspace() {
     error: statusError,
     mutate: refreshStatus,
   } = useMessagingStatus();
-  const [selected, setSelected] = useState<Conversation | null>(null);
-  const { data: conversationGroups, mutate: refreshGroups } = useSWR<
-    ConversationGroup[]
-  >("/api/user/messages/groups", readMessages);
+  const inbox = useConversationInbox(!!status?.running);
+  const {
+    active: selected,
+    setSelected,
+    all,
+    open,
+    refreshGroups,
+    forwarding,
+    data,
+    error,
+    isLoading,
+    mutate,
+    preload,
+  } = inbox;
+  const selection = useListSelection();
   const {
     selectedIds,
     rowProps,
     clearSelection: clearSelectedRows,
-  } = useListSelection();
+  } = selection;
   const [combining, setCombining] = useState(false);
   const [combineBusy, setCombineBusy] = useState(false);
   const [combineFailure, setCombineFailure] = useState("");
-  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [query, setQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [tag, setTag] = useState<string | null>(null);
+  const [selectedTag, setTag] = useState<string | null>(null);
   const [network, setNetwork] = useState<string | null>(null);
   const { data: rulesStatus } = useSWR<{
     enabled: boolean;
@@ -103,34 +101,6 @@ export function MessagesWorkspace() {
   }>("/api/user/automation?domain=messages", readMessages, {
     refreshInterval: 5000,
   });
-  const { data, error, size, setSize, isLoading, isValidating, mutate } =
-    useSWRInfinite<ConversationPage>(
-      (index, previous) =>
-        !status?.running || (previous && !previous.hasMore)
-          ? null
-          : `${conversationListUrl}${index ? `?cursor=${encodeURIComponent(previous!.cursor!)}` : ""}`,
-      readMessages,
-      {
-        refreshInterval: 5000,
-        refreshWhenHidden: true,
-        revalidateFirstPage: true,
-        revalidateOnFocus: true,
-      },
-    );
-  const drafts = useMessageDrafts();
-  const { data: suggestions } = useRuleDrafts();
-  const grouped = useMemo(
-    () =>
-      groupConversations(
-        uniqueConversations((data ?? []).map((page) => page.items)),
-        conversationGroups ?? [],
-      ),
-    [data, conversationGroups],
-  );
-  const all = useMemo(
-    () => conversationsWithDrafts(grouped, drafts, suggestions),
-    [grouped, drafts, suggestions],
-  );
   const index = useMemo(() => indexConversations(all), [all]);
   useEffect(() => {
     if (!notificationChatId || openedNotification.current === notificationKey)
@@ -143,21 +113,13 @@ export function MessagesWorkspace() {
     if (!conversation) return;
     openedNotification.current = notificationKey;
     setSelected(conversation);
-  }, [all, notificationChatId, notificationKey]);
-  const tagNames = [
-    ...new Set([
-      "Business",
-      "Casual",
-      "Notification",
-      "Other",
-      ...(rulesStatus?.rules
-        .filter(
-          (rule) => rule.enabled && rule.action !== "actions" && rule.label,
-        )
-        .map((rule) => rule.label) ?? []),
-      ...all.map((item) => item.ruleLabel ?? "").filter(Boolean),
-    ]),
-  ];
+  }, [all, notificationChatId, notificationKey, setSelected]);
+  const tagNames = useMemo(
+    () => conversationCategories(index, rulesStatus?.rules),
+    [index, rulesStatus?.rules],
+  );
+  const tag =
+    selectedTag && tagNames.includes(selectedTag) ? selectedTag : null;
   const networkNames = [
     ...new Set([
       ...(status?.accounts.map((item) => networkName(item.network)) ?? []),
@@ -173,14 +135,7 @@ export function MessagesWorkspace() {
     id: `app:${name}`,
     name,
     deletable: false,
-    style: {
-      backgroundColor: networkColor(name, 22, 22),
-      color: networkColor(name, 50, 78),
-      boxShadow:
-        network === name
-          ? `inset 0 0 0 1px ${networkColor(name, 50, 55)}`
-          : undefined,
-    },
+    style: networkBadge(name, network === name),
   }));
   const tagCounts = useMemo(
     () => conversationCounts(index, network, tag),
@@ -211,22 +166,13 @@ export function MessagesWorkspace() {
   const visible = useMemo(() => {
     const text = query.toLowerCase();
     return index.filter(
-      ({ item, networks, searchText }) =>
+      ({ item, labels, networks, searchText }) =>
         (!unreadOnly || item.unread > 0) &&
-        (!tag || item.ruleLabel === tag) &&
+        (!tag || labels.includes(tag)) &&
         (!network || networks.has(network)) &&
         searchText.includes(text),
     );
   }, [index, network, query, tag, unreadOnly]);
-  useEffect(() => {
-    if (
-      data?.at(-1)?.hasMore &&
-      !data.at(-1)?.items.length &&
-      !isValidating &&
-      size < 50
-    )
-      setSize(size + 1);
-  }, [data, isValidating, size, setSize]);
   const combineSelected = async (combineContacts: boolean) => {
     setCombineBusy(true);
     setCombineFailure("");
@@ -252,18 +198,7 @@ export function MessagesWorkspace() {
       setCombineBusy(false);
     }
   };
-  const open = (item: Conversation) => {
-    setSelected(item);
-    Promise.all(
-      (item.members ?? [item]).map((member) =>
-        readBeeperChatAction({ chatId: member.id }),
-      ),
-    )
-      .then((result) => {
-        if (result.some((item) => item?.data)) mutate();
-      })
-      .catch(() => {});
-  };
+  const list = useRef<HTMLDivElement>(null);
   const keyboard = (event: React.KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -287,43 +222,38 @@ export function MessagesWorkspace() {
               index + (event.key === "ArrowDown" ? 1 : -1),
             ),
           );
-    if (visible[next]) open(visible[next].item);
+    if (visible[next]) {
+      list.current
+        ?.querySelectorAll('[role="listitem"]')
+        [next]?.scrollIntoView({ block: "nearest" });
+      open(visible[next].item);
+    }
   };
-  const activeConversation =
-    selected && (all.find((item) => item.id === selected.id) ?? selected);
-  const { observe, statuses } = useVisiblePresence(activeConversation);
+  const { observe, statuses } = useVisiblePresence(selected);
+  const combine = {
+    label: "Combine conversations",
+    disabled: selectedIds.size < 2,
+    onCombine: () => {
+      setCombineFailure("");
+      setCombining(true);
+    },
+  };
+
   return (
     <section
       aria-label="Unified messages"
       onKeyDown={keyboard}
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      <Dialog
+      <CombineDialog
         open={combining}
-        onOpenChange={(value) => {
-          if (!combineBusy) setCombining(value);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Combine contacts too?</DialogTitle>
-          <DialogDescription>
-            Combine the selected conversations into one history. Combining
-            contacts also keeps all their unique details and profile links,
-            using the most complete name.
-          </DialogDescription>
-          {combineFailure && (
-            <p role="alert" className="text-sm text-destructive">
-              {combineFailure}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={combineBusy}
-              onClick={() => setCombining(false)}
-            >
-              Cancel
-            </Button>
+        onOpenChange={setCombining}
+        busy={combineBusy}
+        error={combineFailure}
+        title="Combine contacts too?"
+        description="Combine the selected conversations into one history. Combining contacts also keeps all their unique details and profile links, using the most complete name."
+        actions={
+          <>
             <Button
               variant="outline"
               disabled={combineBusy}
@@ -337,19 +267,45 @@ export function MessagesWorkspace() {
             >
               Yes, combine contacts too
             </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      />
 
       <h1 className="sr-only">Messages</h1>
-      {statusError ? (
+      {status && statusError && (
+        <WorkspaceAlert
+          id="messages-status"
+          title="Could not check messaging connections"
+          description={statusError.message}
+          variant="warning"
+          action={<AlertRetry onClick={() => refreshStatus()} />}
+        />
+      )}
+      {data && error && (
+        <WorkspaceAlert
+          id="messages-refresh"
+          title="Could not refresh conversations"
+          description={error.message}
+          variant="warning"
+          action={<AlertRetry onClick={() => mutate()} />}
+        />
+      )}
+      {rulesStatus?.lastError && (
+        <WorkspaceAlert
+          id={`message-rules:${rulesStatus.lastError}`}
+          title="Message tagging failed"
+          description={rulesStatus.lastError}
+          variant="warning"
+        />
+      )}
+      {!data && !status && statusError ? (
         <div role="alert" className="p-6 text-sm text-destructive">
           {statusError.message}
           <Button variant="ghost" onClick={() => refreshStatus()}>
             Retry
           </Button>
         </div>
-      ) : status && !status.running ? (
+      ) : status && !status.running && (!status.configured || !data?.length) ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
           <MessageSquare className="size-8" />
           <p>
@@ -376,37 +332,39 @@ export function MessagesWorkspace() {
           >
             <div className="flex h-full min-h-0 flex-col">
               <MailListToolbarSurface>
-                <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-sidebar px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-                  <Search className="size-3.5 shrink-0" />
-                  <input
-                    aria-label="Search conversations"
-                    placeholder="Search messages"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm outline-none focus:ring-0"
-                  />
-                </div>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className={`size-8 shrink-0 rounded-lg ${unreadOnly ? "bg-accent text-foreground" : ""}`}
-                  aria-label="Unread conversations"
-                  aria-pressed={unreadOnly}
-                  title="Unread conversations"
-                  onClick={() => setUnreadOnly((value) => !value)}
-                >
-                  <Mail className="size-3.5" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-8 shrink-0 rounded-lg"
-                  aria-label="Messages settings"
-                  title="Messages settings"
-                  onClick={() => router.push("/settings?section=messages")}
-                >
-                  <Settings className="size-3.5" />
-                </Button>
+                <CombineToolbar selection={selection} {...combine}>
+                  <div className="ui-search px-2.5">
+                    <Search className="size-3.5 shrink-0" />
+                    <input
+                      aria-label="Search conversations"
+                      placeholder="Search messages"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm outline-none focus:ring-0"
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={`size-8 shrink-0 rounded-lg ${unreadOnly ? "bg-accent text-foreground" : ""}`}
+                    aria-label="Unread conversations"
+                    aria-pressed={unreadOnly}
+                    title="Unread conversations"
+                    onClick={() => setUnreadOnly((value) => !value)}
+                  >
+                    <Mail className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-8 shrink-0 rounded-lg"
+                    aria-label="Messages settings"
+                    title="Messages settings"
+                    onClick={() => router.push("/settings?section=messages")}
+                  >
+                    <Settings className="size-3.5" />
+                  </Button>
+                </CombineToolbar>
               </MailListToolbarSurface>
               <div role="group" aria-label="Conversation tags">
                 <div role="group" aria-label="Messaging apps">
@@ -433,24 +391,14 @@ export function MessagesWorkspace() {
                     canCreateSplits={false}
                     onNewSplit={() => {}}
                     trailing={
-                      <>
-                        {rulesStatus?.working && (
-                          <span
-                            className="text-xs text-muted-foreground"
-                            role="status"
-                          >
-                            Tagging...
-                          </span>
-                        )}
-                        {rulesStatus?.lastError && (
-                          <span
-                            className="w-full text-xs text-muted-foreground"
-                            role="status"
-                          >
-                            {rulesStatus.lastError}
-                          </span>
-                        )}
-                      </>
+                      rulesStatus?.working && (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          role="status"
+                        >
+                          Tagging…
+                        </span>
+                      )
                     }
                   />
                 </div>
@@ -458,11 +406,12 @@ export function MessagesWorkspace() {
               <div
                 className="min-h-0 flex-1 overflow-y-auto"
                 role="list"
+                ref={list}
                 aria-label="Conversations"
               >
                 <LoadingContent
-                  loading={!status || isLoading}
-                  error={error ? { error: error.message } : undefined}
+                  loading={!data && (!status || isLoading)}
+                  error={error && !data ? { error: error.message } : undefined}
                 >
                   {network === "SMS" &&
                     status?.running &&
@@ -484,70 +433,32 @@ export function MessagesWorkspace() {
                         </Button>
                       </div>
                     )}
-                  {!visible.length && (
+                  {!visible.length && !preload.next && (
                     <p className="p-6 text-center text-sm text-muted-foreground">
                       {query || unreadOnly || tag || network
                         ? "No matching conversations."
                         : "No conversations yet. Add an account in Messages settings."}
                     </p>
                   )}
-                  <CombineMenu
-                    label="Combine conversations"
-                    disabled={selectedIds.size < 2}
-                    onCombine={() => {
-                      setCombineFailure("");
-                      setCombining(true);
-                    }}
-                  >
+                  <CombineMenu {...combine}>
                     {visible.map(({ item, networks }) => {
-                      const rooms = presenceRooms(item);
-                      const roomIds = rooms.length
-                        ? JSON.stringify(rooms.map((room) => room.id))
-                        : undefined;
+                      const row = conversationRowProps(item, networks, observe);
                       return (
-                        <div role="listitem" key={item.id + (roomIds ?? "")}>
+                        <div
+                          role="listitem"
+                          key={item.id + (row["data-presence-rooms"] ?? "")}
+                        >
                           <button
                             type="button"
                             {...rowProps(item.id, selected?.id, () =>
                               open(item),
                             )}
                             aria-label={`${item.title}: ${item.preview}`}
-                            ref={roomIds ? observe : undefined}
-                            data-presence-rooms={roomIds}
-                            className="relative block w-full border-b border-l-[3px] px-3 py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-muted/60 aria-[current=true]:bg-muted/60"
-                            style={
-                              item.members
-                                ? {
-                                    borderLeftWidth: 0,
-                                    paddingLeft: 12 + 3 * networks.size,
-                                  }
-                                : {
-                                    borderLeftColor: networkColor(
-                                      item.network,
-                                      50,
-                                      52,
-                                    ),
-                                  }
-                            }
+                            {...row}
                           >
-                            {item.members && (
-                              <span
-                                aria-hidden="true"
-                                className="absolute inset-y-0 left-0 flex"
-                              >
-                                {[...networks].map((name) => (
-                                  <span
-                                    key={name}
-                                    style={{
-                                      width: 3,
-                                      background: networkColor(name, 50, 52),
-                                    }}
-                                  />
-                                ))}
-                              </span>
-                            )}
                             <ConversationSummary
                               item={item}
+                              networks={networks}
                               statuses={statuses}
                             />
                           </button>
@@ -556,16 +467,10 @@ export function MessagesWorkspace() {
                     })}
                   </CombineMenu>
                 </LoadingContent>
-                {data?.at(-1)?.hasMore && (
-                  <Button
-                    variant="ghost"
-                    className="w-full"
-                    disabled={isValidating}
-                    onClick={() => setSize(size + 1)}
-                  >
-                    Load more conversations
-                  </Button>
-                )}
+                <ScrollPreload
+                  {...preload}
+                  busy={preload.busy || !!forwarding}
+                />
               </div>
             </div>
           </ResizablePanel>
@@ -578,15 +483,8 @@ export function MessagesWorkspace() {
             minSize={30}
             className={selected ? "min-w-0" : "hidden min-w-0 md:block"}
           >
-            {activeConversation ? (
-              <ConversationThread
-                key={conversationHistoryScope(activeConversation)}
-                conversation={activeConversation}
-                statuses={statuses}
-                onBack={() => setSelected(null)}
-                onSent={() => mutate()}
-                onForward={setForwarding}
-              />
+            {selected ? (
+              <ActiveConversation inbox={inbox} statuses={statuses} />
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
                 Select a conversation to read it here.
@@ -594,26 +492,6 @@ export function MessagesWorkspace() {
             )}
           </ResizablePanel>
         </ResizablePanelGroup>
-      )}
-
-      {forwarding && (
-        <ForwardMessageDialog
-          message={forwarding}
-          conversations={all}
-          hasMore={Boolean(data?.at(-1)?.hasMore)}
-          loadingMore={isValidating}
-          onLoadMore={() => {
-            setSize(size + 1);
-          }}
-          onClose={() => setForwarding(null)}
-          onSubmitted={() => {
-            mutate();
-          }}
-          onForwarded={(conversation) => {
-            setForwarding(null);
-            setSelected(conversation);
-          }}
-        />
       )}
     </section>
   );

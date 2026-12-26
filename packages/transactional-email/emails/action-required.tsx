@@ -83,7 +83,7 @@ const ActionRequiredEmail: ActionRequiredEmailComponent = ({
               </Text>
 
               <Text className="text-[16px] text-gray-700 mb-8 mt-0">
-                Your automated email rules and AI assistant features are paused
+                Your email automations and AI assistant features are paused
                 until this is resolved.
               </Text>
 

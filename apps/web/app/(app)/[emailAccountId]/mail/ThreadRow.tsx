@@ -3,7 +3,7 @@
 import { memo, useMemo, type Ref } from "react";
 import { PaperclipIcon } from "lucide-react";
 import { MailThreadRow } from "@inboxzero/mail-ui/MailThreadRow";
-import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
+import { useThreadRowTheme } from "./use-thread-row-theme";
 import { isThreadStarred } from "@/app/(app)/[emailAccountId]/mail/star-state";
 import { LabelChip } from "@/components/workspace/LabelChip";
 import { isThreadUnread } from "@/app/(app)/[emailAccountId]/mail/read-state";
@@ -79,7 +79,7 @@ export const ThreadRow = memo(function ThreadRow({
     [thread.messages, userLabels],
   );
   const account = "account" in thread ? thread.account : null;
-  const accountTheme = useMailAccountTheme(account?.id);
+  const rowTheme = useThreadRowTheme(account?.id, labels);
   const accountEmail = account?.email ?? userEmail;
   const participantSummary = useMemo(
     () =>
@@ -93,9 +93,6 @@ export const ThreadRow = memo(function ThreadRow({
   if (!message) return null;
 
   const chips = labels.slice(0, layout === "list" && !compact ? 3 : 2);
-  const isMarketing = labels.some(
-    (label) => label.name.trim().toLowerCase() === "marketing",
-  );
   const isDraft = thread.messages.some((message) =>
     message.labelIds?.includes(GmailLabel.DRAFT),
   );
@@ -105,11 +102,7 @@ export const ThreadRow = memo(function ThreadRow({
 
   return (
     <MailThreadRow
-      className={cn(
-        account && "mail-account-theme mail-account-row",
-        isMarketing && "mail-marketing-row",
-      )}
-      style={account ? accountTheme : undefined}
+      {...rowTheme}
       accountLabel={account ? account.name || account.email : undefined}
       accountEmail={accountEmail}
       compact={compact}

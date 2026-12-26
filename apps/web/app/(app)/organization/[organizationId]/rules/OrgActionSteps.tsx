@@ -7,7 +7,6 @@ import type {
 import { useWatch } from "react-hook-form";
 import { ActionType } from "@/generated/prisma/enums";
 import { Input } from "@/components/Input";
-import { Card } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -110,7 +109,7 @@ function OrgActionCard({
         }
       >
         <FormControl>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-full min-w-0">
             {selectedOption ? (
               <div className="flex items-center gap-2">
                 {SelectedIcon && <SelectedIcon className="size-4" />}
@@ -156,14 +155,15 @@ function OrgActionCard({
 
   const rightContent =
     actionFields || delayControls ? (
-      <Card className="space-y-4 p-4">
+      <>
         {actionFields}
         {delayControls}
-      </Card>
+      </>
     ) : null;
 
   return (
     <RuleStep
+      actionNumber={index + 1}
       onRemove={onRemove}
       removeAriaLabel="Remove action"
       leftContent={leftContent}

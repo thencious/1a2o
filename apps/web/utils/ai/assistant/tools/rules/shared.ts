@@ -19,7 +19,7 @@ export const emptyInputSchema = z.object({});
 
 const RULE_READ_FRESHNESS_WINDOW_MS = 2 * 60 * 1000;
 const RULE_NOT_FOUND_ERROR =
-  "Rule not found. Try listing the rules again. The user may have made changes since you last checked.";
+  "Automation not found. Try listing the automations again. The user may have made changes since you last checked.";
 
 type RuleActionFieldValues = RuleActionFields;
 

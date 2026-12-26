@@ -17,9 +17,8 @@ import type {
   MailLayoutMode,
 } from "@/app/(app)/[emailAccountId]/mail/types";
 import { getListThreadKey } from "@/app/(app)/[emailAccountId]/mail/types";
-import { LoadingMiniSpinner } from "@/components/Loading";
-import { Button } from "@/components/ui/button";
 import type { EmailLabels } from "@/providers/email-label-types";
+import { useTouchThreadSelection } from "./useTouchThreadSelection";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSentMessageOpensForThreads } from "@/hooks/useSentMessageOpens";
 import { cn } from "@/utils";
@@ -45,7 +44,7 @@ export type ThreadListProps = {
   onOpenThread: (index: number) => void;
   onToggleSelect: (index: number) => void;
   onSelectRangeTo: (index: number) => void;
-  showLoadMore: boolean;
+  nextPage: string | null | undefined | false;
   isLoadingMore: boolean;
   onLoadMore: () => void;
   /** Identity of the current view so prefetch state does not leak across splits. */
@@ -68,13 +67,14 @@ export const ThreadList = memo(function ThreadList({
   onOpenThread,
   onToggleSelect,
   onSelectRangeTo,
-  showLoadMore,
+  nextPage,
   isLoadingMore,
   onLoadMore,
   listKey,
   showSentOpenStatus = false,
 }: ThreadListProps) {
   const isMobile = useIsMobile();
+  const touchRow = useTouchThreadSelection();
   const dayStart = useDayStart();
   const sentThreadIds = useMemo(
     () =>
@@ -114,23 +114,19 @@ export const ThreadList = memo(function ThreadList({
       isSelected={isSelected}
       items={threads}
       listKey={listKey}
-      loadMoreButton={
-        <Button onClick={onLoadMore} size="sm" variant="outline">
-          Load more
-        </Button>
-      }
-      loadingMoreIndicator={
-        <div className="flex items-center gap-2 text-muted-foreground text-xs">
-          <LoadingMiniSpinner />
-          Loading more
-        </div>
-      }
       onLoadMore={onLoadMore}
       onOpen={onOpenThread}
       onSelectRangeTo={onSelectRangeTo}
       onToggleSelect={onToggleSelect}
       renderItem={(row) => (
         <div
+          {...(row.selectionEnabled &&
+            touchRow(() => row.onToggleSelect(row.index), row.hasAnySelection))}
+          className={
+            row.selectionEnabled
+              ? "[@media(hover:none)]:select-none"
+              : undefined
+          }
           data-mail-thread-key={row.rowKey}
           data-mail-account-id={
             "account" in row.item ? row.item.account.id : undefined
@@ -167,7 +163,7 @@ export const ThreadList = memo(function ThreadList({
       )}
       selectedCount={selectedCount}
       selectionEnabled={selectionEnabled}
-      showLoadMore={showLoadMore}
+      nextPage={nextPage}
     />
   );
 });

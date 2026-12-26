@@ -19,7 +19,7 @@ export const createGroupAction = actionClient
       select: { name: true, groupId: true },
     });
     if (rule?.groupId) return { groupId: rule.groupId };
-    if (!rule) throw new SafeError("Rule not found");
+    if (!rule) throw new SafeError("Automation not found");
 
     const group = await prisma.group.create({
       data: {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { pagePreload } from "@/utils/workspace/page-preload";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
 import type { TeamConversationResponse } from "@/app/api/team-comments/conversations/[conversationId]/route";
@@ -68,7 +69,12 @@ export function useConversationDiscussion(
   return {
     summary,
     comments,
-    loadMoreComments: () => commentPages.setSize(commentPages.size + 1),
+    preload: pagePreload(
+      commentPages.data,
+      commentPages.isValidating,
+      commentPages.setSize,
+      (page) => page.nextCursor,
+    ),
     revoked,
     refresh: () => {
       summary.mutate();

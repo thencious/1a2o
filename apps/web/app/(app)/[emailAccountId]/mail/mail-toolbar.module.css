@@ -1,0 +1,95 @@
+/* Split view can be narrow even on a wide desktop. Size the controls to the
+   list and the picker to the space left after the toolbar actions. */
+div.toolbar {
+  column-gap: 4px;
+  container: mail-controls / inline-size;
+}
+
+.searchGroup {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  container: mail-search / inline-size;
+}
+
+.accountButton {
+  max-width: min(47%, 11rem);
+}
+
+.allIcon {
+  display: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.toolbar .more {
+  display: none;
+}
+
+/* Leave enough room to read results even when the search box is compact. */
+.search > div {
+  min-width: min(16rem, calc(100vw - 11rem));
+}
+
+@container mail-controls (width < 324px) {
+  .toolbar .extra {
+    display: none;
+  }
+
+  .toolbar .more {
+    display: flex;
+  }
+}
+
+@container mail-search (width < 228px) {
+  .searchGroup .accountButton {
+    width: 2rem;
+    max-width: none;
+    padding: 0;
+  }
+
+  .accountButton [data-account-label],
+  .accountButton > svg:last-child {
+    display: none;
+  }
+
+  .accountButton .allIcon {
+    display: block;
+  }
+}
+
+@container mail-search (width < 268px) {
+  .search form {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .search form > svg {
+    display: none;
+  }
+}
+
+@container mail-search (width < 160px) {
+  .search input::placeholder {
+    color: transparent;
+  }
+
+  .search form:has(input:placeholder-shown):not(:focus-within) > svg {
+    position: absolute;
+    left: 0.5rem;
+    display: block;
+    pointer-events: none;
+  }
+}
+
+@media (width < 768px) {
+  .searchGroup .accountButton {
+    min-width: 2.5rem;
+  }
+
+  .searchGroup .search {
+    height: 2.5rem;
+  }
+}

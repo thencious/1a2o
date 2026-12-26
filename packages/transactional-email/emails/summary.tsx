@@ -184,7 +184,7 @@ function ArchivedEmails({
     <StatsEmailCard
       title="Archived For You"
       badge={{ label: `${archivedEmailCount} this week`, ...BADGES.green }}
-      description="Emails your rules labeled and moved out of your inbox."
+      description="Emails your automations labeled and moved out of your inbox."
       footnote={
         hiddenCount > 0
           ? `And ${hiddenCount} more archived ${pluralize(hiddenCount, "email")}.`

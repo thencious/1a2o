@@ -1,6 +1,28 @@
+import { toast } from "sonner";
+
 const openComposers = new Set<symbol>();
-const pendingReloads = new Set<() => void>();
-let unloading = false;
+let offered = false;
+
+// An update can be installed in the background, but only an explicit reload
+// may replace a live document. Hidden workspaces can still have unsaved input.
+export function offerWorkspaceReload(
+  reason: "update" | "failed-action" = "update",
+) {
+  if (offered && reason === "update") return;
+  offered = true;
+  const failed = reason === "failed-action";
+  const notify = failed ? toast.error : toast.info;
+  notify(
+    failed
+      ? "An update is available. Reload and try the action again."
+      : "1a2o update ready",
+    {
+      id: "workspace-update",
+      position: "bottom-right",
+      action: { label: "Reload", onClick: () => window.location.reload() },
+    },
+  );
+}
 
 // Every compose surface uses ComposeEmailFormLazy, including inline replies and drafts.
 export function registerOpenComposer() {
@@ -17,6 +39,7 @@ export function isSafeToReload() {
   if (!(element instanceof HTMLElement)) return true;
   return !(
     element.isContentEditable ||
+    element instanceof HTMLIFrameElement ||
     element instanceof HTMLTextAreaElement ||
     (element instanceof HTMLInputElement &&
       !["button", "checkbox", "radio", "submit", "reset"].includes(
@@ -25,45 +48,29 @@ export function isSafeToReload() {
   );
 }
 
-export function reloadAtNextSafeMoment(reload: () => void) {
-  // A page that is still queuing work is not unloading.
-  unloading = false;
-  pendingReloads.add(reload);
-  document.addEventListener("visibilitychange", onVisibilityChange);
-  window.addEventListener("pagehide", onPageHide);
-  window.addEventListener("pageshow", onPageShow);
-  return () => {
-    pendingReloads.delete(reload);
-    if (!pendingReloads.size) stopListening();
+// Activate a waiting service worker only when the window is safely in the
+// background. A page being unloaded can also become hidden after pagehide.
+export function activateWhenIdle(activate: () => void) {
+  let unloading = false;
+  const onHide = () => {
+    unloading = true;
   };
-}
-
-// Called after client navigation, once the departing compose surface has unmounted.
-export function runPendingReloads() {
-  if (!isSafeToReload()) return;
-  const reloads = [...pendingReloads];
-  pendingReloads.clear();
-  stopListening();
-  for (const reload of reloads) reload();
-}
-
-function stopListening() {
-  document.removeEventListener("visibilitychange", onVisibilityChange);
-  window.removeEventListener("pagehide", onPageHide);
-  window.removeEventListener("pageshow", onPageShow);
-}
-
-// An unloading page turns hidden right after pagehide. Activating a new
-// worker then would swap it under the page that is loading next.
-function onPageHide() {
-  unloading = true;
-}
-
-// A page restored from the back-forward cache is live again.
-function onPageShow() {
-  unloading = false;
-}
-
-function onVisibilityChange() {
-  if (document.visibilityState === "hidden" && !unloading) runPendingReloads();
+  const onShow = () => {
+    unloading = false;
+  };
+  const dispose = () => {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("pagehide", onHide);
+    window.removeEventListener("pageshow", onShow);
+  };
+  function onVisibilityChange() {
+    if (unloading || document.visibilityState !== "hidden" || !isSafeToReload())
+      return;
+    dispose();
+    activate();
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("pagehide", onHide);
+  window.addEventListener("pageshow", onShow);
+  return dispose;
 }

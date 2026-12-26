@@ -44,8 +44,7 @@ public final class NotificationService extends Service {
     public static void start(Context context) {
         if (!context.getSharedPreferences("connection", MODE_PRIVATE).getBoolean("backgroundNotifications", false)) return;
         Intent intent = new Intent(context, NotificationService.class);
-        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
-        else context.startService(intent);
+        context.startForegroundService(intent);
     }
 
     public static void stop(Context context) {

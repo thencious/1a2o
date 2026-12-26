@@ -17,6 +17,7 @@ export const agentCommand = z.object({
   ]),
   id: z.string().uuid().optional(),
   view: z.enum(["app"]).optional(),
+  threadId: z.uuid().optional(),
   taskId: z.uuid().optional(),
   append: z.boolean().optional(),
   delay: z.string().max(30).optional(),
@@ -42,5 +43,6 @@ const weeklyDelay = z.strictObject({
 export type WeeklyDelay = z.infer<typeof weeklyDelay>;
 
 export const agentEditorCommand = agentCommand.extend({
+  op: agentCommand.shape.op.or(z.literal("prepare")),
   delay: z.union([agentCommand.shape.delay.unwrap(), weeklyDelay]).optional(),
 });

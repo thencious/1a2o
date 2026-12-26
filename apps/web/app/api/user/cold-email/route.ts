@@ -43,7 +43,7 @@ async function getColdEmails(
       where,
       take: LIMIT,
       skip: (page - 1) * LIMIT,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
         value: true,

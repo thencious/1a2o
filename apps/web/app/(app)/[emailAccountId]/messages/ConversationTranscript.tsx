@@ -86,7 +86,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
             key={message.renderKey}
             data-message-id={message.id}
             data-message-chat-id={message.chatId}
-            className={`group/message relative w-fit max-w-[92%] rounded-lg border text-sm ${mediaOnly ? "p-0" : "px-3 py-2"} ${message.outgoing ? "ml-auto bg-muted/60" : "mr-auto bg-background/70"}`}
+            className={`conversation-theme group/message relative w-fit max-w-[92%] [@media(hover:none)]:[--message-controls:3.5rem] rounded-lg border text-sm ${mediaOnly ? "p-0" : "px-3 py-2"} ${message.outgoing ? "ml-auto bg-muted/60" : "mr-auto bg-background/70"}`}
             style={{
               ...conversationTheme(
                 members?.find((member) => member.id === message.chatId)
@@ -98,7 +98,10 @@ export const ConversationTranscript = memo(function ConversationTranscript({
                 message.canReply ||
                 message.canEdit ||
                 canForwardMessage(message))
-                ? { maxWidth: "min(92%, calc(100% - 6rem))" }
+                ? {
+                    maxWidth:
+                      "min(92%, calc(100% - var(--message-controls, 6rem)))",
+                  }
                 : {}),
             }}
           >

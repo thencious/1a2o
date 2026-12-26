@@ -59,7 +59,6 @@ import { cn } from "@/utils";
 import { WebhookDocumentationLink } from "@/components/WebhookDocumentation";
 import { LabelCombobox } from "@/components/LabelCombobox";
 import { RuleStep } from "@/app/(app)/[emailAccountId]/assistant/RuleStep";
-import { Card } from "@/components/ui/card";
 import { MutedText } from "@/components/Typography";
 import { BRAND_NAME } from "@/utils/branding";
 import { ActionAttachmentsField } from "@/app/(app)/[emailAccountId]/assistant/ActionAttachmentsField";
@@ -424,7 +423,7 @@ function ActionCard({
         <div>
           {field.name === "labelId" && actionType === ActionType.LABEL ? (
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {isAiGenerated ? (
                   <div className="relative flex-1 min-w-[200px]">
                     <Input
@@ -440,7 +439,7 @@ function ActionCard({
                       <TooltipExplanation
                         side="right"
                         text="When enabled our AI will generate a value when processing the email. Put the prompt inside braces like so: {{your prompt here}}."
-                        className="text-gray-400"
+                        className="text-muted-foreground"
                       />
                     </div>
                   </div>
@@ -798,7 +797,7 @@ function ActionCard({
           {`Sends an automated notification from ${BRAND_NAME} informing the sender their email was filtered as cold outreach.`}
         </MutedText>
       ) : isDraftReplyActionType(rawActionType) ? (
-        <Card className="p-4 space-y-4">
+        <div className="min-w-0 space-y-3">
           {isDraftEmailWithoutManualContent ? (
             <MutedText className="px-1">
               Our AI generates a draft reply from your email history and
@@ -811,19 +810,22 @@ function ActionCard({
             </>
           )}
           {draftReplyDeliverySection}
-        </Card>
+        </div>
       ) : isMessagingNotification ? (
-        <Card className="p-4 space-y-4">{deliverySummary}</Card>
+        deliverySummary
       ) : workspaceAction ? (
-        <Card className="space-y-4 p-4">
-          <ActionFields
-            action={workspaceAction}
-            source="mail"
-            onChange={changeWorkspaceAction}
-          />
-        </Card>
+        <ActionFields
+          hasPrevious={
+            !delayEnabled &&
+            actions.slice(0, index).some((a) => !a.delayInMinutes)
+          }
+          action={workspaceAction}
+          mailboxId={emailAccountId}
+          source="mail"
+          onChange={changeWorkspaceAction}
+        />
       ) : actionType === ActionType.INTEGRATION ? (
-        <Card className="p-4 space-y-4">
+        <div className="min-w-0 space-y-3">
           <IntegrationArgFields
             index={index}
             register={register}
@@ -832,15 +834,15 @@ function ActionCard({
             errors={errors}
             emailAccountId={emailAccountId}
           />
-        </Card>
+        </div>
       ) : isEmailAction || actionType === ActionType.CALL_WEBHOOK ? (
-        <Card className="p-4 space-y-4">
+        <div className="min-w-0 space-y-3">
           {deliverySummary}
           {fieldsContent}
           {shouldShowProTip && <VariableProTip />}
           {delayControls}
           {attachmentsSummary}
-        </Card>
+        </div>
       ) : (
         <>
           {fieldsContent}
@@ -911,6 +913,7 @@ function ActionCard({
   return (
     <>
       <RuleStep
+        actionNumber={index + 1}
         onRemove={() =>
           remove(
             draftReplyGroupIndexes.length > 1 ? draftReplyGroupIndexes : index,

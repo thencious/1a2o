@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { usePathname } from "next/navigation";
+import { RuleResults } from "./RuleResults";
 import { useRuleLauncher } from "./RuleLauncher";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { useChatCommands } from "@/providers/ChatProvider";
@@ -25,7 +26,8 @@ type Prompt = {
 
 export function SlashCommandRuntime() {
   const pathname = usePathname();
-  const { attachBindings, submitText, launcher } = useRuleLauncher(pathname);
+  const { domain, attachBindings, submitText, launcher } =
+    useRuleLauncher(pathname);
   const agents = pathname.split("/")[2] === "agents";
   const chat = useChatCommands();
   const sidebar = useSidebar();
@@ -170,15 +172,20 @@ export function SlashCommandRuntime() {
     };
   }, [pathname, submit, attachBindings, submitText, agents]);
   if (launcher) return launcher;
-  return prompt ? (
-    <CommandPrompt
-      prompt={prompt}
-      close={() => setPrompt(null)}
-      submit={(text, context) =>
-        submitText(text, prompt.source) ?? submit(text, context)
-      }
-    />
-  ) : null;
+  return (
+    <>
+      {domain && <RuleResults key={domain} domain={domain} />}
+      {prompt ? (
+        <CommandPrompt
+          prompt={prompt}
+          close={() => setPrompt(null)}
+          submit={(text, context, caret) =>
+            submitText(text, prompt.source, caret) ?? submit(text, context)
+          }
+        />
+      ) : null}
+    </>
+  );
 }
 
 function CommandPrompt({
@@ -188,7 +195,11 @@ function CommandPrompt({
 }: {
   prompt: Prompt;
   close: () => void;
-  submit: (text: string, context: Prompt["context"]) => boolean;
+  submit: (
+    text: string,
+    context: Prompt["context"],
+    caret?: Range | null,
+  ) => boolean;
 }) {
   const { source, context } = prompt;
   const doc = source.ownerDocument;
@@ -411,7 +422,7 @@ function CommandPrompt({
                 new CustomEvent(inlineMessageCommandEvent, { detail: text }),
               );
               close();
-            } else if (submit(text, context)) close();
+            } else if (submit(text, context, caret.current)) close();
             else {
               field.setCustomValidity("Chat is busy. Press Enter to retry.");
               field.reportValidity();

@@ -57,7 +57,7 @@ export function EverythingElseSection() {
           <BlurFade delay={0.25 * 2} inView>
             <DisplayCard
               title="Built to fit your workflow. Customize in plain English"
-              description="Your inbox, your rules. Configure everything in plain English. Make it work the way you actually work."
+              description="Your inbox, your automations. Configure everything in plain English. Make it work the way you actually work."
               icon={<ChatTwo />}
             >
               <Image

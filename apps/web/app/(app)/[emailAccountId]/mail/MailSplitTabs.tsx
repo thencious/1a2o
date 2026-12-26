@@ -2,7 +2,6 @@
 
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { cn } from "@/utils";
 import { getMailCategories } from "@/app/(app)/[emailAccountId]/mail/MailSidebar";
 import {
   NewSplitDialog,
@@ -257,16 +256,11 @@ export const MailSplitTabs = memo(function MailSplitTabs({
                   aria-label={name}
                   aria-pressed={mailboxType === type}
                   onClick={() => onSelectMailbox(type)}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring",
-                    mailboxType === type
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
+                  className="ui-filter-tab inline-flex items-center gap-1 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {name}
                   {count !== undefined && (
-                    <span className="tabular-nums opacity-70">
+                    <span className="font-normal tabular-nums opacity-90">
                       {count.toLocaleString()}
                     </span>
                   )}

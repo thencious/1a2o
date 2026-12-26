@@ -1,3 +1,4 @@
+import { mailRuleAction } from "@/utils/ai-routing/catalog";
 import { z } from "zod";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import { stringifyEmail } from "@/utils/stringify-email";
@@ -41,7 +42,7 @@ export async function aiChooseRule<
   rules: { rule: T; isPrimary?: boolean }[];
   reason: string;
 }> {
-  if (!rules.length) return { rules: [], reason: "No rules to evaluate" };
+  if (!rules.length) return { rules: [], reason: "No automations to evaluate" };
 
   const orderedRules = sortRulesByCanonicalOrder(rules);
 
@@ -71,7 +72,7 @@ export async function aiChooseRule<
   if (aiResponse.noMatchFound) {
     return {
       rules: [],
-      reason: aiResponse.reasoning || "AI determined no rules matched",
+      reason: aiResponse.reasoning || "AI determined no automations matched",
     };
   }
 
@@ -109,7 +110,7 @@ async function getAiResponse(options: GetAiResponseOptions): Promise<{
 
   const generateObject = createGenerateObject({
     emailAccount,
-    label: "Choose rule",
+    label: mailRuleAction,
     modelOptions,
     promptHardening: { trust: "untrusted", level: "full" },
     cacheSystemPrompt: true,

@@ -3034,7 +3034,7 @@ function parseRuleSuggestionsMarkup(markup: string): ParsedRuleSuggestion[] {
       const freeFormAction = attrs.do?.trim() ?? "";
 
       return {
-        title: attrs.name?.trim() || "Suggested rule",
+        title: attrs.name?.trim() || "Suggested automation",
         when: attrs.when?.trim() ?? "",
         actions: [...structuredActions, freeFormAction]
           .filter(Boolean)
@@ -3074,7 +3074,9 @@ function renderRuleSuggestionsForMessaging(
   suggestions: ParsedRuleSuggestion[],
 ) {
   const heading =
-    suggestions.length === 1 ? "Suggested rule:" : "Suggested rules:";
+    suggestions.length === 1
+      ? "Suggested automation:"
+      : "Suggested automations:";
 
   return [
     heading,

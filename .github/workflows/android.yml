@@ -2,9 +2,9 @@ name: Android
 on:
   workflow_dispatch:
   push:
-    paths: ['apps/android/**', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'apps/web/phone-agents/**', 'apps/web/utils/agents/phone/**', 'apps/web/utils/agents/pixel-avatar.ts', '.github/workflows/android.yml']
   pull_request:
-    paths: ['apps/android/**', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'apps/web/phone-agents/**', 'apps/web/utils/agents/phone/**', 'apps/web/utils/agents/pixel-avatar.ts', '.github/workflows/android.yml']
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,12 @@ jobs:
       HAS_ANDROID_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+      - name: Install the shared Android chat renderer
+        run: pnpm --filter inbox-zero-ai... install --frozen-lockfile --ignore-scripts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

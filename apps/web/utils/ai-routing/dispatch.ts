@@ -40,6 +40,10 @@ function selectedFetch(
       provider: _provider,
       ...payload
     } = body;
+    // Keep an explicit request for a direct answer. Dropping it lets a
+    // reasoning model spend the whole output allowance before emitting JSON.
+    if (_reasoning?.enabled === false && route.provider === "free")
+      payload.reasoning = { enabled: false };
     if (route.provider === "openrouter") {
       headers.set(
         "x-1a2o-model-signature",

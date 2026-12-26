@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
-import { UserRoundIcon } from "lucide-react";
+import { UserRoundIcon, ChevronDown } from "lucide-react";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import {
   Popover,
   PopoverContent,
@@ -236,53 +237,34 @@ export function ChatGPTConnection({
       >
         {data?.enabled && data.connected && data.models.length > 0 && (
           <>
-            <Select
+            <ChatChoice
+              label="ChatGPT model"
+              shortcut="Control+Shift+ArrowUp Control+Shift+ArrowDown"
+              title="Model (Ctrl+Shift+↑/↓)"
               value={data.model ?? ""}
               disabled={busy}
-              onValueChange={(value) => configure("model", value)}
-            >
-              <SelectTrigger
-                aria-label="ChatGPT model"
-                aria-keyshortcuts="Control+Shift+ArrowUp Control+Shift+ArrowDown"
-                title="Model (Ctrl+Shift+↑/↓)"
-                className={controlClassName}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent side="top" align="start">
-                {data.models.map((model) => (
-                  <SelectItem key={model.id} value={model.id}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {Boolean(selectedModel?.reasoningLevels?.length) && (
-              <Select
+              onChange={(value) => configure("model", value)}
+              options={data.models.map(({ id, name }) => ({
+                value: id,
+                label: name,
+              }))}
+            />
+            {!!selectedModel?.reasoningLevels?.length && (
+              <ChatChoice
+                label="Thinking level"
+                shortcut="Shift+ArrowUp Shift+ArrowDown"
+                title="Thinking level (Shift+↑/↓)"
                 value={data.reasoningEffort ?? ""}
                 disabled={busy}
-                onValueChange={(value) => configure("reasoning", value)}
-              >
-                <SelectTrigger
-                  aria-label="Thinking level"
-                  aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown"
-                  title="Thinking level (Shift+↑/↓)"
-                  className={controlClassName}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent side="top" align="start">
-                  {selectedModel?.reasoningLevels?.map((level) => (
-                    <SelectItem
-                      key={level.effort}
-                      value={level.effort}
-                      title={level.description}
-                    >
-                      {thinkingLabel(level.effort)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(value) => configure("reasoning", value)}
+                options={selectedModel.reasoningLevels.map(
+                  ({ effort, description }) => ({
+                    value: effort,
+                    label: thinkingLabel(effort),
+                    title: description,
+                  }),
+                )}
+              />
             )}
           </>
         )}
@@ -307,7 +289,7 @@ export function ChatGPTConnection({
                     aria-label={
                       problem ? "Connection needs attention" : "Sign-in pending"
                     }
-                    className={`absolute right-0.5 top-0.5 size-1.5 rounded-full ${problem ? "bg-rose-400" : "bg-amber-400"}`}
+                    className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-attention"
                   />
                 )}
               </Button>
@@ -325,6 +307,73 @@ export function ChatGPTConnection({
     </>
   );
 }
+function ChatChoice({
+  label,
+  shortcut,
+  title,
+  value,
+  disabled,
+  onChange,
+  options,
+}: {
+  label: string;
+  shortcut: string;
+  title: string;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+  options: { value: string; label: string; title?: string | null }[];
+}) {
+  const accessibility = {
+    "aria-label": label,
+    "aria-keyshortcuts": shortcut,
+    title,
+  };
+  // A keyboard resize dismisses an open Radix list. The system picker
+  // survives the resize and has touch-sized, fully readable options.
+  if (useAndroidApp()) {
+    return (
+      <label className="relative flex h-10 min-w-0 max-w-36 items-center gap-1 rounded-md px-1 text-xs text-muted-foreground focus-within:bg-muted">
+        <span className="truncate">
+          {options.find((option) => option.value === value)?.label ?? label}
+        </span>
+        <ChevronDown className="size-3 shrink-0" aria-hidden />
+        <select
+          {...accessibility}
+          className="absolute inset-0 size-full opacity-0"
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.currentTarget.value)}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  return (
+    <Select value={value} disabled={disabled} onValueChange={onChange}>
+      <SelectTrigger {...accessibility} className={controlClassName}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent side="top" align="start">
+        {options.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            title={option.title ?? undefined}
+          >
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 const controlClassName =
   "h-8 w-auto min-w-0 max-w-44 justify-start gap-1 rounded-md border-transparent bg-transparent px-2 py-0 text-xs text-muted-foreground shadow-none hover:bg-muted [&>span]:flex-none [&>span]:truncate [&>svg]:size-3";
 function thinkingLabel(effort: string) {

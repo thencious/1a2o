@@ -4,7 +4,11 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TagIcon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SidebarGroupsProvider } from "@/components/SidebarTabNavigation";
+import {
+  SidebarGroupsProvider,
+  SidebarTabNavigation,
+} from "@/components/SidebarTabNavigation";
+import { workspaceNavigation } from "@/utils/workspace/navigation";
 import { MailSidebar, type MailSidebarProps } from "./MailSidebar";
 
 (globalThis as { React?: typeof React }).React = React;
@@ -16,7 +20,14 @@ vi.mock("next/link", () => ({
     onNavigate,
     ...props
   }: React.ComponentProps<"a"> & { onNavigate?: () => void }) => (
-    <a href={href} onClick={() => onNavigate?.()} {...props}>
+    <a
+      href={href}
+      {...props}
+      onClick={(event) => {
+        event.preventDefault();
+        onNavigate?.();
+      }}
+    >
       {children}
     </a>
   ),
@@ -28,6 +39,7 @@ vi.mock("@/components/ui/sidebar", () => ({
 const revealWorkspace = vi.hoisted(() => vi.fn());
 vi.mock("@/components/WorkspaceRetention", () => ({
   useRevealWorkspace: () => revealWorkspace,
+  useWorkspacePrefetch: () => () => true,
   useVisibleWorkspacePathname: () => "/account-1/mail",
   useWorkspaceHref: (href: string) => href,
 }));
@@ -35,7 +47,17 @@ vi.mock("@/hooks/useAttention", () => ({ useAttention: () => ({}) }));
 
 afterEach(cleanup);
 vi.mock("@/hooks/useAppNavigation", () => ({
-  useNavigation: () => ({ manageItems: [], cleanupItems: [], moreItems: [] }),
+  useNavigation: () =>
+    workspaceNavigation({
+      accountId: "account-1",
+      scope: "all",
+      meetings: false,
+      briefs: false,
+      attachments: false,
+      integrations: false,
+      deepClean: false,
+      rememberedHref: (href) => href,
+    }),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/account-1/mail" }));
 
@@ -73,11 +95,93 @@ function renderSidebar(overrides: Partial<MailSidebarProps> = {}) {
 }
 
 describe("MailSidebar", () => {
-  it("reveals the retained chat when its navigation link is clicked", () => {
+  it.each([
+    false,
+    true,
+  ])("cycles visible tabs and toggles Tools without leaving its heading (collapsed %s)", (collapsed) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    try {
+      const view = (id: string) => (
+        <SidebarGroupsProvider>
+          <div key={id}>{sidebar({ unified: true, collapsed })}</div>
+          <SidebarTabNavigation />
+          <textarea aria-label="Draft" />
+        </SidebarGroupsProvider>
+      );
+      const { rerender } = render(view("mail"));
+      const press = (key: string) =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key });
+      expect(press("ArrowDown")).toBe(true);
+      press("Tab");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("/messages"),
+      );
+      rerender(view("other"));
+      press("ArrowDown");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("/contacts"),
+      );
+      press("ArrowUp");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("/messages"),
+      );
+      press("ArrowUp");
+      press("ArrowUp");
+      const tools = screen.getByRole("button", { name: "Tools" });
+      expect(document.activeElement).toBe(tools);
+      for (const state of ["true", "false", "true"]) {
+        press("Enter");
+        expect(tools.getAttribute("aria-expanded")).toBe(state);
+        expect(document.activeElement).toBe(tools);
+      }
+      press("ArrowDown");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("/automation"),
+      );
+      press("ArrowUp");
+      press("Enter");
+      press("ArrowDown");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("/mail"),
+      );
+      press("Enter");
+      press("ArrowDown");
+      expect(revealWorkspace).toHaveBeenLastCalledWith(
+        expect.stringContaining("type=sent"),
+      );
+      press("Escape");
+      expect(press("ArrowDown")).toBe(true);
+      press("Tab");
+      const draft = screen.getByRole("textbox", { name: "Draft" });
+      fireEvent.pointerDown(draft);
+      draft.focus();
+      for (const key of ["ArrowUp", "ArrowDown", "Enter", "Tab"])
+        expect(press(key)).toBe(true);
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+      rects.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reveals the retained home dashboard from the top navigation button", () => {
     renderSidebar();
-    const chat = screen.getByRole("link", { name: "Chat" });
-    fireEvent.click(chat);
-    expect(revealWorkspace).toHaveBeenCalledWith(chat.getAttribute("href"));
+    const home = screen.getByRole("link", { name: "Home" });
+    expect(home.getAttribute("href")).toContain("/home?");
+    fireEvent.click(home);
+    expect(revealWorkspace).toHaveBeenCalledWith(home.getAttribute("href"));
   });
 
   it("reports a click on the row for the view that's already open", () => {

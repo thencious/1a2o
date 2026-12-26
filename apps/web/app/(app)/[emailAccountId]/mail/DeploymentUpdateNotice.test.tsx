@@ -3,11 +3,11 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toastInfo } from "@/components/Toast";
-import { reloadAtNextSafeMoment } from "@/utils/safe-reload";
+import { offerWorkspaceReload } from "@/utils/safe-reload";
 import { DeploymentUpdateNotice } from "./DeploymentUpdateNotice";
 
 vi.mock("@/components/Toast", () => ({ toastInfo: vi.fn() }));
-vi.mock("@/utils/safe-reload", () => ({ reloadAtNextSafeMoment: vi.fn() }));
+vi.mock("@/utils/safe-reload", () => ({ offerWorkspaceReload: vi.fn() }));
 
 describe("DeploymentUpdateNotice", () => {
   beforeEach(() => {
@@ -21,21 +21,21 @@ describe("DeploymentUpdateNotice", () => {
     vi.clearAllMocks();
   });
 
-  it("reloads quietly at the next safe moment after a newer deployment goes live", async () => {
+  it("offers a manual reload once when a newer deployment goes live", async () => {
     const fetchMock = stubDeployment("dpl_newer");
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
     render(<DeploymentUpdateNotice />);
 
-    await waitFor(() => expect(reloadAtNextSafeMoment).toHaveBeenCalledOnce());
+    await waitFor(() => expect(offerWorkspaceReload).toHaveBeenCalledOnce());
     expect(toastInfo).not.toHaveBeenCalled();
-    vi.mocked(reloadAtNextSafeMoment).mock.calls[0][0]();
-    expect(reload).toHaveBeenCalledOnce();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).not.toHaveBeenCalled();
 
     window.dispatchEvent(new Event("focus"));
     await Promise.resolve();
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(reloadAtNextSafeMoment).toHaveBeenCalledOnce();
+    expect(offerWorkspaceReload).toHaveBeenCalledOnce();
   });
 
   it("stays quiet while the tab runs the live deployment", async () => {
@@ -44,7 +44,7 @@ describe("DeploymentUpdateNotice", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     await Promise.resolve();
-    expect(reloadAtNextSafeMoment).not.toHaveBeenCalled();
+    expect(offerWorkspaceReload).not.toHaveBeenCalled();
   });
 
   it("does not check when the build has no deployment id", () => {

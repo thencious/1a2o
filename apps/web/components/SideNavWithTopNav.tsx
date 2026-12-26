@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   Suspense,
   useCallback,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -16,13 +17,19 @@ import {
   SidebarProvider,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { AppBannerOutlet } from "@/app/(app)/AppAlertBanner";
+import {
+  NavigationAlertDot,
+  WorkspaceAlerts,
+} from "@/components/workspace/WorkspaceAlerts";
 import { SideNav } from "@/components/SideNav";
 import { SidebarTabNavigation } from "@/components/SidebarTabNavigation";
 import { AttentionRuntime } from "@/components/AttentionRuntime";
+import { PromptReviewHost } from "@/components/PromptReviewHost";
 import { SlashCommandRuntime } from "@/components/SlashCommandRuntime";
 import { SidebarRight } from "@/components/SidebarRight";
 import { chatSidebarWidthCss } from "@/components/chat-sidebar-width";
+import { handlePhoneBack } from "@/components/workspace/phone-back";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import { cn } from "@/utils";
 
 const sidebarNames = ["left-sidebar", "chat-sidebar"];
@@ -35,9 +42,11 @@ function ContentWrapper({ children }: { children: React.ReactNode }) {
   const isMailRoute = pathname?.includes("/mail");
   const isFullHeightRoute =
     pathname === "/settings" ||
+    pathname?.includes("/home") ||
     pathname?.includes("/agents") ||
     pathname?.includes("/messages") ||
     pathname?.includes("/contacts") ||
+    pathname?.includes("/calendars") ||
     pathname?.includes("/todo") ||
     pathname?.includes("/notes");
   const isRightSidebarOpen =
@@ -59,7 +68,7 @@ function ContentWrapper({ children }: { children: React.ReactNode }) {
         className={cn(
           // clip, not hidden: hidden makes this a scroll container, which
           // stops sticky descendants from sticking to the page scroll
-          "overflow-clip bg-background pt-9 max-w-full",
+          "overflow-clip bg-background pt-11 max-w-full",
           noTopPadding && "pt-0",
           isFullHeightRoute && "lg:pt-0",
           (isMailRoute || isAssistantRoute || isFullHeightRoute) &&
@@ -87,6 +96,7 @@ export function SideNavWithTopNav({
   sidebarWidth: number;
 }) {
   const pathname = useVisibleWorkspacePathname();
+  const android = useAndroidApp();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // Dragging writes straight to the CSS variable the chat panel and the page
   // margin beside it both read, rather than re-rendering the app on every
@@ -97,6 +107,11 @@ export function SideNavWithTopNav({
       "--chat-sidebar-width",
       chatSidebarWidthCss(width),
     );
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("1a2o:back", handlePhoneBack);
+    return () => window.removeEventListener("1a2o:back", handlePhoneBack);
   }, []);
 
   if (!pathname) return null;
@@ -114,7 +129,7 @@ export function SideNavWithTopNav({
   )
     return (
       <>
-        <AppBannerOutlet />
+        <WorkspaceAlerts placement="floating" />
         {children}
       </>
     );
@@ -146,12 +161,17 @@ export function SideNavWithTopNav({
           />
         </>
       )}
-      <ContentWrapper>
-        {!isMailRoute && <AppBannerOutlet />}
-        {children}
-      </ContentWrapper>
+      <ContentWrapper>{children}</ContentWrapper>
       <SidebarTabNavigation />
       <AttentionRuntime />
+      {android && (
+        <iframe
+          hidden
+          title="Offline workspace cache"
+          src="/open-todo-zero/offline.html?preload=1"
+        />
+      )}
+      <PromptReviewHost />
       <SlashCommandRuntime key={segments[1]} />
       {!isAssistantRoute ? (
         <SidebarRight name="chat-sidebar" onResize={setChatSidebarWidth} />
@@ -162,16 +182,17 @@ export function SideNavWithTopNav({
 
 function MobileHeader({ onOpen }: { onOpen: () => void }) {
   return (
-    <header className="pointer-events-none fixed top-0 left-0 right-0 z-50 h-9 lg:hidden">
-      <div className="flex h-full items-center px-4">
+    <header className="pointer-events-none fixed top-0 left-0 right-0 z-50 h-11 lg:hidden">
+      <div className="flex h-full items-center px-2">
         <Button
           variant="ghost"
           size="icon"
           aria-label="Open navigation"
           onClick={onOpen}
-          className="pointer-events-auto size-6"
+          className="pointer-events-auto relative size-11"
         >
           <PanelLeft className="size-4" />
+          <NavigationAlertDot />
         </Button>
       </div>
     </header>

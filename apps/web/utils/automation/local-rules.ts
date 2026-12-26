@@ -1,5 +1,15 @@
+import { cooldownSchema, oneDay } from "./cooldown";
+import { selectRuleActions } from "./rule-labels";
 import { z } from "zod";
-import { actionProblem, ruleAction } from "./workspace";
+import { resultReferenceIssue } from "./operation-input";
+import {
+  actionProblem,
+  ruleAction,
+  type RuleAction,
+  maxRules,
+  maxActions,
+  priorityFields,
+} from "./workspace";
 
 export const ruleDomain = z.enum(["messages", "calendars"]);
 export type RuleDomain = z.infer<typeof ruleDomain>;
@@ -7,10 +17,13 @@ export const localRule = z
   .object({
     id: z.string().min(1).max(100),
     name: z.string().trim().min(1).max(100),
-    condition: z.string().trim().min(1).max(4000),
+    condition: z.string().trim().max(8000),
+    ...priorityFields,
+    cooldownMs: cooldownSchema,
+    labelGroup: ruleAction.shape.labelGroup,
     action: z.enum(["label", "actions"]),
     label: z.string().trim().max(60),
-    steps: z.array(ruleAction).max(8).optional(),
+    steps: z.array(ruleAction).max(maxActions).optional(),
     enabled: z.boolean(),
   })
   .refine(
@@ -23,17 +36,25 @@ export const saveLocalRules = z
     domain: ruleDomain,
     revision: z.string(),
     enabled: z.boolean(),
-    rules: z.array(localRule).max(50),
+    rules: z.array(localRule).max(maxRules),
   })
   .refine(
     (value) =>
       new Set(value.rules.map((rule) => rule.id)).size === value.rules.length,
-    "Rule IDs must be unique.",
+    "Automation IDs must be unique.",
   )
   .superRefine(({ domain, rules }, ctx) => {
     for (const rule of rules) {
-      for (const action of rule.steps ?? []) {
-        const message = actionProblem(action, domain);
+      const offset = rule.action === "label" ? 1 : 0;
+      if (offset + (rule.steps?.length ?? 0) > maxActions)
+        ctx.addIssue({
+          code: "custom",
+          message: `An automation can have up to ${maxActions} actions.`,
+        });
+      for (const [index, action] of (rule.steps ?? []).entries()) {
+        const message =
+          resultReferenceIssue(action, index + offset) ??
+          actionProblem(action, domain);
         if (message) ctx.addIssue({ code: "custom", message });
       }
     }
@@ -44,15 +65,22 @@ export type RuleItem = {
   text: string;
   account?: string;
   network?: string;
+  timing?: string;
   version: string;
 };
-export type RuleResult = {
+export type SnapshotVersion = { sourceAt?: number; observedAt?: number };
+export type RuleResult = SnapshotVersion & {
   fingerprint: string;
+  occurrence?: string;
   revision: string;
-  label: string | null;
-  ruleId: string | null;
+  label?: string | null;
+  labels?: string[];
+  ruleIds?: string[];
+  ruleId?: string | null;
   at: string;
   lastAttemptAt?: string;
+  held?: string[];
+  liveTitle?: string;
 };
 export type RuleHistory = {
   id: string;
@@ -68,10 +96,15 @@ export type RuleSettings = {
   history: RuleHistory[];
   results: Record<string, RuleResult>;
   activeSince?: Record<string, number>;
-  assignedLabels?: Record<string, string>;
+  assignedLabels?: Record<string, string | string[]>;
+  assignmentEvents?: Record<string, string>;
+  assignedAt?: Record<string, number | [string, number][]>;
   retryAt: number;
   lastError?: string;
 };
+
+export const unmatchedCondition =
+  "Match only when the item fits none of the other supplied categories.";
 
 export function defaultRules(domain: RuleDomain): LocalRule[] {
   if (domain === "calendars") return [];
@@ -100,43 +133,97 @@ export function defaultRules(domain: RuleDomain): LocalRule[] {
     {
       id: "other",
       name: "Other conversations",
-      condition:
-        "Fallback: use only when none of the preceding enabled rules matches or context is insufficient.",
+      condition: unmatchedCondition,
       label: "Other",
     },
-  ].map((rule) => ({ ...rule, action: "label" as const, enabled: true }));
+  ].map((rule) => ({
+    matchPolicy: "all" as const,
+    cooldownMs: oneDay,
+    ...rule,
+    action: "label" as const,
+    enabled: true,
+  }));
 }
 
+// Both the compact classifier and the saved workflow use the same label
+// action, including an explicit opt-out from a previously inferred group.
+export function compactLabel(domain: RuleDomain, rule: LocalRule): RuleAction {
+  return {
+    kind: `${domain}.label`,
+    label: rule.label,
+    ...(rule.labelGroup && { labelGroup: rule.labelGroup }),
+    ...(rule.exclusiveGroup !== undefined && {
+      exclusiveGroup: rule.exclusiveGroup,
+    }),
+  };
+}
+
+const selection = z.object({
+  id: z.string(),
+  ruleIds: z.array(z.string()).max(250),
+});
 export function resolveRuleChoices(
   raw: unknown,
   rules: LocalRule[],
-  items: RuleItem[],
+  items: Pick<RuleItem, "id">[],
+  domain: RuleDomain = "messages",
 ) {
-  const parsed = z
+  const { results } = z
     .object({
-      results: z.array(
-        z.object({ id: z.string(), ruleId: z.string().nullable() }),
-      ),
+      results: z.array(selection),
     })
     .parse(raw);
-  const choices = new Map<
-    string,
-    { ruleId: string | null; label: string | null; ruleName: string }
-  >();
-  for (const item of items) {
-    const matches = parsed.results.filter((result) => result.id === item.id);
-    if (matches.length !== 1)
-      throw new Error("The classifier omitted or duplicated an item.");
-    const rule = rules.find(
-      (rule) => rule.enabled && rule.id === matches[0].ruleId,
-    );
-    if (matches[0].ruleId !== null && !rule)
-      throw new Error("The classifier returned an unknown rule.");
-    choices.set(item.id, {
-      ruleId: rule?.id ?? null,
-      label: rule?.action === "label" ? rule.label : null,
-      ruleName: rule?.name ?? "No matching rule",
-    });
-  }
-  return choices;
+  const byId = new Map(results.map((r) => [r.id, r.ruleIds]));
+  if (byId.size !== results.length || results.length !== items.length)
+    throw new Error("The classifier omitted or duplicated an item.");
+  const enabled = rules
+    .filter((r) => r.enabled)
+    .map((rule) => ({
+      ...rule,
+      actions:
+        rule.action === "label"
+          ? [compactLabel(domain, rule), ...(rule.steps ?? [])]
+          : (rule.steps ?? []),
+    }));
+  const known = new Set(enabled.map((r) => r.id));
+  return new Map(
+    items.map((item) => {
+      const ids = byId.get(item.id);
+      if (!ids) throw new Error("The classifier omitted an item.");
+      const hits = new Set(ids);
+      if (hits.size !== ids.length || ids.some((id) => !known.has(id)))
+        throw new Error(
+          "The classifier returned a duplicate or unknown automation.",
+        );
+      // A batch of conditions from the full engine has no actions yet.
+      // Only apply label priority to compact rules that actually have them.
+      const qualifying = enabled.filter(
+        (r) => !r.condition.trim() || hits.has(r.id),
+      );
+      const { chosen } = selectRuleActions(qualifying, () => true, {
+        itemId: item.id,
+      });
+      const matches = qualifying.filter(
+        (r) => !r.actions.length || chosen.has(r.id),
+      );
+      const labels = [
+        ...new Set(
+          matches.flatMap((r) =>
+            r.action === "label" && chosen.get(r.id)?.has(0) ? [r.label] : [],
+          ),
+        ),
+      ];
+      return [
+        item.id,
+        {
+          ruleIds: matches.map((r) => r.id),
+          ruleId: matches[0]?.id ?? null,
+          labels,
+          label: labels[0] ?? null,
+          ruleName:
+            matches.map((r) => r.name).join(" · ") || "No matching automation",
+        },
+      ] as const;
+    }),
+  );
 }

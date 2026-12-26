@@ -43,8 +43,8 @@ export function DecisionModelSection() {
       <ItemContent>
         <ItemTitle>Specialized decision model</ItemTitle>
         <ItemDescription>
-          Use an optional decision model for rule matching and other structured
-          decisions. Falls back to your AI model if unavailable.
+          Use an optional decision model for automation matching and other
+          structured decisions. Falls back to your AI model if unavailable.
         </ItemDescription>
       </ItemContent>
       <ItemActions>

@@ -210,7 +210,7 @@ export const updateDigestItemsAction = actionClient
           });
 
           if (!rule) {
-            logger.error("Rule not found", { ruleId });
+            logger.error("Automation not found", { ruleId });
             return;
           }
 

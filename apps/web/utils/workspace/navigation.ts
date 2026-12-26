@@ -28,20 +28,23 @@ type Destination = {
   global?: boolean;
 };
 
-const mainTabs: Destination[] = [
-  {
-    id: "mail",
+export const workspaceTabs = {
+  mail: {
     name: "Mail",
     icon: MailIcon,
     path: "/mail?accountScope=all&split=all",
   },
-  { id: "messages", name: "Messages", icon: MessagesSquareIcon },
-  { id: "contacts", name: "Contacts", icon: ContactRoundIcon },
-  { id: "calendars", name: "Calendars", icon: CalendarIcon },
-  { id: "todo", name: "Tasks", icon: ListChecksIcon },
-  { id: "notes", name: "Notes", icon: FileTextIcon },
-  { id: "agents", name: "Agents", icon: TerminalSquareIcon },
-];
+  messages: { name: "Messages", icon: MessagesSquareIcon },
+  contacts: { name: "Contacts", icon: ContactRoundIcon },
+  calendars: { name: "Calendars", icon: CalendarIcon },
+  todo: { name: "Tasks", icon: ListChecksIcon },
+  notes: { name: "Notes", icon: FileTextIcon },
+  agents: { name: "Agents", icon: TerminalSquareIcon },
+} satisfies Record<string, Omit<Destination, "id">>;
+
+const mainTabs: Destination[] = Object.entries(workspaceTabs).map(
+  ([id, tab]) => ({ id, ...tab }),
+);
 
 type NavigationOptions = {
   accountId: string;
@@ -60,7 +63,7 @@ export function workspaceNavigation(options: NavigationOptions) {
     ? [...mainTabs, { id: "meetings", name: "Meetings", icon: MicIcon }]
     : mainTabs;
   const tools: Destination[] = [
-    { id: "automation", name: "Rules", icon: SparklesIcon },
+    { id: "automation", name: "Automation", icon: SparklesIcon },
     { id: "usage", name: "Usage", icon: BarChartBigIcon },
     { id: "channels", name: "Channels", icon: MessagesSquareIcon },
   ];
@@ -99,4 +102,10 @@ export function workspaceNavigation(options: NavigationOptions) {
     manageItems: tabs.map(resolve),
     moreItems: tools.map(resolve),
   };
+}
+
+export function workspaceTabName(pathname: string) {
+  const id = pathname.split("/")[2];
+  if (id === "home") return "Home";
+  return mainTabs.find((item) => item.id === id)?.name;
 }

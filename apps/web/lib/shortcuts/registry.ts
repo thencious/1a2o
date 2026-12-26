@@ -30,7 +30,7 @@ export const SHORTCUT_GROUPS = [
   "Triage",
   "View",
   "Compose",
-  "Assistant & rules",
+  "Assistant & automation",
 ] as const;
 
 export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number];

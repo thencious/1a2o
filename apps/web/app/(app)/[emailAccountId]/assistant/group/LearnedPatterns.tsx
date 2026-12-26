@@ -78,9 +78,9 @@ export function LearnedPatternsDialog({
         <DialogHeader>
           <DialogTitle>Learned patterns</DialogTitle>
           <DialogDescription>
-            Learned patterns are patterns that the AI has learned from your
-            email history. When a learned pattern is matched other rules
-            conditions are skipped and this rule is automatically selected.
+            The AI learns patterns from your email history. When a pattern
+            matches, 1a2o selects this automation and skips the other
+            conditions.
           </DialogDescription>
         </DialogHeader>
 

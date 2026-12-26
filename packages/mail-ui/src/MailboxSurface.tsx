@@ -1,5 +1,5 @@
+import { ScrollPreload } from "./ScrollPreload";
 import {
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,7 +11,6 @@ import {
 
 export const MAILBOX_PREFETCH_REMAINING = 8;
 export const MAILBOX_SCROLL_PADDING_PX = 8;
-export const MAILBOX_LOAD_MORE_ROOT_MARGIN = "400px 0px";
 
 export type MailboxThreadListRenderInput<T> = {
   item: T;
@@ -40,7 +39,7 @@ export type MailboxThreadListProps<T> = {
   onOpen: (index: number) => void;
   onToggleSelect: (index: number) => void;
   onSelectRangeTo: (index: number) => void;
-  showLoadMore: boolean;
+  nextPage: string | null | undefined | false;
   isLoadingMore: boolean;
   onLoadMore: () => void;
   listKey: string;
@@ -48,15 +47,11 @@ export type MailboxThreadListProps<T> = {
   scrollClassName?: string;
   listClassName?: string;
   groupHeaderClassName?: string;
-  loadMoreClassName?: string;
   emptyClassName?: string;
   style?: CSSProperties;
   scrollStyle?: CSSProperties;
   listStyle?: CSSProperties;
-  loadMoreStyle?: CSSProperties;
   emptyStyle?: CSSProperties;
-  loadingMoreIndicator?: ReactNode;
-  loadMoreButton?: ReactNode;
 };
 
 export function MailboxThreadList<T>({
@@ -72,7 +67,7 @@ export function MailboxThreadList<T>({
   onOpen,
   onToggleSelect,
   onSelectRangeTo,
-  showLoadMore,
+  nextPage,
   isLoadingMore,
   onLoadMore,
   listKey,
@@ -80,24 +75,14 @@ export function MailboxThreadList<T>({
   scrollClassName = "min-h-0 flex-1 overflow-y-auto overflow-x-hidden",
   listClassName,
   groupHeaderClassName = "bg-muted py-0.5 pr-5 font-normal text-foreground/80 text-xs leading-4",
-  loadMoreClassName = "flex justify-center px-4 py-5",
   emptyClassName = "px-6 py-12 text-center text-muted-foreground text-sm",
   style,
   scrollStyle,
   listStyle,
-  loadMoreStyle,
   emptyStyle,
-  loadingMoreIndicator = "Loading more",
-  loadMoreButton,
 }: MailboxThreadListProps<T>) {
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const focusedRowRef = useRef<HTMLDivElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const prefetchForCount = useRef<number | null>(null);
-  const prefetchListKey = useRef(listKey);
-  const onLoadMoreRef = useRef(onLoadMore);
-  onLoadMoreRef.current = onLoadMore;
-
   const focusedKey = items[focusedIndex]
     ? getKey(items[focusedIndex])
     : undefined;
@@ -113,47 +98,10 @@ export function MailboxThreadList<T>({
     scrollElementIntoContainer(scrollRoot, row);
   }, [focusedIndex, focusedKey, scrollRoot]);
 
-  useEffect(() => {
-    if (prefetchListKey.current !== listKey) {
-      prefetchListKey.current = listKey;
-      prefetchForCount.current = null;
-    }
-    if (
-      !shouldPrefetchMoreItems({
-        hasMore: showLoadMore,
-        isLoadingMore,
-        focusedIndex,
-        itemCount: items.length,
-      })
-    ) {
-      return;
-    }
-    if (prefetchForCount.current === items.length) return;
-    prefetchForCount.current = items.length;
-    onLoadMoreRef.current();
-  }, [focusedIndex, isLoadingMore, listKey, showLoadMore, items.length]);
-
-  useEffect(() => {
-    if (!showLoadMore || !scrollRoot || items.length === 0) return;
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          onLoadMoreRef.current();
-        }
-      },
-      { root: scrollRoot, rootMargin: MAILBOX_LOAD_MORE_ROOT_MARGIN },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [scrollRoot, showLoadMore, items.length]);
-
   return (
     <div className={className} style={style}>
       <div className={scrollClassName} ref={setScrollRoot} style={scrollStyle}>
-        {items.length === 0 && !showLoadMore ? (
+        {items.length === 0 && !nextPage ? (
           <div className={emptyClassName} style={emptyStyle}>
             {emptyMessage}
           </div>
@@ -199,25 +147,18 @@ export function MailboxThreadList<T>({
               ))}
             </div>
 
-            {showLoadMore ? (
-              <div
-                className={loadMoreClassName}
-                ref={sentinelRef}
-                style={loadMoreStyle}
-              >
-                {isLoadingMore ? (
-                  <div aria-live="polite" role="status">
-                    {loadingMoreIndicator}
-                  </div>
-                ) : (
-                  (loadMoreButton ?? (
-                    <button onClick={onLoadMore} type="button">
-                      Load more
-                    </button>
-                  ))
-                )}
-              </div>
-            ) : null}
+            <ScrollPreload
+              key={listKey}
+              next={nextPage}
+              busy={isLoadingMore}
+              eager={shouldPrefetchMoreItems({
+                hasMore: !!nextPage,
+                isLoadingMore,
+                focusedIndex,
+                itemCount: items.length,
+              })}
+              onLoad={onLoadMore}
+            />
           </>
         )}
       </div>

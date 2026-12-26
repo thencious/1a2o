@@ -25,12 +25,12 @@ const API_KEY_SCOPE_METADATA: Record<
     description: "Read aggregated inbox statistics for this inbox.",
   },
   RULES_READ: {
-    label: "Read rules",
-    description: "List and inspect automation rules for this inbox.",
+    label: "Read automations",
+    description: "List and inspect automations for this inbox.",
   },
   RULES_WRITE: {
-    label: "Write rules",
-    description: "Create, update, and delete automation rules for this inbox.",
+    label: "Write automations",
+    description: "Create, update, and delete automations for this inbox.",
   },
   SETTINGS_READ: {
     label: "Read settings",

@@ -123,7 +123,7 @@ export function OrgStats({ organizationId }: { organizationId: string }) {
                 icon={<Mail className="h-4 w-4 text-muted-foreground" />}
               />
               <StatCard
-                title="Rules Executed"
+                title="Automations Executed"
                 value={totalsData.totalRules.toLocaleString()}
                 icon={<Sparkles className="h-4 w-4 text-muted-foreground" />}
               />
@@ -161,10 +161,10 @@ export function OrgStats({ organizationId }: { organizationId: string }) {
             {rulesBucketsData && (
               <BucketChart
                 title="Automation Usage Distribution"
-                description="Number of users by rules executed in selected period"
+                description="Number of users by automations executed in selected period"
                 data={rulesBucketsData}
                 emptyMessage="No automation data yet."
-                unit="rules"
+                unit="automations"
               />
             )}
           </LoadingContent>

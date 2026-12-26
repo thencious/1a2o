@@ -8,12 +8,19 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from "@/components/ui/context-menu";
+import { useAndroidApp, usePhoneAgents } from "@/hooks/useAndroidApp";
+import {
   moveItem,
   applySavedOrder,
   parseSavedOrder,
 } from "@/utils/workspace/item-order";
 
-const storageKey = "zenro:sidebar-tab-order:v1";
+import { SIDEBAR_ORDER_KEY as storageKey } from "@/utils/workspace/sidebar-order";
 const changeEvent = "zenro-sidebar-tab-order";
 const dragType = "application/x-zenro-sidebar-tab";
 
@@ -27,22 +34,19 @@ export function ReorderableSidebarTabs({
     children?: ReactNode;
   }[];
 }) {
-  const raw = useSyncExternalStore(subscribe, snapshot, () => null);
+  const raw = useSyncExternalStore(subscribe, snapshot, () => undefined);
   const savedOrder = useMemo(() => {
-    const ids = parseSavedOrder(raw);
+    const ids = parseSavedOrder(raw ?? null);
     if (!ids.includes("contacts") && ids.includes("messages")) {
       ids.splice(ids.indexOf("messages") + 1, 0, "contacts");
     }
     return ids;
   }, [raw]);
   const [unsaved, setUnsaved] = useState<string[] | null>(null);
-  const android = useSyncExternalStore(
-    subscribePlatform,
-    () => /1a2o-Android\//.test(navigator.userAgent),
-    () => false,
-  );
+  const android = useAndroidApp();
+  const phoneAgents = usePhoneAgents();
   const ordered = applySavedOrder(
-    items.filter((item) => !android || item.id !== "agents"),
+    items.filter((item) => !android || phoneAgents || item.id !== "agents"),
     unsaved ?? savedOrder,
   );
   const [dragging, setDragging] = useState<string | null>(null);
@@ -61,17 +65,47 @@ export function ReorderableSidebarTabs({
     clickAfter.current = Date.now() + 150;
   };
 
+  function move(source: string, targetId: string, side: "before" | "after") {
+    const ids = moveItem(
+      ordered.map((item) => item.id),
+      source,
+      targetId,
+      side,
+    );
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(ids));
+      setUnsaved(null);
+      window.dispatchEvent(new Event(changeEvent));
+    } catch {
+      setUnsaved(ids);
+    }
+    setAnnouncement(
+      `${items.find((item) => item.id === source)?.name ?? source} moved to position ${ids.indexOf(source) + 1}`,
+    );
+  }
+
   return (
     <nav
       data-section-navigation
       data-reorderable-tabs
       aria-label="Main navigation"
-      className="mt-3 flex flex-col gap-px"
+      className="mt-3 flex flex-col gap-px max-lg:order-first max-lg:mt-0 max-lg:mb-3 max-lg:shrink-0"
     >
-      {ordered.map((item) => (
+      {ordered.map((item, index) => (
         <div
           key={item.id}
           data-sidebar-tab={item.id}
+          style={
+            raw === undefined
+              ? {
+                  order: `var(--sidebar-order-${item.id}, 9999)`,
+                  display:
+                    item.id === "agents"
+                      ? "var(--sidebar-agents-display, block)"
+                      : undefined,
+                }
+              : undefined
+          }
           className={`relative ${dragging === item.id ? "opacity-50" : ""}`}
           onDragOver={(event) => {
             if (!activeDrag.current) return;
@@ -101,22 +135,7 @@ export function ReorderableSidebarTabs({
               return;
             event.preventDefault();
             event.stopPropagation();
-            const ids = moveItem(
-              ordered.map((item) => item.id),
-              source,
-              target.id,
-              target.side,
-            );
-            try {
-              localStorage.setItem(storageKey, JSON.stringify(ids));
-              setUnsaved(null);
-              window.dispatchEvent(new Event(changeEvent));
-            } catch {
-              setUnsaved(ids);
-            }
-            setAnnouncement(
-              `${items.find((item) => item.id === source)?.name ?? source} moved to position ${ids.indexOf(source) + 1}`,
-            );
+            move(source, target.id, target.side);
             finish();
           }}
         >
@@ -128,38 +147,62 @@ export function ReorderableSidebarTabs({
               style={target.side === "before" ? { top: -1 } : { bottom: -1 }}
             />
           )}
-          <div
-            data-tab-handle
-            draggable
-            title={`Drag to reorder ${item.name}`}
-            className="cursor-grab select-none active:cursor-grabbing"
-            onPointerDownCapture={(event) => {
-              control.current =
-                item.id !== "tools" &&
-                !!(event.target as Element).closest(
-                  "button,input,select,textarea",
-                );
-            }}
-            onDragStart={(event) => {
-              if (control.current) {
-                event.preventDefault();
-                return;
-              }
-              activeDrag.current = item.id;
-              setDragging(item.id);
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData(dragType, item.id);
-            }}
-            onDragEnd={finish}
-            onClickCapture={(event) => {
-              if (activeDrag.current || Date.now() < clickAfter.current) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
-          >
-            {item.handle}
-          </div>
+          <ContextMenu>
+            <ContextMenuTrigger asChild disabled={!android}>
+              <div
+                data-tab-handle
+                draggable={!android}
+                title={android ? undefined : `Drag to reorder ${item.name}`}
+                className="cursor-grab select-none active:cursor-grabbing"
+                onPointerDownCapture={(event) => {
+                  control.current =
+                    item.id !== "tools" &&
+                    !!(event.target as Element).closest(
+                      "button,input,select,textarea",
+                    );
+                }}
+                onDragStart={(event) => {
+                  if (control.current) {
+                    event.preventDefault();
+                    return;
+                  }
+                  activeDrag.current = item.id;
+                  setDragging(item.id);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData(dragType, item.id);
+                }}
+                onDragEnd={finish}
+                onClickCapture={(event) => {
+                  if (activeDrag.current || Date.now() < clickAfter.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
+                }}
+              >
+                {item.handle}
+              </div>
+            </ContextMenuTrigger>
+            {android && (
+              <ContextMenuContent aria-label={`Reorder ${item.name}`}>
+                <ContextMenuItem
+                  className="min-h-11"
+                  disabled={index === 0}
+                  onSelect={() =>
+                    move(item.id, ordered[index - 1].id, "before")
+                  }
+                >
+                  Move up
+                </ContextMenuItem>
+                <ContextMenuItem
+                  className="min-h-11"
+                  disabled={index === ordered.length - 1}
+                  onSelect={() => move(item.id, ordered[index + 1].id, "after")}
+                >
+                  Move down
+                </ContextMenuItem>
+              </ContextMenuContent>
+            )}
+          </ContextMenu>
           {item.children}
         </div>
       ))}
@@ -187,8 +230,4 @@ function subscribe(listener: () => void) {
     window.removeEventListener("storage", storage);
     window.removeEventListener(changeEvent, listener);
   };
-}
-
-function subscribePlatform() {
-  return () => {};
 }

@@ -64,7 +64,7 @@ export type ThreadReaderProps = {
     bodyLoadFailed?: boolean;
     outgoing: OutgoingThreadMessage[];
     sendOperationIds: Map<string, string>;
-    hasMore: boolean;
+    nextPage: string | null;
     loadingMore: boolean;
     loadMore: () => unknown;
   };
@@ -217,16 +217,6 @@ export function ThreadReader({
       detailSelectionSettled={detailSelectionSettled}
       layout={layout}
       localAvailability={localAvailability}
-      renderLoadMoreButton={({ disabled, loading, onClick }) => (
-        <Button
-          className="mb-4"
-          disabled={disabled}
-          onClick={onClick}
-          variant="outline"
-        >
-          {loading ? "Loading messages…" : "Load older messages"}
-        </Button>
-      )}
       sidePanel={
         senderContext ? (
           <SenderContextPanel
@@ -309,7 +299,7 @@ export function ThreadReader({
           onThreadDiscarded={
             // A partially loaded conversation can look draft-only, so only
             // leave once every message is here to say it is.
-            localAvailability?.hasMore ? undefined : onBackToInbox
+            localAvailability?.nextPage ? undefined : onBackToInbox
           }
           showReplyButton
         />

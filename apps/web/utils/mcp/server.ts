@@ -84,7 +84,7 @@ export async function handleMcpServerRequest(
     { name: `${BRAND_NAME} MCP`, version: "1.0.0" },
     {
       instructions:
-        "Use list_email_accounts when targeting a specific inbox. Search and read tools return mail; create_draft saves a mailbox draft and never sends. Rule and stats tools accept emailAccountId or emailAddress and default to the first linked account.",
+        "Use list_email_accounts when targeting a specific inbox. Search and read tools return mail; create_draft saves a mailbox draft and never sends. Automation and stats tools accept emailAccountId or emailAddress and default to the first linked account.",
     },
   );
 
@@ -208,10 +208,10 @@ export async function handleMcpServerRequest(
   server.registerTool(
     "list_rules",
     {
-      title: "List rules",
-      description: "List automation rules for one inbox account.",
+      title: "List automations",
+      description: "List automations for one inbox account.",
       inputSchema: mcpAccountSelectorShape,
-      annotations: { ...readOnlyAnnotations, title: "List rules" },
+      annotations: { ...readOnlyAnnotations, title: "List automations" },
     },
     runTool("list_rules", "mcp:read", async (args) => {
       const emailAccount = await resolveMcpEmailAccount({
@@ -234,13 +234,13 @@ export async function handleMcpServerRequest(
   server.registerTool(
     "get_rule",
     {
-      title: "Get rule",
-      description: "Get one automation rule by ID for one inbox account.",
+      title: "Get automation",
+      description: "Get one automation by ID for one inbox account.",
       inputSchema: {
         ...mcpAccountSelectorShape,
         id: z.string(),
       },
-      annotations: { ...readOnlyAnnotations, title: "Get rule" },
+      annotations: { ...readOnlyAnnotations, title: "Get automation" },
     },
     runTool("get_rule", "mcp:read", async (args) => {
       const emailAccount = await resolveMcpEmailAccount({
@@ -253,7 +253,7 @@ export async function handleMcpServerRequest(
       });
 
       if (!rule) {
-        throw new Error("Rule not found for the selected email account.");
+        throw new Error("Automation not found for the selected email account.");
       }
 
       return {
@@ -266,13 +266,13 @@ export async function handleMcpServerRequest(
   server.registerTool(
     "create_rule",
     {
-      title: "Create rule",
-      description: "Create an automation rule for one inbox account.",
+      title: "Create automation",
+      description: "Create an automation for one inbox account.",
       inputSchema: {
         ...mcpAccountSelectorShape,
         rule: ruleRequestBodySchema,
       },
-      annotations: { ...ruleWriteAnnotations, title: "Create rule" },
+      annotations: { ...ruleWriteAnnotations, title: "Create automation" },
     },
     runTool("create_rule", "mcp:write", async (args) => {
       const emailAccount = await resolveMcpEmailAccount({
@@ -306,7 +306,7 @@ export async function handleMcpServerRequest(
       });
 
       if (!storedRule) {
-        throw new Error("Created rule could not be loaded.");
+        throw new Error("Created automation could not be loaded.");
       }
 
       return {
@@ -319,14 +319,14 @@ export async function handleMcpServerRequest(
   server.registerTool(
     "update_rule",
     {
-      title: "Update rule",
-      description: "Replace an automation rule for one inbox account.",
+      title: "Update automation",
+      description: "Replace an automation for one inbox account.",
       inputSchema: {
         ...mcpAccountSelectorShape,
         id: z.string(),
         rule: ruleRequestBodySchema,
       },
-      annotations: { ...ruleWriteAnnotations, title: "Update rule" },
+      annotations: { ...ruleWriteAnnotations, title: "Update automation" },
     },
     runTool("update_rule", "mcp:write", async (args) => {
       const emailAccount = await resolveMcpEmailAccount({
@@ -339,7 +339,7 @@ export async function handleMcpServerRequest(
       });
 
       if (!existingRule) {
-        throw new Error("Rule not found for the selected email account.");
+        throw new Error("Automation not found for the selected email account.");
       }
 
       const ruleInput = toRuleWriteInput(
@@ -375,7 +375,7 @@ export async function handleMcpServerRequest(
       });
 
       if (!updatedRule) {
-        throw new Error("Updated rule could not be loaded.");
+        throw new Error("Updated automation could not be loaded.");
       }
 
       return {
@@ -388,13 +388,13 @@ export async function handleMcpServerRequest(
   server.registerTool(
     "delete_rule",
     {
-      title: "Delete rule",
-      description: "Delete an automation rule for one inbox account.",
+      title: "Delete automation",
+      description: "Delete an automation for one inbox account.",
       inputSchema: {
         ...mcpAccountSelectorShape,
         id: z.string(),
       },
-      annotations: { ...destructiveAnnotations, title: "Delete rule" },
+      annotations: { ...destructiveAnnotations, title: "Delete automation" },
     },
     runTool("delete_rule", "mcp:write", async (args) => {
       const emailAccount = await resolveMcpEmailAccount({
@@ -407,7 +407,7 @@ export async function handleMcpServerRequest(
       });
 
       if (!existingRule) {
-        throw new Error("Rule not found for the selected email account.");
+        throw new Error("Automation not found for the selected email account.");
       }
 
       await deleteRule({

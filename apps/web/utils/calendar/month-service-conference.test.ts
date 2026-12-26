@@ -70,6 +70,23 @@ it("does not create an event when Zoom is selected without a configured link", a
   ).rejects.toThrow("Zoom meeting link");
   expect(save).not.toHaveBeenCalled();
 });
+it("returns the same configured Zoom URL saved on a guest-free event", async () => {
+  const result = await saveMonthEvent(
+    "owner",
+    {
+      ...input,
+      conference: "zoom",
+      location: "https://example.org/fake",
+      guests: [],
+    },
+    logger,
+  );
+  expect(result).toMatchObject({
+    id: "created",
+    conferenceUrl: "https://zoom.us/j/123456789",
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+});
 it("does not silently replace Google Meet with a different service on Outlook", async () => {
   calendar.provider = "microsoft";
   await expect(

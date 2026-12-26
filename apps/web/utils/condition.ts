@@ -100,6 +100,18 @@ export function getConditions(rule: RuleConditions) {
   return conditions;
 }
 
+export function setProviderPrompt(
+  conditions: ZodCondition[],
+  instructions: string,
+) {
+  const current = conditions.find((c) => c.type === ConditionType.AI);
+  if (!instructions && conditions.length > 1 && current)
+    return conditions.filter((c) => c !== current);
+  if (current)
+    return conditions.map((c) => (c === current ? { ...c, instructions } : c));
+  return [{ type: ConditionType.AI, instructions }, ...conditions];
+}
+
 export function getConditionTypes(
   rule: RuleConditions,
 ): Record<CoreConditionType, boolean> {

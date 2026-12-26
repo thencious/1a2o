@@ -27,7 +27,7 @@ export function useMessageHistory(
   const { cache } = useSWRConfig();
   const { data: history, mutate } = useSWR<MessageHistory>(
     ["message-history", url, scope],
-    null,
+    { fetcher: undefined },
   );
   const latest = useRef(history);
   useLayoutEffect(() => {
@@ -43,7 +43,7 @@ export function useMessageHistory(
     (signal: AbortSignal, cursor?: string) =>
       read(
         cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url,
-        signal,
+        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       ),
     [read, url],
   );
@@ -109,11 +109,11 @@ export function useMessageHistory(
       const request = new AbortController();
       olderRequest.current = request;
       setLoadingOlder(true);
-      setOlderError("");
       try {
         const page = await readPage(request.signal, cursor);
         if (request.signal.aborted) return;
         const next = nextHistoryCursor(page, current.olderCursors);
+        setOlderError("");
         beforeAppend();
         await mutate(
           (cached) =>

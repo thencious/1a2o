@@ -1,6 +1,6 @@
 "use client";
-import { useId, useState } from "react";
-import { SuggestionInput } from "@/components/SuggestionInput";
+import { actionMailbox } from "@/utils/automation/mail-triggers";
+import { useState } from "react";
 import useSWR from "swr";
 import { useDebounceValue } from "usehooks-ts";
 import { useMessagingChannels } from "@/hooks/useMessagingChannels";
@@ -22,20 +22,29 @@ import {
   getIntegrationToolSpec,
   type IntegrationArgSpec,
 } from "@/utils/mcp/tool-specs";
+import { ActionName } from "@/components/RuleHelp";
 import { RuleDestination, OptionField, field } from "./RuleDestination";
 
 type Props = {
   source: Domain;
+  mailboxId?: string;
   kind: MailOperation;
   action: RuleAction;
   onChange: (action: RuleAction) => void;
 };
 type Change = (fields: Partial<RuleAction>) => void;
 
-export function MailActionFields({ source, kind, action, onChange }: Props) {
+export function MailActionFields({
+  source,
+  kind,
+  action,
+  mailboxId,
+  onChange,
+}: Props) {
   const change: Change = (patch) =>
     onChange({ ...action, approved: undefined, ...patch });
   const target = action.target;
+  const mailbox = actionMailbox(source, action, mailboxId);
   const { body, channel, recipient } = mailFields(kind);
   const input = (
     key: "recipient" | "title" | "cc" | "bcc" | "url",
@@ -72,19 +81,22 @@ export function MailActionFields({ source, kind, action, onChange }: Props) {
           change={change}
         />
       )}
-      {kind === "mail.label" && (
-        <MailLabel account={target} value={action.label} change={change} />
+      {source === "mail" && !mailbox && (channel || kind === "mail.move") && (
+        <p className="text-sm text-muted-foreground">
+          Choose one inbox in Trigger to see its{" "}
+          {channel ? "chat channels" : "folders"}.
+        </p>
       )}
-      {kind === "mail.move" && target && (
+      {kind === "mail.move" && mailbox && (
         <FolderDestination
-          account={target}
+          account={mailbox}
           value={action.folder}
           change={change}
         />
       )}
-      {channel && target && (
+      {channel && mailbox && (
         <ChannelDestination
-          account={target}
+          account={mailbox}
           value={action.channel}
           change={change}
         />
@@ -98,14 +110,29 @@ export function MailActionFields({ source, kind, action, onChange }: Props) {
           <summary className="cursor-pointer text-muted-foreground">
             Cc / Bcc
           </summary>
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 grid min-w-0 gap-3 sm:grid-cols-2 sm:items-end">
             {input("cc", "Cc")}
             {input("bcc", "Bcc")}
           </div>
         </details>
       )}
       {kind === "mail.send" && input("title", "Subject", true)}
-      {(body || kind === "mail.forward") && (
+      {kind === "mail.draftReply" && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!action.threadDraft}
+            onChange={(event) =>
+              change({
+                threadDraft: event.target.checked || undefined,
+                text: event.target.checked ? undefined : "{text}",
+              })
+            }
+          />
+          Draft from the email thread
+        </label>
+      )}
+      {(body || kind === "mail.forward") && !action.threadDraft && (
         <label className="block space-y-1 text-sm font-medium">
           {kind === "mail.forward" ? "Optional note" : "Message"}
           <textarea
@@ -121,32 +148,34 @@ export function MailActionFields({ source, kind, action, onChange }: Props) {
       {kind === "mail.webhook" && input("url", "Webhook URL", true)}
       {kind === "mail.integration" && action.integration && (
         <IntegrationFields
-          account={target}
+          account={mailbox}
           integration={action.integration}
           change={change}
         />
       )}
       {needsApproval(kind) && (
-        <label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
-          <input
-            type="checkbox"
-            className="mt-1 shrink-0"
-            required
-            checked={!!action.approved}
-            onChange={(e) => change({ approved: e.target.checked })}
-          />
-          {kind === "mail.delete"
-            ? "Move the selected email thread to Trash when this rule runs."
-            : kind === "mail.webhook"
-              ? "Send the triggering item’s details to this URL when this rule runs."
-              : `Allow “${actionNames[kind]}” to run immediately for this destination.`}
-        </label>
+        <ActionName action={action} label={actionNames[kind]} className="gap-2">
+          <label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+            <input
+              type="checkbox"
+              className="mt-1 shrink-0"
+              required
+              checked={!!action.approved}
+              onChange={(e) => change({ approved: e.target.checked })}
+            />
+            {kind === "mail.delete"
+              ? "Move the selected email thread to Trash when this automation runs."
+              : kind === "mail.webhook"
+                ? "Send the triggering item’s details to this URL when this automation runs."
+                : `Allow “${actionNames[kind]}” to run immediately for this destination.`}
+          </label>
+        </ActionName>
       )}
     </div>
   );
 }
 
-function useOptions(
+export function useMailTargetOptions(
   account: string | undefined,
   type: "mail" | "labels" | "folders",
   search?: string,
@@ -165,7 +194,12 @@ function EmailDestination({ account, value, change }: OptionProps) {
   const [query, setQuery] = useState("");
   const [search] = useDebounceValue(query.trim(), 350);
   const [savedId] = useState(value);
-  const { data, error } = useOptions(account, "mail", search, savedId);
+  const { data, error } = useMailTargetOptions(
+    account,
+    "mail",
+    search,
+    savedId,
+  );
   return (
     <div className="space-y-1.5">
       <input
@@ -192,7 +226,7 @@ function EmailDestination({ account, value, change }: OptionProps) {
   );
 }
 function FolderDestination({ account, value, change }: OptionProps) {
-  const { data, error } = useOptions(account, "folders");
+  const { data, error } = useMailTargetOptions(account, "folders");
   return (
     <OptionField
       label="Folder"
@@ -201,29 +235,6 @@ function FolderDestination({ account, value, change }: OptionProps) {
       value={value}
       onChange={(folder) => change({ folder })}
     />
-  );
-}
-function MailLabel({
-  account,
-  value,
-  change,
-}: Omit<OptionProps, "account"> & { account?: string }) {
-  const { data } = useOptions(account, "labels");
-  const id = useId();
-  return (
-    <div className="space-y-1 text-sm font-medium">
-      <label htmlFor={id}>Label</label>
-      <SuggestionInput
-        id={id}
-        required
-        className={field}
-        maxLength={250}
-        options={data?.map((o) => ({ id: o.title })) ?? []}
-        value={value ?? ""}
-        placeholder="Choose or create a label"
-        onValueChange={(label) => change({ label })}
-      />
-    </div>
   );
 }
 function ChannelDestination({ account, value, change }: OptionProps) {

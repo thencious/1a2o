@@ -1,5 +1,16 @@
 import type { MonthEvent } from "./month-types";
 
+// Keep rendering and hit testing on the same time scale when the grid
+// stretches beyond its one-pixel-per-minute minimum.
+export function timelinePosition(minutes: number) {
+  return `${(minutes / 1440) * 100}%`;
+}
+export function timelineMinute(
+  y: number,
+  bounds: { top: number; height: number },
+) {
+  return ((y - bounds.top) * 1440) / Math.max(1, bounds.height);
+}
 export function dayEventLayout(events: MonthEvent[], day: Date) {
   const start = new Date(day.getFullYear(), day.getMonth(), day.getDate());
   const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);

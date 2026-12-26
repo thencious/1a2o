@@ -275,7 +275,7 @@ export async function start(command = "ensure", staged) {
   function service(name, command, args, cwd = root, extras = {}) {
     const [out, err] = openServiceLogs(resolve(data, "logs"), name);
     const environment =
-      name === "web" || name === "workspace-sync"
+      name === "web" || name === "workspace-sync" || name === "phone-agents"
         ? { ...webEnvironment, CRON_SECRET: process.env.CRON_SECRET }
         : { ...process.env };
     delete environment.LOCAL_NEXT_BUILD_DIR;
@@ -309,6 +309,9 @@ export async function start(command = "ensure", staged) {
   }
   await Promise.all([ensureDatabase(), ensurePorts(localServers(), service)]);
   const enabled = workers.filter((worker) => {
+    if (worker.name === "phone-agents")
+      return process.env.LOCAL_AGENTS_ENABLED === "true" &&
+        existsSync(resolve(data, "phone-agents/config.enc"));
     if (worker.name === "workspace-sync")
       return existsSync(resolve(data, "sync/config.enc"));
     return worker.name !== "ai-worker" || process.env.OPENROUTER_API_KEY;
@@ -322,7 +325,8 @@ export async function start(command = "ensure", staged) {
     Promise.all(
       enabled.map(async (worker) => {
         const inputs = workerInputs(worker);
-        if (worker.name === "workspace-sync") inputs.hash += proxyKey;
+        if (worker.name === "workspace-sync" || worker.name === "phone-agents")
+          inputs.hash += proxyKey;
         const owner = await existingWorker(
           data,
           worker,

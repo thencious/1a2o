@@ -37,6 +37,7 @@ vi.mock("@/utils/middleware", () => ({
 }));
 vi.mock("@/utils/mobile-pairing/tokens", () => ({
   consumePairingCode: mocks.consume,
+  pairingDeviceId: () => "android-device:sample",
 }));
 vi.mock("@/utils/rate-limit", () => ({
   checkRateLimit: async () => ({ limited: false }),

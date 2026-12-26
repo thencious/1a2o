@@ -3,9 +3,6 @@ package app.oneatwoo;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -15,10 +12,8 @@ import android.os.Build;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
@@ -31,14 +26,13 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONObject;
@@ -57,9 +51,9 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     public static volatile boolean foreground;
-    private static final int BACKGROUND = Color.rgb(23,23,23), PANEL = Color.rgb(39,39,39), TEXT = Color.rgb(229,229,229), MUTED = Color.rgb(163,163,163);
+    private static final int BACKGROUND = Color.rgb(23,23,23), TEXT = Color.rgb(229,229,229), MUTED = Color.rgb(163,163,163);
     private static final int FILE_REQUEST = 41, DOWNLOAD_REQUEST = 42;
-    private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService network = Executors.newFixedThreadPool(2);
     private SharedPreferences preferences;
     private LinearLayout page;
     private FrameLayout content;
@@ -67,16 +61,15 @@ public final class MainActivity extends Activity {
     private View errorOverlay, fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private ProgressBar progress;
-    private EditText serverField, codeField;
-    private TextView setupStatus;
-    private Button connectButton, testButton;
+    private PairingScreen setup;
     private URI server;
     private URI browserOrigin;
     private LoopbackProxy relay;
     private static LoopbackProxy processRelay;
     private static String processRelayServer;
     private String pendingSessionCookie;
-    private WebView workspaceWarmup;
+    private View appBar;
+    private boolean keyboardVisible;
     private String homePath = "/mail";
     private boolean connecting;
     private WorkspaceCache workspaceCache;
@@ -95,7 +88,7 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(BACKGROUND);
         WebView.setWebContentsDebuggingEnabled(false);
         Uri link = getIntent().getData();
-        if (isPairingLink(link)) { showSetup(link); return; }
+        if (PairingScreen.isPairingLink(link)) { showSetup(link); return; }
         String saved = preferences.getString("server", "");
         if (!saved.isEmpty()) {
             try {
@@ -110,110 +103,121 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent);
-        if (isPairingLink(intent.getData())) {showSetup(intent.getData());return;}
-        if(intent.getData()!=null&&"mailto".equalsIgnoreCase(intent.getData().getScheme())&&web!=null){web.loadUrl(browserOrigin.resolve(composePath(intent.getData())).toString());return;}
-        String path=intent.getStringExtra("path");
-        if(path!=null&&web!=null)web.loadUrl(browserOrigin.resolve(safePath(path)).toString());
+        if (PairingScreen.isPairingLink(intent.getData())) {showSetup(intent.getData());return;}
+        if (web == null || setup != null) return;
+        Uri data = intent.getData();
+        String path = intent.getStringExtra("path");
+        if (data != null && "mailto".equalsIgnoreCase(data.getScheme())) {
+            hideError();
+            web.loadUrl(browserOrigin.resolve(composePath(data)).toString());
+        } else if (path != null) {
+            hideError();
+            web.loadUrl(browserOrigin.resolve(safePath(path)).toString());
+            intent.removeExtra("path");
+        } else if (errorOverlay != null) {
+            // Opening the app again after restoring the connection is a retry.
+            reloadWorkspace();
+        }
     }
 
-    private void newPage() {
-        page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setBackgroundColor(BACKGROUND);
+    private LinearLayout newPage() {
+        LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setBackgroundColor(BACKGROUND);
         page.setOnApplyWindowInsetsListener((view,insets)->{
             if(Build.VERSION.SDK_INT>=30){
-                android.graphics.Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                android.graphics.Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
                 view.setPadding(edges.left,edges.top,edges.right,edges.bottom);
+                if (view == this.page) {
+                    keyboardVisible = insets.isVisible(WindowInsets.Type.ime());
+                    updateAppBar();
+                }
             } else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
             return insets;
         });
-        setContentView(page);
+        return page;
     }
 
-    private void showSetup(Uri pairingLink) {
-        if (web != null) { web.destroy(); web = null; }
-        if(workspaceWarmup!=null){workspaceWarmup.destroy();workspaceWarmup=null;}
-        newPage();
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
-        LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(28),dp(34),dp(28),dp(28));
-        scroll.addView(body, new ScrollView.LayoutParams(-1,-2)); page.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
-        ImageView icon = new ImageView(this); icon.setImageResource(app.oneatwoo.R.mipmap.ic_launcher);
-        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(64),dp(64)); iconSize.bottomMargin=dp(22); body.addView(icon,iconSize);
-        body.addView(text("Your workspace, on Android",26,TEXT));
-        addText(body,"Connect to your existing 1a2o installation. Your accounts and data stay together; you do not need to sign in to each service again.",15,MUTED,12);
-        LinearLayout steps = card();
-        addText(steps,"1  Open 1a2o on your computer",16,TEXT,0);
-        addText(steps,"2  Go to Settings \u2192 Android and create a pairing link",16,TEXT,15);
-        addText(steps,"3  Scan the QR with your phone camera, or paste the link below",16,TEXT,15);
-        LinearLayout.LayoutParams stepSize=new LinearLayout.LayoutParams(-1,-2);stepSize.topMargin=dp(24);stepSize.bottomMargin=dp(20);body.addView(steps,stepSize);
-        Button paste=button("Paste pairing link");paste.setOnClickListener(view->pasteLink());body.addView(paste);
-        addText(body,"Server address",13,MUTED,22);
-        serverField=input("https://your-server.example",false);serverField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        serverField.setText(preferences.getString("server",""));body.addView(serverField);
-        addText(body,"Use the address shown on your computer. localhost on your phone refers to this phone, not your computer.",12,MUTED,8);
-        addText(body,"One-time pairing code",13,MUTED,18);
-        codeField=input("Paste the code from 1a2o",true);body.addView(codeField);
-        LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
-        testButton=button("Test connection");connectButton=button("Connect");
-        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,dp(52),1);half.setMargins(0,dp(18),dp(8),0);actions.addView(testButton,half);
-        LinearLayout.LayoutParams halfRight=new LinearLayout.LayoutParams(0,dp(52),1);halfRight.topMargin=dp(18);actions.addView(connectButton,halfRight);body.addView(actions);
-        testButton.setOnClickListener(view->connect(false));connectButton.setOnClickListener(view->connect(true));
-        setupStatus=text("",14,MUTED);LinearLayout.LayoutParams statusSize=new LinearLayout.LayoutParams(-1,-2);statusSize.topMargin=dp(16);body.addView(setupStatus,statusSize);
-        addText(body,"Your computer or server must stay online. For a private-network address, use trusted Wi-Fi or a private VPN. HTTPS is recommended outside your home network.",12,MUTED,18);
-        if (pairingLink != null) applyLink(pairingLink);
+    private void showSetup(Uri link) {
+        if (link != null) getIntent().setData(null);
+        if (connecting) return;
+        if (setup != null) setup.stopCamera();
+        View focus = getCurrentFocus();
+        if (focus != null) getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(focus.getWindowToken(), 0);
+        if (web != null) web.onPause();
+        LinearLayout container = newPage();
+        setup = new PairingScreen(this, new PairingScreen.Listener() {
+            @Override public void agents(Uri link) { openAgents(link); }
+            @Override public void connect(URI chosen, String code, boolean notify) { pair(chosen, code, notify); }
+            @Override public void cancel() {
+                setup.stopCamera();
+                setup = null;
+                if (web != null) {
+                    setContentView(page);
+                    web.onResume();
+                } else if (server == null) {
+                    // An incoming link launched a cold app. Return to the saved workspace.
+                    server = ServerAddress.parse(preferences.getString("server", ""));
+                    homePath = safePath(preferences.getString("home", "/mail"));
+                    showApp(null);
+                } else finish();
+            }
+        }, preferences.getString("server", ""), preferences.getBoolean("backgroundNotifications", false), link);
+        container.addView(setup, new LinearLayout.LayoutParams(-1, -1));
+        setContentView(container);
     }
 
-    private void pasteLink() {
-        ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-        ClipData value=clipboard.getPrimaryClip();
-        if(value==null || value.getItemCount()==0){setupStatus.setText("Copy a pairing link from Settings \u2192 Android first.");return;}
-        CharSequence raw=value.getItemAt(0).coerceToText(this);
-        Uri link=Uri.parse(raw==null?"":raw.toString().trim());
-        if(!isPairingLink(link)){setupStatus.setText("That is not a 1a2o pairing link. You can also enter the server address and code separately.");return;}
-        applyLink(link);
-    }
-
-    private void applyLink(Uri link) {
-        String address=link.getQueryParameter("server"),code=link.getQueryParameter("code");
-        if(address!=null)serverField.setText(address);
-        if(code!=null)codeField.setText(code);
-        setupStatus.setText("Pairing details are ready. Check the server address, then tap Connect.");
-    }
-
-    private static boolean isPairingLink(Uri link) {return link!=null&&"onea2o".equals(link.getScheme())&&"pair".equals(link.getHost());}
-
-    private void connect(boolean pair) {
-        if(connecting)return;
-        final URI chosen;
-        try {chosen=ServerAddress.parse(serverField.getText().toString());}
-        catch(IllegalArgumentException error){setupStatus.setText(error.getMessage());return;}
-        final String code=codeField.getText().toString().trim();
-        if(pair&&code.isEmpty()){setupStatus.setText("Create a pairing code in Settings \u2192 Android on your computer, then paste it here.");codeField.requestFocus();return;}
-        connecting=true;connectButton.setEnabled(false);testButton.setEnabled(false);setupStatus.setText(pair?"Connecting securely to your workspace\u2026":"Checking your server\u2026");
-        network.execute(()->{
+    private void pair(URI chosen, String code, boolean notify) {
+        if (connecting) return;
+        connecting = true;
+        network.execute(() -> {
             try {
-                JSONObject status=request(chosen,"/api/mobile/pair/status",null);
-                if(!"1a2o".equals(status.optString("app")))throw new Exception("This address is not a compatible 1a2o server. Update your computer installation and try again.");
-                if(!pair){runOnUiThread(()->setupStatus.setText("Server found. Enter your pairing code and tap Connect."));return;}
-                JSONObject body=new JSONObject().put("code",code).put("deviceName",Build.MANUFACTURER+" "+Build.MODEL);
-                JSONObject result=request(chosen,"/api/mobile/pair/exchange",body);
-                String cookie=result.optString("cookie");
-                if(cookie.isEmpty()||cookie.length()>32768||cookie.contains("\r")||cookie.contains("\n"))throw new Exception("The server did not return a valid session. Create a new pairing code.");
-                String path=safePath(result.optString("redirectPath","/mail"));
-                runOnUiThread(()->{
-                    CookieManager cookies=CookieManager.getInstance();cookies.setAcceptCookie(true);
-                    cookies.setCookie(chosen.toString(),cookie,accepted->{
-                        if(!accepted){setupStatus.setText("Android could not save the connection. Check the server's HTTPS and cookie configuration.");return;}
-                        cookies.flush();server=chosen;homePath=path;pendingSessionCookie=cookie;
-                        preferences.edit().putString("server",server.toString()).putString("home",homePath).apply();codeField.setText("");showApp(null);offerNotifications();
-                    });
+                JSONObject status = request(chosen, "/api/mobile/pair/status", null);
+                if (!"1a2o".equals(status.optString("app"))) throw new Exception("This is not a 1a2o server. Check its address.");
+                JSONObject body = new JSONObject().put("code", code).put("deviceName", Build.MANUFACTURER + " " + Build.MODEL);
+                JSONObject result = request(chosen, "/api/mobile/pair/exchange", body);
+                String cookie = result.optString("cookie");
+                if (cookie.isEmpty() || cookie.length() > 32768 || cookie.contains("\r") || cookie.contains("\n"))
+                    throw new Exception("The server did not return a valid session. Create a new pairing code.");
+                String path = safePath(result.optString("redirectPath", "/mail"));
+                runOnUiThread(() -> savePairing(chosen, cookie, path, notify));
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    connecting = false;
+                    if (error instanceof javax.net.ssl.SSLException)
+                        setup.error("The server’s HTTPS certificate could not be verified. Check the certificate on your computer.");
+                    else if (error instanceof java.io.IOException)
+                        setup.error("Cannot reach your computer. Check that 1a2o is running and both devices are on the same network.");
+                    else setup.error(error.getMessage() == null ? "Connection failed. Please try again." : error.getMessage());
                 });
-            } catch(Exception error) {
-                String message=error.getMessage();
-                if(error instanceof java.net.ConnectException||error instanceof java.net.SocketTimeoutException||error instanceof java.net.UnknownHostException)
-                    message="Cannot reach your server. Keep 1a2o open on the computer, check the address, and use the same Wi-Fi or private VPN.";
-                if(error instanceof javax.net.ssl.SSLException)message="The server's HTTPS certificate could not be verified. Use a valid certificate; 1a2o does not bypass certificate checks.";
-                final String explanation=message==null?"Connection failed. Please try again.":message;
-                runOnUiThread(()->setupStatus.setText(explanation));
-            } finally {runOnUiThread(()->{connecting=false;connectButton.setEnabled(true);testButton.setEnabled(true);});}
+            }
+        });
+    }
+
+    private void savePairing(URI chosen, String cookie, String path, boolean notify) {
+        if (isDestroyed()) return;
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setCookie(chosen.toString(), cookie, accepted -> {
+            if (isDestroyed()) return;
+            connecting = false;
+            if (!accepted) {
+                setup.error("Android could not save the connection. Check the server’s HTTPS and cookie configuration.");
+                return;
+            }
+            NotificationService.stop(this);
+            setup = null;
+            if (web != null) { web.destroy(); web = null; }
+            localWorkspace = false;
+            errorOverlay = null;
+            server = chosen;
+            homePath = path;
+            pendingSessionCookie = cookie;
+            cookies.flush();
+            preferences.edit().putString("server", server.toString()).putString("home", homePath)
+                    .putBoolean("backgroundNotifications", false).apply();
+            showApp(null);
+            if (notify) requestNotifications();
         });
     }
 
@@ -235,25 +239,45 @@ public final class MainActivity extends Activity {
             if(bytes.length>65536)throw new Exception("The server returned an unexpected response.");
             JSONObject data;
             try {data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));}catch(Exception error){throw new Exception("This address did not return a 1a2o connection response. Check the port and server address.");}
-            if(code<200||code>=300)throw new Exception(data.optString("error","Pairing failed. Create a new code and try again."));
+            if (code == 429) throw new Exception("Too many attempts. Wait a minute and try again.");
+            if (code == 400 || code == 401 || code == 403) throw new Exception("This code is invalid, expired or already used. Create a new pairing code on your computer.");
+            if (code < 200 || code >= 300) throw new Exception("The server could not pair this device. Check the address and try again.");
             return data;
         } finally {connection.disconnect();}
     }
 
     @SuppressWarnings("SetJavaScriptEnabled")
     private void showApp(Bundle savedState) {
-        try {startTransport();}catch(Exception error){showSetup(null);setupStatus.setText("The local browser connection could not start. Its saved port may be in use. Restart this device and try again.");return;}
-        newPage();
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(8),0);
-        TextView title=text("1a2o",16,TEXT);bar.addView(title,new LinearLayout.LayoutParams(0,dp(40),1));title.setGravity(Gravity.CENTER_VERTICAL);
-        Button menu=button("\u22ee");menu.setContentDescription("Connection options");bar.addView(menu,new LinearLayout.LayoutParams(dp(42),dp(40)));menu.setOnClickListener(this::showMenu);
-        page.addView(bar,new LinearLayout.LayoutParams(-1,dp(40)));
+        try {startTransport();}catch(Exception error){showSetup(null);setup.error("The local browser connection could not start. Its saved port may be in use. Restart this device and try again.");return;}
+        page = newPage();
+        keyboardVisible = false;
+        setContentView(page);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), 0, dp(6), 0);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        bar.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView title = text("1a2o", 16, TEXT);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding(dp(9), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, dp(40), 1));
+        ImageButton menu = new ImageButton(this);
+        menu.setImageResource(R.drawable.ic_more_vertical);
+        android.util.TypedValue background = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, background, true);
+        menu.setBackgroundResource(background.resourceId);
+        menu.setContentDescription(getString(R.string.connection_options));
+        menu.setOnClickListener(this::showMenu);
+        bar.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        appBar = bar;
+        page.addView(bar, new LinearLayout.LayoutParams(-1, dp(48)));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);page.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         content=new FrameLayout(this);page.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         web=new WebView(this);web.setBackgroundColor(BACKGROUND);content.addView(web,new FrameLayout.LayoutParams(-1,-1));
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT);
+        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT+" 1a2o-PhoneAgents/1");
         settings.setSupportMultipleWindows(true);settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         workspaceCache=new WorkspaceCache(this,server,CookieManager.getInstance().getCookie(server.toString()));
@@ -261,6 +285,10 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
                 Uri target=request.getUrl();
+                if ("onea2o://agents".equals(target.toString())) {
+                    if (request.isForMainFrame() && request.hasGesture() && view.getUrl()!=null && sameServer(Uri.parse(view.getUrl()))) openAgents(null);
+                    return true;
+                }
                 if(sameServer(target))return false;
                 if(backendUrl(target)){view.loadUrl(LoopbackProxy.mapOrigin(target.toString(),server,browserOrigin));return true;}
                 if(request.isForMainFrame())openExternal(target);
@@ -275,10 +303,36 @@ public final class MainActivity extends Activity {
                 if("http".equalsIgnoreCase(target.getScheme())&&!sameServer(target))return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
                 return null;
             }
-            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){hideError();progress.setVisibility(View.VISIBLE);}
-            @Override public void onPageFinished(WebView view,String url){CookieManager.getInstance().flush();progress.setVisibility(View.GONE);}
-            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame())showError("Your workspace is unavailable","Keep your server online and check your network. Your saved connection is still here.");}
-            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){if(request.isForMainFrame()&&response.getStatusCode()>=500)showError("The server needs a moment","Try again shortly, or check 1a2o on your computer.");}
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (url != null && sameServer(Uri.parse(url)) &&
+                        !"/open-todo-zero/offline.html".equals(Uri.parse(url).getPath())) localWorkspace = false;
+                // Android can deliver onReceivedHttpError *before* onPageStarted
+                // for a fast local 502. Only an explicit navigation dismisses it.
+                if (errorOverlay == null) progress.setVisibility(View.VISIBLE);
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (view != web) return;
+                CookieManager.getInstance().flush();
+                progress.setVisibility(View.GONE);
+                if (errorOverlay != null || localWorkspace || url == null || !sameServer(Uri.parse(url))) return;
+                // A WebView navigation can commit a relay failure without a
+                // main-frame HTTP error callback. Check the document that
+                // actually won the cache/network race. Only return a boolean.
+                String failed = "(() => {const nav=performance.getEntriesByType('navigation')[0];" +
+                        "return !!(nav && nav.responseStatus >= 500) || " +
+                        "(document.contentType === 'text/plain' && document.body.textContent.trim() === " +
+                        JSONObject.quote(LoopbackProxy.UNREACHABLE) + ");})()";
+                view.evaluateJavascript(failed, result -> {
+                    if ("true".equals(result) && !isDestroyed() && web == view && !localWorkspace &&
+                            url.equals(view.getUrl())) showConnectionError();
+                });
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (view == web && request.isForMainFrame()) showConnectionError();
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (view == web && request.isForMainFrame() && response.getStatusCode() >= 500) showConnectionError();
+            }
             @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();showError("HTTPS certificate could not be verified","Check your server's certificate. Certificate errors are never bypassed.");}
         });
         web.setWebChromeClient(new WebChromeClient(){
@@ -296,7 +350,7 @@ public final class MainActivity extends Activity {
                 popup.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){Uri uri=request.getUrl();if(sameServer(uri))web.loadUrl(uri.toString());else openExternal(uri);popup.destroy();return true;}});
                 ((WebView.WebViewTransport)result.obj).setWebView(popup);result.sendToTarget();return true;
             }
-            @Override public void onShowCustomView(View view,CustomViewCallback callback){if(fullscreen!=null){callback.onCustomViewHidden();return;}fullscreen=view;fullscreenCallback=callback;content.addView(view,new FrameLayout.LayoutParams(-1,-1));}
+            @Override public void onShowCustomView(View view,CustomViewCallback callback){if(fullscreen!=null){callback.onCustomViewHidden();return;}fullscreen=view;updateAppBar();fullscreenCallback=callback;content.addView(view,new FrameLayout.LayoutParams(-1,-1));}
             @Override public void onHideCustomView(){closeFullscreen();}
         });
         web.setDownloadListener((url,agent,disposition,mime,length)->download(url,agent,disposition,mime));
@@ -305,7 +359,6 @@ public final class MainActivity extends Activity {
             if(getIntent().getData()!=null&&"mailto".equalsIgnoreCase(getIntent().getData().getScheme()))web.loadUrl(browserOrigin.resolve(composePath(getIntent().getData())).toString());
             else if(notificationPath!=null){web.loadUrl(browserOrigin.resolve(safePath(notificationPath)).toString());getIntent().removeExtra("path");}
             else if(savedState==null||web.restoreState(savedState)==null)web.loadUrl(browserOrigin.resolve(homePath).toString());
-            warmWorkspace();
         };
         if(pendingSessionCookie!=null){String value=pendingSessionCookie;pendingSessionCookie=null;CookieManager.getInstance().setCookie(browserOrigin.toString(),relay.localCookie(value),accepted->{CookieManager.getInstance().flush();if(accepted)load.run();else showError("Could not save the device session","Check the server cookie configuration and pair again.");});}
         else load.run();
@@ -325,32 +378,30 @@ public final class MainActivity extends Activity {
             processRelay=relay;processRelayServer=server.toString();
         }
     }
-    @SuppressWarnings("SetJavaScriptEnabled")
-    private void warmWorkspace() {
-        if(workspaceWarmup!=null)workspaceWarmup.destroy();
-        workspaceWarmup=new WebView(this);
-        workspaceWarmup.getSettings().setJavaScriptEnabled(true);workspaceWarmup.getSettings().setDomStorageEnabled(true);
-        workspaceWarmup.getSettings().setAllowFileAccess(false);workspaceWarmup.getSettings().setAllowContentAccess(false);
-        workspaceWarmup.getSettings().setUserAgentString(workspaceWarmup.getSettings().getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT);
-        workspaceWarmup.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !sameServer(request.getUrl());}
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){return workspaceCache.resource(Uri.parse(LoopbackProxy.mapOrigin(request.getUrl().toString(),browserOrigin,server)),false);}
-        });
-        workspaceWarmup.setAlpha(0);workspaceWarmup.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        content.addView(workspaceWarmup,0,new FrameLayout.LayoutParams(1,1));
-        workspaceWarmup.loadUrl(browserOrigin.resolve("/open-todo-zero/offline.html").toString());
+    private void updateAppBar() {
+        if (appBar != null) appBar.setVisibility(keyboardVisible || fullscreen != null ? View.GONE : View.VISIBLE);
+    }
+
+    private void reloadWorkspace() {
+        hideError();
+        String currentUrl = web.getUrl();
+        if (!localWorkspace && currentUrl != null && sameServer(Uri.parse(currentUrl))) {
+            web.reload();
+        } else {
+            localWorkspace = false;
+            web.loadUrl(browserOrigin.resolve(homePath).toString());
+        }
+    }
+
+    private void openAgents(Uri link) {
+        startActivity(new Intent(this, AgentsActivity.class).setData(link));
     }
 
     private void showMenu(View anchor) {
         PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add("Agents").setOnMenuItemClickListener(item->{openAgents(null);return true;});
         menu.getMenu().add("Reload").setOnMenuItemClickListener(item -> {
-            String currentUrl = web.getUrl();
-            if (!localWorkspace && currentUrl != null && sameServer(Uri.parse(currentUrl))) {
-                web.reload();
-            } else {
-                localWorkspace = false;
-                web.loadUrl(browserOrigin.resolve(homePath).toString());
-            }
+            reloadWorkspace();
             return true;
         });
         menu.getMenu().add("Local Tasks and Notes").setOnMenuItemClickListener(item->{openLocalWorkspace();return true;});
@@ -360,25 +411,38 @@ public final class MainActivity extends Activity {
             else offerNotifications();return true;
         });
         menu.getMenu().add("Open-source licenses").setOnMenuItemClickListener(item->{
-            try(InputStream input=getAssets().open("third_party_notices.txt");ByteArrayOutputStream output=new ByteArrayOutputStream()){
+            try(InputStream input=getAssets().open("third_party_notices.txt");InputStream agents=getAssets().open("agents/notices.txt");ByteArrayOutputStream output=new ByteArrayOutputStream()){
                 byte[] bytes=new byte[4096];int count;while((count=input.read(bytes))!=-1)output.write(bytes,0,count);
+                output.write('\n');while((count=agents.read(bytes))!=-1)output.write(bytes,0,count);
                 new AlertDialog.Builder(this).setTitle("Open-source licenses").setMessage(new String(output.toByteArray(),StandardCharsets.UTF_8)).setPositiveButton("OK",null).show();
             }catch(Exception ignored){}return true;
         });
-        menu.getMenu().add("Pair again or change server").setOnMenuItemClickListener(item->{new AlertDialog.Builder(this).setTitle("Change connection?").setMessage("You will need a new pairing code from Settings \u2192 Android. Your server's data and this device's local Tasks and Notes will stay intact. Sync any pending changes before switching accounts.").setNegativeButton("Cancel",null).setPositiveButton("Continue",(dialog,which)->{NotificationService.stop(this);preferences.edit().putBoolean("backgroundNotifications",false).apply();CookieManager.getInstance().removeAllCookies(ignored->{CookieManager.getInstance().flush();showSetup(null);});}).show();return true;});
+        menu.getMenu().add("Pair again or change server").setOnMenuItemClickListener(item -> {
+            showSetup(null);
+            return true;
+        });
         menu.show();
     }
 
     private void offerNotifications() {
         new AlertDialog.Builder(this).setTitle("Keep up with new messages?")
             .setMessage("1a2o can check your server for new mail, messages, and task reminders while this app is closed. Android will show an ongoing connection notification. This uses some battery and needs your server to stay online.")
-            .setNegativeButton("Not now",null).setPositiveButton("Enable",(dialog,which)->{
-                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},43);
-                else enableNotifications();
-            }).show();
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Enable", (dialog, which) -> requestNotifications()).show();
+    }
+
+    private void requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 43);
+        else enableNotifications();
     }
     private void enableNotifications() {preferences.edit().putBoolean("backgroundNotifications",true).apply();NotificationService.start(this);}
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){super.onRequestPermissionsResult(request,permissions,grants);if(request==43&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)enableNotifications();}
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        boolean granted = grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED;
+        if (request == 43 && granted) enableNotifications();
+        if (request == PairingScreen.CAMERA_REQUEST && setup != null) setup.cameraPermission(granted);
+    }
 
     private void download(String url,String userAgent,String disposition,String mime) {
         if(downloading){Toast.makeText(this,"Another download is in progress.",Toast.LENGTH_SHORT).show();return;}
@@ -475,16 +539,32 @@ public final class MainActivity extends Activity {
     private boolean sameServer(Uri uri) {try{return browserOrigin!=null&&ServerAddress.sameOrigin(browserOrigin,new URI(uri.toString()));}catch(Exception error){return false;}}
     private boolean backendUrl(Uri uri) {try{return server!=null&&ServerAddress.sameOrigin(server,new URI(uri.toString()));}catch(Exception error){return false;}}
     private static String safePath(String path) {return path!=null&&path.startsWith("/")&&!path.startsWith("//")&&!path.contains("\\")?path:"/mail";}
+    private void showConnectionError() {
+        boolean usb = "127.0.0.1".equals(server.getHost()) || "localhost".equalsIgnoreCase(server.getHost());
+        showError("Can’t reach 1a2o", usb
+                ? "Check that 1a2o is running on your computer. If you unplugged this phone, reconnect the USB cable and run Connect 1a2o USB on your computer."
+                : "Check that 1a2o is running and this phone can reach your server. Your pairing is saved.");
+    }
+
     private void showError(String title,String detail) {
         if(errorOverlay!=null)return;
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);box.setPadding(dp(28),dp(28),dp(28),dp(28));box.setBackgroundColor(BACKGROUND);
         box.addView(text(title,22,TEXT));addText(box,detail,15,MUTED,16);
-        Button retry=button("Try again");retry.setOnClickListener(v->{hideError();web.reload();});LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(52));params.topMargin=dp(24);box.addView(retry,params);
-        if(workspaceCache!=null&&workspaceCache.hasOfflineHome()){
-            Button offline=button("Open local Tasks and Notes");offline.setOnClickListener(v->openLocalWorkspace());box.addView(offline,new LinearLayout.LayoutParams(-1,dp(52)));
+        ConnectionUi.addAction(box, "Try again", true, this::reloadWorkspace);
+        ConnectionUi.addAction(box, "Open Agents", false, () -> openAgents(null));
+        if (workspaceCache != null && workspaceCache.hasOfflineHome()) {
+            ConnectionUi.addAction(box, "Open local Tasks and Notes", false, this::openLocalWorkspace);
         }
-        Button setup=button("Connection settings");setup.setOnClickListener(v->showSetup(null));box.addView(setup,new LinearLayout.LayoutParams(-1,dp(52)));
-        errorOverlay=box;content.addView(box,new FrameLayout.LayoutParams(-1,-1));progress.setVisibility(View.GONE);
+        ConnectionUi.addAction(box, "Connection settings", false, () -> showSetup(null));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BACKGROUND);
+        scroll.setClickable(true);
+        scroll.addView(box, new ScrollView.LayoutParams(-1, -2));
+        errorOverlay = scroll;
+        content.addView(scroll, new FrameLayout.LayoutParams(-1,-1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        progress.setVisibility(View.GONE);
     }
     private void openLocalWorkspace() {
         try{
@@ -495,19 +575,47 @@ public final class MainActivity extends Activity {
             web.loadDataWithBaseURL(browserOrigin.resolve("/open-todo-zero/offline.html").toString(),workspaceCache.offlineHome(),"text/html","UTF-8",null);
         }catch(Exception error){Toast.makeText(this,"Could not open the local workspace. Reconnect once to refresh its files.",Toast.LENGTH_LONG).show();}
     }
-    private void hideError(){if(errorOverlay!=null&&content!=null){content.removeView(errorOverlay);errorOverlay=null;}}
-    private void closeFullscreen(){if(fullscreen!=null){content.removeView(fullscreen);fullscreen=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;}}
-    @Override public void onBackPressed(){if(fullscreen!=null){closeFullscreen();return;}if(errorOverlay!=null){hideError();return;}if(web!=null&&web.canGoBack()){web.goBack();return;}super.onBackPressed();}
+    private void hideError() {
+        if (errorOverlay == null || content == null) return;
+        content.removeView(errorOverlay);
+        errorOverlay = null;
+        if (web != null) web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+    private void closeFullscreen(){if(fullscreen!=null){content.removeView(fullscreen);fullscreen=null;updateAppBar();if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;}}
+    @Override public void onBackPressed() {
+        if (setup != null) {
+            if (!setup.back()) super.onBackPressed();
+            return;
+        }
+        if (fullscreen != null) { closeFullscreen(); return; }
+        if (errorOverlay != null) {
+            if (web != null && web.canGoBack()) { hideError(); web.goBack(); }
+            else super.onBackPressed();
+            return;
+        }
+        WebView current = web;
+        if (current == null || current.getUrl() == null || !sameServer(Uri.parse(current.getUrl()))) {
+            navigateBack();
+            return;
+        }
+        // In-panel navigation has no browser history entry. Give the visible view first refusal.
+        current.evaluateJavascript("window.dispatchEvent(new Event('1a2o:back',{cancelable:true}))", unhandled -> {
+            if (!isDestroyed() && current == web && setup == null && !"false".equals(unhandled)) navigateBack();
+        });
+    }
+
+    private void navigateBack() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==DOWNLOAD_REQUEST){if(result==RESULT_OK&&data!=null&&data.getData()!=null)saveDownload(data.getData());else {downloading=false;generatedDownload=null;}return;}if(request==FILE_REQUEST&&filesCallback!=null){ArrayList<Uri> selected=new ArrayList<>();if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)selected.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)selected.add(data.getData());}filesCallback.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));filesCallback=null;}}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);if(web!=null)web.saveState(state);}
-    @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();CookieManager.getInstance().flush();}
-    @Override protected void onResume(){super.onResume();foreground=true;if(web!=null)web.onResume();if(preferences.getBoolean("backgroundNotifications",false)&&server!=null)NotificationService.start(this);}
+    @Override protected void onPause(){super.onPause();if(setup!=null)setup.pause();if(web!=null)web.onPause();CookieManager.getInstance().flush();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(setup!=null)setup.resume();else if(web!=null)web.onResume();if(preferences.getBoolean("backgroundNotifications",false)&&server!=null)NotificationService.start(this);}
     @Override protected void onStop(){foreground=false;super.onStop();}
-    @Override protected void onDestroy(){if(filesCallback!=null)filesCallback.onReceiveValue(null);if(web!=null)web.destroy();if(workspaceWarmup!=null)workspaceWarmup.destroy();network.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(setup!=null)setup.stopCamera();if(filesCallback!=null)filesCallback.onReceiveValue(null);if(web!=null)web.destroy();network.shutdownNow();super.onDestroy();}
     private TextView text(String value,int size,int color){TextView view=new TextView(this);view.setText(value);view.setTextSize(size);view.setTextColor(color);view.setLineSpacing(dp(3),1);return view;}
     private void addText(LinearLayout parent,String value,int size,int color,int margin){TextView view=text(value,size,color);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(margin);parent.addView(view,params);}
-    private LinearLayout card(){LinearLayout view=new LinearLayout(this);view.setOrientation(LinearLayout.VERTICAL);view.setPadding(dp(18),dp(18),dp(18),dp(18));view.setBackgroundColor(PANEL);return view;}
-    private Button button(String label){Button view=new Button(this);view.setText(label);view.setTextColor(TEXT);view.setAllCaps(false);view.setTextSize(14);view.setMinHeight(dp(44));return view;}
-    private EditText input(String hint,boolean secret){EditText view=new EditText(this);view.setSingleLine(true);view.setTextColor(TEXT);view.setHintTextColor(MUTED);view.setHint(hint);view.setTextSize(15);view.setPadding(dp(12),dp(12),dp(12),dp(12));view.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_VARIATION_URI));return view;}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
 }

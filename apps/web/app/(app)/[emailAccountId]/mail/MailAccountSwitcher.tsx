@@ -1,11 +1,12 @@
 "use client";
 
 import { MailAccountSwitcherTrigger } from "@inboxzero/mail-ui/MailAccountSwitcherTrigger";
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckIcon,
-  ChevronsUpDownIcon,
+  ChevronDownIcon,
+  MailsIcon,
   PlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
@@ -20,7 +21,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { RailTooltip } from "@/app/(app)/[emailAccountId]/mail/MailSidebar";
 import {
   Tooltip,
   TooltipContent,
@@ -36,20 +36,18 @@ import {
 import { getMailAccountUrl } from "@/app/(app)/[emailAccountId]/mail/mail-account-url";
 import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
 import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
+import styles from "./mail-toolbar.module.css";
 
 export const MailAccountSwitcher = memo(function MailAccountSwitcher({
   isAllAccounts,
   isDesktopApp,
   onSelectAccount,
   onSelectAll,
-  collapsed = false,
 }: {
   isAllAccounts: boolean;
   isDesktopApp: boolean;
   onSelectAccount: (accountId: string) => void;
   onSelectAll: () => void;
-  /** Icon-only rail: the trigger shrinks to the account avatar. */
-  collapsed?: boolean;
 }) {
   const { data, mutate } = useAccounts();
   const { emailAccount } = useAccount();
@@ -58,53 +56,49 @@ export const MailAccountSwitcher = memo(function MailAccountSwitcher({
     isAllAccounts ? null : emailAccount?.id,
   );
 
-  if (!data) return null;
-
+  const accounts = data?.emailAccounts ?? [];
   const activeLabel = isAllAccounts
     ? "All accounts"
     : emailAccount?.name || emailAccount?.email || "Choose account";
   const activeEmail =
     !isAllAccounts && emailAccount?.name ? emailAccount.email : null;
-  let activeIcon: ReactNode = null;
-  if (isAllAccounts) {
-    activeIcon = <AllAccountsIcon />;
-  } else if (emailAccount) {
-    activeIcon = (
-      <ProfileImage
-        className="size-8"
-        image={emailAccount.image}
-        label={emailAccount.name || emailAccount.email}
-      />
-    );
-  }
 
   return (
-    <div className="mt-2 shrink-0 border-border border-t pt-2">
+    <>
       <DropdownMenu>
-        <RailTooltip label={collapsed ? activeLabel : null}>
-          <DropdownMenuTrigger asChild>
-            <MailAccountSwitcherTrigger
-              icon={activeIcon}
-              indicator={
-                <ChevronsUpDownIcon className="size-4 text-muted-foreground" />
-              }
-              label={activeLabel}
-              email={activeEmail}
-              collapsed={collapsed}
-            />
-          </DropdownMenuTrigger>
-        </RailTooltip>
+        <DropdownMenuTrigger asChild disabled={!data}>
+          <MailAccountSwitcherTrigger
+            className={styles.accountButton}
+            icon={
+              isAllAccounts || !emailAccount ? (
+                <MailsIcon className={styles.allIcon} />
+              ) : (
+                <ProfileImage
+                  className="size-5 shrink-0"
+                  image={emailAccount.image}
+                  label={activeLabel}
+                />
+              )
+            }
+            indicator={
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            }
+            label={activeLabel}
+            email={activeEmail}
+          />
+        </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          className="mail-account-theme w-[--radix-dropdown-menu-trigger-width] min-w-72 rounded-2xl p-2 shadow-xl"
+          collisionPadding={8}
+          className="mail-account-theme w-80 max-w-[calc(100vw-1rem)] rounded-2xl p-2 shadow-xl"
           style={menuTheme}
           // A focused trigger reopens the menu on ArrowUp/ArrowDown, which
           // would swallow mail list navigation after closing the switcher.
           onCloseAutoFocus={(event) => event.preventDefault()}
-          side="top"
+          side="bottom"
           sideOffset={8}
         >
-          {data.emailAccounts.length > 1 ? (
+          {accounts.length > 1 ? (
             <>
               <div className="flex items-stretch gap-1">
                 <DropdownMenuItem
@@ -137,7 +131,7 @@ export const MailAccountSwitcher = memo(function MailAccountSwitcher({
             </>
           ) : null}
           <div className="-mx-2 overflow-hidden">
-            {data.emailAccounts.map((account, index) => (
+            {accounts.map((account, index) => (
               <AccountItem
                 account={account}
                 isActive={!isAllAccounts && account.id === emailAccount?.id}
@@ -167,12 +161,12 @@ export const MailAccountSwitcher = memo(function MailAccountSwitcher({
       </DropdownMenu>
       {isSelectionOpen ? (
         <AllAccountsSelectionDialog
-          emailAccounts={data.emailAccounts}
+          emailAccounts={accounts}
           onClose={() => setIsSelectionOpen(false)}
           onSaved={mutate}
         />
       ) : null}
-    </div>
+    </>
   );
 });
 

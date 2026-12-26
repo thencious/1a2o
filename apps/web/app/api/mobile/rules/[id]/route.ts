@@ -24,7 +24,7 @@ export const PATCH = withEmailAccount(
     }
     if (!result?.data?.rule) {
       return NextResponse.json(
-        { error: "Could not update rule" },
+        { error: "Could not update automation" },
         { status: 500 },
       );
     }

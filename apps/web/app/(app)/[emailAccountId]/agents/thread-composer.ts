@@ -1,5 +1,7 @@
 import {
+  checkpointPrompt,
   loadComposer,
+  pendingPrompt,
   saveComposer,
   repairImportedHint,
   splitLegacyDraft,
@@ -19,6 +21,8 @@ type Editor = { draft: Draft; earlier: string[] };
 type RecordData = Editor & {
   queue: Draft[];
   version?: number;
+  updatedAt?: number;
+  chatEdited?: boolean;
   terminalSignature?: string;
   submittedPrompt?: string;
 };
@@ -34,20 +38,25 @@ const initial = {
 // The terminal owns its live prompt. Both editors share the durable document.
 export class ThreadComposer {
   private document = initial;
-  private listeners = new Set<() => void>();
+  private readonly listeners = new Set<() => void>();
   private loaded?: Promise<void>;
   private native?: string;
   private display?: string;
   private signature = "";
   private repaired?: { original: string; latest: string };
-  private revision = 0;
+  private updatedAt = 0;
+  private input?: { readonly value: string };
+  private idleSave?: ReturnType<typeof setTimeout>;
+  private safetySave?: ReturnType<typeof setTimeout>;
   private observation = 0;
   private submittedPrompt?: string;
   private chatEdited = false;
-  constructor(
-    private id: string,
-    private onError: (message: string) => void,
-  ) {}
+  private readonly id: string;
+  private readonly onError: (message: string) => void;
+  constructor(id: string, onError: (message: string) => void) {
+    this.id = id;
+    this.onError = onError;
+  }
 
   snapshot = () => this.document;
   subscribe = (listener: () => void) => {
@@ -58,9 +67,11 @@ export class ThreadComposer {
   };
 
   load() {
-    return (this.loaded ??= this.restore());
+    this.loaded ??= this.restore();
+    return this.loaded;
   }
   private async restore() {
+    let readFailed = false;
     try {
       const saved = await loadComposer<RecordData>(this.id);
       if (saved) {
@@ -76,6 +87,11 @@ export class ThreadComposer {
           this.repaired = { original: saved.draft.text, latest: repair.latest };
         this.signature =
           text === saved.draft.text ? (saved.terminalSignature ?? "") : "";
+        this.updatedAt = saved.updatedAt ?? 0;
+        // Older records did not remember who last edited the prompt. Prefer
+        // saved text over an unsolicited terminal repaint in that case.
+        this.chatEdited =
+          saved.chatEdited ?? (!!text && !saved.submittedPrompt);
         this.document = {
           ...initial,
           draft: { ...saved.draft, text: repair?.latest ?? text },
@@ -85,7 +101,28 @@ export class ThreadComposer {
         };
       }
     } catch {
+      readFailed = true;
       this.onError("Could not restore the saved agent draft.");
+    }
+    const pending = pendingPrompt(this.id, this.updatedAt);
+    if (pending) {
+      this.updatedAt = pending.updatedAt;
+      this.chatEdited = true;
+      this.submittedPrompt = undefined;
+      const { draft, earlier } = this.document;
+      const files = draft.files.filter((file) =>
+        pending.files.includes(attachmentKey(file)),
+      );
+      if (files.length !== pending.files.length)
+        this.onError(
+          "Draft text recovered. Check the attachments before sending.",
+        );
+      this.document = {
+        ...this.document,
+        draft: { text: pending.text, files },
+        earlier: earlier.filter((text) => text !== pending.text),
+      };
+      if (!readFailed) this.save();
     }
     this.document = { ...this.document, restored: true };
     this.notify();
@@ -95,39 +132,99 @@ export class ThreadComposer {
   }
   private update(change: Partial<typeof initial>) {
     this.document = { ...this.document, ...change };
+    this.updatedAt = Math.max(Date.now(), this.updatedAt + 1);
+    if (this.chatEdited && change.draft) {
+      const saved = checkpointPrompt(this.id, {
+        updatedAt: this.updatedAt,
+        text: change.draft.text,
+        files: change.draft.files.map(attachmentKey),
+      });
+      if (!saved)
+        this.onError(
+          "Draft recovery is unavailable. Allow browser storage before refreshing.",
+        );
+    }
+    this.save();
     this.notify();
-    void this.save(++this.revision).catch(() =>
-      this.onError("Could not save this composer on this device."),
-    );
   }
-  private async save(revision: number) {
-    const signature =
-      this.display === undefined
-        ? this.signature
-        : await terminalDraftSignature(this.display);
-    if (revision !== this.revision) return;
-    this.signature = signature;
+  private save() {
+    const { id, updatedAt } = this;
     const { draft, earlier, queue } = this.document;
-    await saveComposer(this.id, {
-      version: 4,
+    const record: RecordData = {
+      version: 5,
+      updatedAt,
+      chatEdited: this.chatEdited,
       draft,
       earlier,
       queue,
-      terminalSignature: signature,
+      terminalSignature: this.signature,
       submittedPrompt: this.submittedPrompt,
-    });
+    };
+    saveComposer(id, record).then(
+      () => {
+        if (updatedAt === this.updatedAt) pendingPrompt(id, updatedAt);
+      },
+      () => {
+        if (updatedAt === this.updatedAt)
+          this.onError("Could not save this composer on this device.");
+      },
+    );
   }
-  setComposer = (change: (editor: Editor) => Editor) => {
-    const { draft, earlier } = change(this.document);
+  private editDraft(draft: Draft, earlier = this.document.earlier) {
+    ++this.observation;
     this.submittedPrompt = undefined;
     this.chatEdited = true;
     this.update({ draft, earlier });
+  }
+  // The browser owns the text and selection during typing. Only read the
+  // field on a pause, a handoff, or an action that needs the actual draft.
+  stageInput(input: { readonly value: string }) {
+    ++this.observation;
+    this.submittedPrompt = undefined;
+    this.chatEdited = true;
+    this.input = input;
+    clearTimeout(this.idleSave);
+    this.idleSave = setTimeout(this.flushInput, 350);
+    // Bound the recovery window even if the user types without pausing.
+    this.safetySave ??= setTimeout(this.flushInput, 2000);
+  }
+
+  private takeDraft() {
+    const { draft } = this.document;
+    if (!this.input) return draft;
+    const { value } = this.input;
+    this.input = undefined;
+    clearTimeout(this.idleSave);
+    clearTimeout(this.safetySave);
+    this.safetySave = undefined;
+    return { ...draft, text: value };
+  }
+
+  flushInput = () => {
+    if (this.input) this.editDraft(this.takeDraft());
+    return this.document.draft;
   };
-  setDraft = (change: Change<Draft>) =>
-    this.setComposer((current) => ({
-      ...current,
-      draft: typeof change === "function" ? change(current.draft) : change,
-    }));
+
+  setDraft = (change: Change<Draft>) => {
+    const draft = this.takeDraft();
+    this.editDraft(typeof change === "function" ? change(draft) : change);
+  };
+
+  restoreEarlier(text: string) {
+    const { earlier } = this.document;
+    if (!earlier.includes(text)) return;
+    const draft = this.takeDraft();
+    const history = earlier.filter(
+      (value) => value !== text && value !== draft.text,
+    );
+    if (draft.text && draft.text !== text) history.push(draft.text);
+    this.editDraft({ ...draft, text }, history);
+  }
+  discardEarlier(text: string) {
+    this.update({
+      earlier: this.document.earlier.filter((value) => value !== text),
+    });
+  }
   setQueue = (change: Change<Draft[]>) =>
     this.update({
       queue:
@@ -141,12 +238,12 @@ export class ThreadComposer {
     if (!prompt) return;
     ++this.observation;
     this.submittedPrompt = prompt;
-    void this.load().then(() => {
+    this.load().then(() => {
       if (this.submittedPrompt === prompt) this.update({});
     });
   }
   // A replay may arrive before or after IndexedDB, even with Chat editor open.
-  async observe(prompt: string, edited: boolean, display: string) {
+  async observe(prompt: string, userEdited: boolean, display: string) {
     const observation = ++this.observation;
     await this.load();
     if (observation !== this.observation) return;
@@ -154,25 +251,27 @@ export class ThreadComposer {
     // CLI paints its next prompt. That repaint does not consume the submit.
     const afterSubmit = this.submittedPrompt !== undefined;
     if (afterSubmit && prompt === this.submittedPrompt) return;
-    if (afterSubmit) {
-      this.submittedPrompt = undefined;
-      edited = true;
-    }
+    if (afterSubmit) this.submittedPrompt = undefined;
+    const edited = afterSubmit || userEdited;
     if (
       (!prompt && !edited) ||
-      (!afterSubmit && this.native === prompt && this.display === display)
+      (!edited && this.native === prompt && this.display === display)
     )
       return;
     const previous = this.native;
+    const signature =
+      this.display === display
+        ? this.signature
+        : await terminalDraftSignature(display);
     const known =
-      previous === undefined &&
-      this.signature &&
-      (await terminalDraftSignature(display)) === this.signature;
+      previous === undefined && this.signature && signature === this.signature;
     if (observation !== this.observation) return;
     this.native = prompt;
     this.display = display;
+    this.signature = signature;
+    if (edited) this.flushInput();
     const { draft, earlier } = this.document;
-    if ((!afterSubmit && known) || draft.text === prompt) {
+    if ((!edited && known) || draft.text === prompt) {
       if (afterSubmit) this.update({});
       return;
     }
@@ -181,7 +280,8 @@ export class ThreadComposer {
     // Keep the original spacing when the CLI replays a soft-wrapped draft.
     if (!edited && draft.text.replace(/\s/g, "") === text.replace(/\s/g, ""))
       return;
-    const preserveChat = !edited && this.chatEdited;
+    if (edited) this.chatEdited = false;
+    const preserveChat = this.chatEdited;
     const active = preserveChat ? draft.text : text;
     const alternative = preserveChat ? text : draft.text;
     const history = earlier.filter((value) => value !== active);
@@ -193,7 +293,15 @@ export class ThreadComposer {
       !history.includes(alternative)
     )
       history.push(alternative);
-    this.update({ draft: { ...draft, text: active }, earlier: history });
-    if (edited) this.chatEdited = false;
+    if (preserveChat) {
+      if (history.length !== earlier.length) this.update({ earlier: history });
+    } else {
+      this.update({ draft: { ...draft, text: active }, earlier: history });
+    }
   }
+}
+
+// Never restore an unrelated, previously attached file by name alone.
+function attachmentKey({ kind, name, path, file }: Attachment) {
+  return JSON.stringify([kind, name, path, file?.size, file?.lastModified]);
 }

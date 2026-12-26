@@ -334,7 +334,7 @@ const plusTier: Tier = {
     {
       text: "Email digests",
       tooltip:
-        "Group emails from selected rules into a scheduled summary instead of reading each message individually.",
+        "Group emails from selected automations into a scheduled summary instead of reading each message individually.",
     },
     {
       text: "Auto-file attachments",

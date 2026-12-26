@@ -1,3 +1,7 @@
+import {
+  captureEditorEvent,
+  type EditorBookmark,
+} from "../automation/field-output";
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { redo, undo } from "@codemirror/commands";
@@ -14,6 +18,12 @@ import "../../vendor/obsidian-editor/src/obsidian/inlineTitle.css";
 import "../../vendor/obsidian-editor/src/obsidian/linkFixes.css";
 import "../../vendor/obsidian-editor/src/obsidian/math.css";
 import { createEditorToolbar } from "./toolbar";
+import { showTablePicker } from "./table-picker";
+import {
+  clipboardRows,
+  insertTable,
+  openCellMenu,
+} from "../../vendor/obsidian-editor/src/table-widget";
 import "./host.css";
 
 declare global {
@@ -51,15 +61,100 @@ class WorkspaceMarkdownEditor {
     options.el.replaceChildren(frame);
     this.view = new EditorView({ parent: main, state: this.state("") });
     this.view.dom.dataset.empty = "true";
+    // Use the complete Markdown document and CodeMirror's own undo history,
+    // even when only a small portion of the note is rendered in the DOM.
+    this.view.contentDOM.addEventListener(captureEditorEvent, (event) => {
+      const { view } = this;
+      const {
+        doc,
+        selection: {
+          main: { from, to },
+        },
+      } = view.state;
+      const replace = (start: number, text: string) => {
+        if (view.state.doc !== doc || view.state.readOnly) return false;
+        view.dispatch({
+          changes: { from: start, to, insert: text },
+          selection: { anchor: start + text.length },
+          userEvent: "input",
+        });
+        return true;
+      };
+      const bookmark: EditorBookmark = {
+        input: doc.sliceString(0, Math.min(doc.length, 16_000)),
+        selection: doc.sliceString(from, to),
+        insert: (text) => replace(from, text),
+        removeLine: (text) =>
+          from === to &&
+          from >= text.length &&
+          doc.sliceString(from - text.length, from) === text &&
+          replace(from - text.length, ""),
+      };
+      (event as CustomEvent).detail.bookmark = bookmark;
+    });
     this.view.contentDOM.setAttribute(
       "aria-label",
       options.label ?? "Note text",
+    );
+    const tableTool =
+      this.toolbar.querySelector<HTMLButtonElement>(".editor-tool.table")!;
+    const highlightTable = (inside: boolean) => {
+      tableTool.title = inside ? "Table options" : "Insert table";
+      tableTool.setAttribute("aria-label", tableTool.title);
+      tableTool.classList.toggle("in-table", inside);
+      for (const tool of this.toolbar.querySelectorAll<HTMLButtonElement>(
+        ".heading,.ul,.ol,.task,.quote",
+      )) {
+        tool.disabled = inside;
+      }
+    };
+    main.addEventListener("focusin", (event) => {
+      if (event.target instanceof Element)
+        highlightTable(!!event.target.closest(".cm-atomic-table-cell-source"));
+    });
+    main.addEventListener("focusout", (event) => {
+      if (
+        !(event.relatedTarget instanceof Node) ||
+        !main.contains(event.relatedTarget)
+      )
+        highlightTable(false);
+    });
+    main.addEventListener(
+      "paste",
+      (event) => {
+        if (
+          this.source ||
+          event.target !== this.view.contentDOM ||
+          !this.view.state.selection.main.empty
+        )
+          return;
+        const text = event.clipboardData?.getData("text/plain");
+        if (!text?.includes("\t") || !text.trim().includes("\n")) return;
+        if (
+          this.view.state.doc
+            .lineAt(this.view.state.selection.main.to)
+            .text.trim()
+        )
+          return;
+        const rows = clipboardRows(text);
+        if (
+          rows.length < 2 ||
+          rows[0].length < 2 ||
+          rows.some((row) => row.length !== rows[0].length)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        insertTable(this.view, rows, false);
+      },
+      true,
     );
     main.addEventListener(
       "keydown",
       (event) => {
         if (
           event.ctrlKey &&
+          event.target === this.view.contentDOM &&
           !event.shiftKey &&
           !event.altKey &&
           !event.isComposing &&
@@ -336,6 +431,47 @@ class WorkspaceMarkdownEditor {
     if (command === "redo") return redo(this.view);
     const { from, to } = this.view.state.selection.main;
     const doc = this.view.state.doc;
+    const active = document.activeElement;
+    const cell =
+      active instanceof HTMLElement &&
+      this.view.dom.contains(active) &&
+      active.matches(".cm-atomic-table-cell-source")
+        ? active
+        : null;
+    if (command === "table") {
+      const tool =
+        this.toolbar.querySelector<HTMLElement>(".editor-tool.table")!;
+      const rect = tool.getBoundingClientRect();
+      if (cell?.parentElement)
+        openCellMenu(this.view, cell.parentElement, rect.left, rect.bottom + 4);
+      else
+        showTablePicker(
+          this.view,
+          this.popover("Insert table"),
+          tool,
+          this.source,
+        );
+      return;
+    }
+    const selection = cell && window.getSelection();
+    const cellRange = selection?.rangeCount
+      ? selection.getRangeAt(0).cloneRange()
+      : null;
+    const updateCell = (text: string) => {
+      if (
+        !cell ||
+        !cellRange ||
+        !cell.isConnected ||
+        !cell.contains(cellRange.commonAncestorContainer)
+      )
+        return;
+      cell.focus();
+      cellRange.deleteContents();
+      const node = document.createTextNode(text);
+      cellRange.insertNode(node);
+      selection?.collapse(node, text.length);
+      cell.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    };
     if (command === "heading") {
       const menu = this.popover("Headings");
       for (let level = 1; level <= 6; level++) {
@@ -355,7 +491,7 @@ class WorkspaceMarkdownEditor {
       const popup = this.popover("Insert link");
       const form = document.createElement("form");
       const label = document.createElement("input");
-      label.value = doc.sliceString(from, to);
+      label.value = cellRange?.toString() ?? doc.sliceString(from, to);
       label.placeholder = "Link text";
       label.setAttribute("aria-label", "Link text");
       const url = document.createElement("input");
@@ -370,15 +506,13 @@ class WorkspaceMarkdownEditor {
       popup.append(form);
       form.onsubmit = (event) => {
         event.preventDefault();
+        const insert = `[${(label.value || url.value).replace(/[[\]]/g, "\\$&")}](${url.value.replace(/\)/g, "%29")})`;
+        popup.hidePopover();
+        if (cell) return updateCell(insert);
         this.view.dispatch({
-          changes: {
-            from,
-            to,
-            insert: `[${(label.value || url.value).replace(/[[\]]/g, "\\$&")}](${url.value.replace(/\)/g, "%29")})`,
-          },
+          changes: { from, to, insert },
           userEvent: "input",
         });
-        popup.hidePopover();
         this.view.focus();
       };
       popup.showPopover();
@@ -396,6 +530,11 @@ class WorkspaceMarkdownEditor {
     };
     if (inline[command]) {
       const marker = inline[command];
+      if (cell) {
+        const value = cellRange?.toString() || cell.textContent || "";
+        if (cellRange?.collapsed) cellRange.selectNodeContents(cell);
+        return updateCell(marker + value + marker);
+      }
       insert = marker + insert + marker;
       caret = marker.length;
     } else {

@@ -24,7 +24,7 @@ async function getRule({
     },
   });
 
-  if (!rule) throw new SafeError("Rule not found");
+  if (!rule) throw new SafeError("Automation not found");
 
   const ruleWithActions = {
     ...rule,
@@ -66,7 +66,7 @@ export const GET = withEmailAccount(
     const emailAccountId = request.auth.emailAccountId;
 
     const { id } = await params;
-    if (!id) return NextResponse.json({ error: "Missing rule id" });
+    if (!id) return NextResponse.json({ error: "Missing automation id" });
 
     const result = await getRule({ ruleId: id, emailAccountId });
 

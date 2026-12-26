@@ -100,7 +100,7 @@ const softwareApplication: SoftwareApplication = {
     "Markdown notes",
     "Contact management",
     "AI assistants and scheduled agents",
-    "Cross-tab automation rules",
+    "Cross-tab automation",
   ],
   offers: subscriptionOffers(),
   publisher: { "@id": organizationId },

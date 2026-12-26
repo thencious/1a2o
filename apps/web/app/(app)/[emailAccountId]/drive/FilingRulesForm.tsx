@@ -67,11 +67,11 @@ function FilingRulesFormContent({
 
       if (result?.serverError) {
         toastError({
-          title: "Error saving rules",
+          title: "Error saving automations",
           description: result.serverError,
         });
       } else {
-        toastSuccess({ description: "Filing rules saved" });
+        toastSuccess({ description: "Filing automations saved" });
         mutateEmail();
       }
     },
@@ -81,7 +81,7 @@ function FilingRulesFormContent({
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle>Filing rules</CardTitle>
+        <CardTitle>Filing automations</CardTitle>
         <CardDescription>How should we organize your files?</CardDescription>
       </CardHeader>
       <CardContent>

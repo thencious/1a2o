@@ -1,3 +1,4 @@
+import { hasIncomingWorkflows } from "@/utils/automation/workspace-store";
 import prisma from "@/utils/prisma";
 import { createEmailProvider } from "@/utils/email/provider";
 import { runRules } from "@/utils/ai/choose-rule/run-rules";
@@ -47,8 +48,11 @@ export async function bulkProcessInboxEmails({
       return;
     }
 
-    if (rules.length === 0) {
-      logger.info("No rules found");
+    if (
+      rules.length === 0 &&
+      !(await hasIncomingWorkflows(emailAccount.userId, emailAccount.id))
+    ) {
+      logger.info("No automations found");
       return;
     }
 

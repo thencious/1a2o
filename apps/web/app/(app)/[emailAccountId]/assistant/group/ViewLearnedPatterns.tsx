@@ -239,8 +239,8 @@ function GroupItems({
       <GroupItemList
         title={
           <div className="flex items-center gap-x-1.5">
-            When these patterns are encountered, the rule will automatically
-            match:
+            When these patterns are encountered, the automation will
+            automatically match:
           </div>
         }
         items={groupedByStatus.include || []}
@@ -250,7 +250,8 @@ function GroupItems({
         <GroupItemList
           title={
             <div className="flex items-center gap-x-1.5">
-              When these patterns are encountered, the rule will never match:
+              When these patterns are encountered, the automation will never
+              match:
             </div>
           }
           items={groupedByStatus.exclude || []}

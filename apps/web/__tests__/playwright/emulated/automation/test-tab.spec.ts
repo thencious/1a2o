@@ -99,7 +99,7 @@ test("preserves search, custom email, and Apply workspace state", async ({
     });
   }).toPass({ timeout: 30_000 });
   await expect(
-    page.getByText("Run your rules on previous emails", { exact: true }),
+    page.getByText("Run your automations on previous emails", { exact: true }),
   ).toBeVisible();
 
   await page.reload();

@@ -66,6 +66,7 @@ import {
   partialUpdateRule,
   replaceRuleWithResolvedActions,
   setRuleEnabled,
+  setColdEmailSetting,
   setRuleRunOnThreads,
   updateRule,
   updateRuleActions,
@@ -200,7 +201,7 @@ describe("outbound action guardrails", () => {
         logger,
       }),
     ).rejects.toThrow(
-      'Cannot create this rule because it overlaps the existing "Existing sender rule" rule',
+      'Cannot create this automation because it overlaps the existing "Existing sender rule" automation',
     );
 
     expect(prisma.rule.create).not.toHaveBeenCalled();
@@ -310,7 +311,7 @@ describe("outbound action guardrails", () => {
         emailAccountId: EMAIL_ACCOUNT_ID,
         logger,
       }),
-    ).rejects.toThrow("Rule not found");
+    ).rejects.toThrow("Automation not found");
 
     expect(prisma.rule.update).not.toHaveBeenCalled();
   });
@@ -646,6 +647,67 @@ describe("updateRuleActions", () => {
         },
       }),
     );
+  });
+});
+
+describe("cold email shortcuts", () => {
+  beforeEach(resetRuleMocks);
+
+  it.each([
+    ["label", false, "enabled_updated"],
+    ["archive", true, "actions_updated"],
+    ["archive", false, "actions_updated"],
+  ] as const)("edits only %s (%s) and records it on the existing rule", async (setting, enabled, triggerType) => {
+    const updatedAt = new Date("2026-10-01T00:00:00Z");
+    prisma.rule.update.mockResolvedValue({
+      id: RULE_ID,
+      actions: [],
+      group: null,
+    } as never);
+    await setColdEmailSetting({
+      ruleId: RULE_ID,
+      emailAccountId: EMAIL_ACCOUNT_ID,
+      updatedAt,
+      setting,
+      enabled,
+    });
+    const { where, data } = prisma.rule.update.mock.calls[0][0];
+    expect(where).toMatchObject({
+      id: RULE_ID,
+      emailAccountId: EMAIL_ACCOUNT_ID,
+      AND: {
+        updatedAt,
+        organizationRuleId: null,
+        systemType: "COLD_EMAIL",
+        actions: {
+          some: { type: "LABEL" },
+          every: { type: { in: ["LABEL", "ARCHIVE"] }, delayInMinutes: null },
+        },
+      },
+    });
+    if (setting === "label") {
+      expect(data).toEqual({ enabled });
+    } else {
+      expect(data).toEqual({
+        updatedAt: expect.any(Date),
+        actions: enabled
+          ? {
+              createMany: {
+                data: [expect.objectContaining({ type: "ARCHIVE" })],
+              },
+            }
+          : { deleteMany: { type: "ARCHIVE" } },
+      });
+      if (enabled)
+        expect(where.AND).toMatchObject({
+          enabled: true,
+          actions: { none: { type: "ARCHIVE" } },
+        });
+    }
+    expect(createRuleHistoryMock).toHaveBeenCalledWith({
+      rule: expect.objectContaining({ id: RULE_ID }),
+      triggerType,
+    });
   });
 });
 

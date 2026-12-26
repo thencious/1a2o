@@ -3,10 +3,7 @@ import type { Logger } from "@/utils/logger";
 import { GroupItemSource, GroupItemType } from "@/generated/prisma/enums";
 import { isDuplicateError } from "@/utils/prisma-helpers";
 import { findMatchingGroupItem } from "@/utils/group/find-matching-group";
-import {
-  normalizeGroupItemValue,
-  saveGroupItem,
-} from "@/utils/group/group-item";
+import { senderValue, saveGroupItem } from "@/utils/group/group-item";
 
 /**
  * Saves a learned pattern for a rule
@@ -40,7 +37,7 @@ export async function saveLearnedPattern({
   });
 
   if (!rule) {
-    logger.error("Rule not found", { ruleId });
+    logger.error("Automation not found", { ruleId });
     return;
   }
 
@@ -82,7 +79,7 @@ export async function removeAiLearnedPattern({
     where: {
       group: { emailAccountId, rule: { is: { id: ruleId } } },
       type: GroupItemType.FROM,
-      value: normalizeGroupItemValue(from),
+      value: senderValue(from),
       source: GroupItemSource.AI,
       exclude: false,
     },
@@ -148,8 +145,8 @@ export async function saveLearnedPatterns({
   });
 
   if (!rule) {
-    logger.error("Rule not found", { emailAccountId, ruleName });
-    return { error: "Rule not found" };
+    logger.error("Automation not found", { emailAccountId, ruleName });
+    return { error: "Automation not found" };
   }
 
   let groupId: string;

@@ -1,4 +1,7 @@
 "use client";
+
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
+import { toastError } from "@/components/Toast";
 import { RuleDraftStrip } from "@/components/RuleDraftStrip";
 import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import {
@@ -8,34 +11,51 @@ import {
   useRef,
   useState,
   type HTMLAttributes,
+  type CSSProperties,
 } from "react";
 import useSWR from "swr";
 import {
+  ArrowUpRight,
+  ChevronDown,
   Clock3,
   MessageSquare,
   Minimize2,
   Plus,
   RefreshCw,
-  Search,
   Terminal,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FileDropHint, useFileDrop } from "@/components/FileDropHint";
 import { getInboxZeroDesktopApp } from "@/utils/desktop-app";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { command, type AgentConnection } from "./agent-command";
+import { AgentTitle } from "@/components/agents/AgentTitle";
+import {
+  command,
+  renameFromTerminal,
+  type AgentConnection,
+} from "./agent-command";
+import {
+  editorChoice,
+  expandedPanel,
+  panelKey,
+  recall,
+  remember,
+} from "./reading-position";
+import { useAgentInputFocus } from "./useAgentInputFocus";
 import {
   parseSavedOrder,
   applySavedOrder,
@@ -47,19 +67,15 @@ import {
   useDefaultAgentEditor,
   type AgentEditor,
 } from "@/hooks/useWorkspaceViewDefaults";
-import { CloseScheduler, ScheduleDrafts } from "./AgentScheduleCard";
+import { ScheduleDrafts } from "./AgentScheduleCard";
+import { AgentViews, AgentScheduler, CompactScheduler } from "./AgentScheduler";
 import {
-  AgentViews,
-  AgentScheduler,
-  CompactScheduler,
-  NewSchedule,
-} from "./AgentScheduler";
-import {
-  scheduledCalls,
+  scheduleEntries,
   type ScheduledCall,
   type ModelChoice,
 } from "./agent-schedules";
 import scheduleStyles from "./agent-schedule.module.css";
+import workspaceStyles from "./agents-workspace.module.css";
 import dynamic from "next/dynamic";
 
 import type {
@@ -68,31 +84,114 @@ import type {
   AgentsState,
   AgentsMetadata,
 } from "@/utils/agents/types";
-import { AgentTerminal, type AgentTerminalHandle } from "./AgentTerminal";
+import { useAgentPictures, type AgentPictures } from "./AgentAvatar";
+import {
+  lastAgentPanel,
+  type AgentPointer,
+  pickerAgents,
+  resolveConversations,
+  withConversationName,
+  type PickerAgent,
+} from "./agent-identity";
+import { AgentStatus, agentStatusColors } from "./AgentStatus";
+import { AgentPicker } from "./AgentPicker";
+import { AgentPreloads, type AgentPreparation } from "./agent-preload";
+import {
+  AgentTerminal,
+  loadTerminal,
+  type AgentTerminalHandle,
+} from "./AgentTerminal";
 
-const AgentConversation = dynamic(
-  () =>
-    import("./AgentConversation").then((module) => module.AgentConversation),
-  { ssr: false },
-);
+const loadConversation = () =>
+  import("./AgentConversation").then((module) => module.AgentConversation);
+const AgentConversation = dynamic(loadConversation, { ssr: false });
 
 const AGENT_PANEL_ORDER_KEY = "zenro:agent-panel-order:v1";
+const LAST_PANEL_KEY = "1a2o:last-agent:v1";
 const readAgents = uncachedJsonReader("Could not load Agents.");
+// Retained workspaces share the same desktop host and SWR state.
+const preloads = new AgentPreloads();
 
-export function AgentsWorkspace() {
-  const { data, error, mutate } = useSWR<AgentsState>(
+// Both pickers open a saved or fresh agent through the same host operations.
+// Add agent can supply the empty panel it started while the picker was open.
+async function openAgentPanel(chatId?: string, prepared?: AgentPanel) {
+  if (!chatId) return prepared ?? command<AgentPanel>({ op: "prepare" });
+  const panel = prepared ?? (await command<AgentPanel>({ op: "add" }));
+  try {
+    return await command<AgentPanel>({
+      op: "configure",
+      id: panel.id,
+      settings: { chat_id: chatId },
+    });
+  } catch (error) {
+    await command({ op: "remove", id: panel.id }).catch(() => {});
+    throw error;
+  }
+}
+
+export function AgentsWorkspace({
+  onOpenAgents,
+}: {
+  onOpenAgents?: () => void;
+} = {}) {
+  const compact = !!onOpenAgents;
+  const [initialPanel] = useState<AgentPointer | undefined>(() => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem(LAST_PANEL_KEY) ?? "null") ?? undefined
+      );
+    } catch {
+      return;
+    }
+  });
+  const lastPanel = useRef(initialPanel);
+  const [visited, setVisited] = useState(() => new Set<string>());
+  const openedGrid = useRef(!compact);
+  useEffect(() => {
+    if (!compact) openedGrid.current = true;
+  }, [compact]);
+  const rememberPanel = useCallback(({ id, chat_id }: AgentPointer) => {
+    if (lastPanel.current?.id === id && lastPanel.current?.chat_id === chat_id)
+      return;
+    lastPanel.current = { id, chat_id };
+    try {
+      localStorage.setItem(LAST_PANEL_KEY, JSON.stringify(lastPanel.current));
+    } catch {}
+  }, []);
+  const pictures = useAgentPictures();
+  const [defaultEditor] = useDefaultAgentEditor();
+  const {
+    data: state,
+    error,
+    mutate,
+  } = useSWR<AgentsState>(
     "/api/user/agents",
-    readAgents<AgentsState>,
-    { refreshInterval: 2000, revalidateOnFocus: true },
+    (url: string) => preloads.read(() => readAgents<AgentsState>(url)),
+    {
+      refreshInterval: 2000,
+      revalidateOnFocus: true,
+    },
   );
   const {
-    data: metadata,
+    data: catalog,
     error: metadataError,
     mutate: refreshMetadata,
   } = useSWR<AgentsMetadata>(
     "/api/user/agents/metadata",
     readAgents<AgentsMetadata>,
     { refreshInterval: 15_000, revalidateOnFocus: true },
+  );
+  const { data, metadata } = useMemo(
+    () => resolveConversations(state, catalog),
+    [state, catalog],
+  );
+  const onRename = useCallback(
+    (threadId: string, title: string) => {
+      mutate((current) => withConversationName(current, threadId, title), {
+        revalidate: false,
+      });
+    },
+    [mutate],
   );
   const [panelOrder, setPanelOrder] = useState<string[]>(() => {
     try {
@@ -102,89 +201,127 @@ export function AgentsWorkspace() {
     }
   });
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(
+    () => recall("expanded", expandedPanel) ?? null,
+  );
+  useEffect(() => {
+    remember("expanded", expandedId);
+  }, [expandedId]);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragFromControl = useRef(false);
   const [failure, setFailure] = useState("");
   const [adding, setAdding] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [schedulerOpen, setSchedulerOpen] = useState(false);
+  const [warming, setWarming] = useState<AgentPanel>();
+  const [schedulerSelected, setSchedulerSelected] = useState(false);
+  const [homeScheduler, setHomeScheduler] = useState(false);
+  const schedulerOpen = compact ? homeScheduler : schedulerSelected;
+  const setSchedulerOpen = compact ? setHomeScheduler : setSchedulerSelected;
+  const { workspace, selection, onPickerClose } = useAgentInputFocus();
   const [selectedTask, selectTask] = useState<string>();
   const [scheduleSearch, setScheduleSearch] = useState("");
   const [creatingTask, setCreatingTask] = useState(false);
-  const existingPanels = useRef(new Set<string>());
-  const preparedChat = useRef<Promise<AgentPanel> | null>(null);
-  const preparationGeneration = useRef(0);
+  const preparedChat = useRef<AgentPreparation | null>(null);
+  const cancelPreload = useCallback(() => {
+    const pending = preparedChat.current;
+    preparedChat.current = null;
+    if (!pending) return;
+    setWarming(undefined);
+    setPickerOpen(false);
+    preloads
+      .discard(pending, (id) => command({ op: "remove", id }))
+      .catch((error) => toastError({ description: error.message }));
+  }, []);
+  useEffect(() => cancelPreload, [cancelPreload]);
+
   const openPicker = () => {
-    setSearch("");
+    if (pickerOpen || adding || creatingTask || preparedChat.current) return;
     setFailure("");
     setPickerOpen(true);
     refreshMetadata();
-    const generation = ++preparationGeneration.current;
-    const preparation: Promise<AgentPanel> = (async () => {
-      const panel = await command<AgentPanel>({ op: "add" });
-      try {
-        const fresh = await command<AgentPanel>({ op: "new", id: panel.id });
-        if (preparationGeneration.current === generation) await mutate();
-        return fresh;
-      } catch (error) {
-        await command({ op: "remove", id: panel.id }).catch(() => {});
-        throw error;
-      }
-    })();
-    preparedChat.current = preparation;
-    preparation.catch((error) => setFailure(error.message));
+    if (schedulerOpen) return;
+    const pending = preloads.start(() => openAgentPanel());
+    // Fetch editor code while the desktop host allocates the new panel.
+    loadTerminal().catch(() => {});
+    if (defaultEditor === "chat") loadConversation().catch(() => {});
+    preparedChat.current = pending;
+    pending.then((panel) => {
+      if (preparedChat.current === pending) setWarming(panel);
+    });
   };
   const closePicker = () => {
-    setPickerOpen(false);
-    preparationGeneration.current++;
-    const preparation = preparedChat.current;
-    preparedChat.current = null;
-    preparation
-      ?.then((panel) => command({ op: "remove", id: panel.id }))
-      .then(() => mutate())
-      .catch((error) => setFailure(error.message));
+    if (adding) return;
+    if (preparedChat.current) cancelPreload();
+    else setPickerOpen(false);
   };
-  const add = async (chatId: string | null) => {
-    existingPanels.current = new Set(data?.panels.map((panel) => panel.id));
-    setAdding(true);
-    let panel: AgentPanel | undefined;
-    try {
-      panel =
-        (await preparedChat.current) ??
-        (await command<AgentPanel>({ op: "add" }));
-      if (chatId) {
-        await command({
-          op: "configure",
-          id: panel.id,
-          settings: { chat_id: chatId },
-        });
-      } else if (!panel.new_chat) {
-        await command({ op: "new", id: panel.id });
+  const chooseAgent = async (agent?: PickerAgent) => {
+    if (adding || creatingTask) return;
+    if (schedulerOpen) {
+      setPickerOpen(false);
+      return createSchedule(agent);
+    }
+    // A live agent without a first turn has no history to reopen yet.
+    if (agent?.panel && (compact || !agent.saved)) {
+      closePicker();
+      selection.current = { id: agent.panel.id };
+      if (compact) activateHomePanel(agent.panel);
+      else {
+        rememberPanel(agent.panel);
+        setExpandedId(agent.panel.id);
       }
-      await mutate();
-      preparedChat.current = null;
+      return;
+    }
+    setAdding(true);
+    const pending = preparedChat.current;
+    preparedChat.current = null;
+    try {
+      // Adopt the running CLI directly. A later host poll only reconciles
+      // the session, it never gates the first visible frame.
+      const panel = await openAgentPanel(
+        agent?.id,
+        warming ?? (await pending) ?? undefined,
+      );
+      await mutate((current) => preloads.commit(pending, current, panel), {
+        revalidate: false,
+      });
+      selection.current = { id: panel.id, mode: defaultEditor };
+      if (compact) activateHomePanel(panel);
+      else rememberPanel(panel);
       setExpandedId(null);
       setPickerOpen(false);
       setFailure("");
     } catch (error) {
+      if (pending) preloads.release(pending);
       setFailure((error as Error).message);
-      preparedChat.current = null;
-      if (panel) {
-        await command({ op: "remove", id: panel.id }).catch(() => {});
-        await mutate();
-      }
     } finally {
+      setWarming(undefined);
       setAdding(false);
     }
   };
-  const panels = applySavedOrder(
-    data?.panels.filter(
-      (panel) => !adding || existingPanels.current.has(panel.id),
-    ) ?? [],
-    panelOrder,
-  );
+  const panels = applySavedOrder(data?.panels ?? [], panelOrder);
+  const homePanel = compact
+    ? lastAgentPanel(panels, lastPanel.current, metadata)
+    : undefined;
+  // Start only the active panel on a cold Home load, then retain sessions
+  // already visited so switching between agents preserves prompts and output.
+  const activateHomePanel = (panel: AgentPanel) => {
+    rememberPanel(panel);
+    setVisited(
+      (seen) =>
+        new Set([...seen, ...(homePanel ? [homePanel.id] : []), panel.id]),
+    );
+  };
+  const visibleId = compact ? homePanel?.id : expandedId;
+  // Keep the exact same keyed pane mounted across confirmation, but out of
+  // the picker, scheduler, layout and panel count until then.
+  const mountedPanels =
+    compact && !openedGrid.current
+      ? panels.filter(
+          (panel) => panel.id === homePanel?.id || visited.has(panel.id),
+        )
+      : warming && !panels.some((panel) => panel.id === warming.id)
+        ? [...panels, warming]
+        : panels;
   // Both views share the panel's live choice, including the brief window
   // before the desktop host acknowledges a settings change.
   const [choices, setChoices] = useState<Record<string, ModelChoice>>({});
@@ -195,31 +332,92 @@ export function AgentsWorkspace() {
         : { ...known, [id]: choice },
     );
   }, []);
-  const calls = scheduledCalls(
-    panels.map((panel) => ({
-      ...panel,
-      ...choices[`${panel.id}:${panel.chat_id}`],
-    })),
+  const livePanels = panels.map((panel) => ({
+    ...panel,
+    ...choices[`${panel.id}:${panel.chat_id}`],
+  }));
+  const { calls, previews } = scheduleEntries(
+    livePanels,
     data?.tasks ?? [],
     metadata,
   );
-  async function createSchedule(panel: AgentPanel) {
+  // A fresh CLI announces its conversation ID after it mounts. Wait for this
+  // specific panel, including across a missed socket event or SWR revalidation.
+  const startingPanel = useRef<{
+    id: string;
+    ready: () => void;
+    cancel: () => void;
+  } | null>(null);
+  useEffect(() => {
+    const waiting = startingPanel.current;
+    if (
+      waiting &&
+      data?.panels.some((panel) => panel.id === waiting.id && panel.chat_id)
+    )
+      waiting.ready();
+  }, [data]);
+  useEffect(() => () => startingPanel.current?.cancel(), []);
+
+  async function createSchedule(agent?: PickerAgent) {
+    if (creatingTask) return;
     setCreatingTask(true);
     setFailure("");
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
     try {
+      const target = agent?.panel ?? (await openAgentPanel(agent?.id));
+      if (!agent?.panel) setExpandedId(null);
+      if (!target.chat_id) {
+        await new Promise<void>((ready, reject) => {
+          const cancel = () => {
+            cancelled = true;
+            ready();
+          };
+          startingPanel.current = { id: target.id, ready, cancel };
+          timeout = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  "The new agent hasn’t connected yet. Check its panel before scheduling.",
+                ),
+              ),
+            45_000,
+          );
+          mutate().catch(reject);
+        });
+        if (cancelled) return;
+      }
       const task = await command<AgentTask>({
         op: "timer",
-        id: panel.id,
+        id: target.id,
         append: true,
       });
       setScheduleSearch("");
-      selectTask(task.id);
       await mutate();
+      selectTask(task.id);
+      requestAnimationFrame(() => {
+        const input = workspace.current?.querySelector<HTMLTextAreaElement>(
+          `[data-schedule-input="${CSS.escape(task.id)}"]`,
+        );
+        if (
+          input?.getClientRects().length &&
+          (!document.activeElement ||
+            document.activeElement === document.body ||
+            document.activeElement.closest("button"))
+        ) {
+          input.focus({ preventScroll: true });
+        }
+      });
     } catch (error) {
-      setFailure(
-        error instanceof Error ? error.message : "Could not create a schedule.",
-      );
+      toastError({
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not create a schedule.",
+      });
     } finally {
+      clearTimeout(timeout);
+      startingPanel.current = null;
       setCreatingTask(false);
     }
   }
@@ -227,7 +425,7 @@ export function AgentsWorkspace() {
     setDraggingId(null);
     setDropTarget(null);
   };
-  const expanded = panels.some((panel) => panel.id === expandedId);
+  const expanded = panels.some((panel) => panel.id === visibleId);
   const reorder = (target: string) => {
     if (!draggingId) return;
     const next = moveItem(
@@ -241,30 +439,68 @@ export function AgentsWorkspace() {
     } catch {}
     finishDrag();
   };
+  const picker = (
+    <AgentPicker
+      iconOnly={compact && !!panels.length}
+      pictures={pictures}
+      schedule={schedulerOpen}
+      open={pickerOpen}
+      busy={adding || creatingTask}
+      agents={
+        pickerOpen
+          ? pickerAgents(
+              livePanels,
+              metadata,
+              warming?.chat_id,
+              schedulerOpen ? "panels" : "recent",
+            )
+          : []
+      }
+      loading={!metadata && !metadataError}
+      loadError={!!metadataError}
+      error={failure}
+      onRefresh={() => refreshMetadata()}
+      onOpenChange={(open) => (open ? openPicker() : closePicker())}
+      onCloseAutoFocus={onPickerClose}
+      onSelect={chooseAgent}
+    />
+  );
   const workspaceError = [error?.message, data?.schedulerError]
     .filter(Boolean)
     .join("\n");
-  const query = search.trim().toLowerCase();
-  const chats = metadata?.chats.filter((chat) =>
-    `${chat.title} ${chat.cwd} ${chat.model} ${chat.id}`
-      .toLowerCase()
-      .includes(query),
-  );
   return (
     <section
+      ref={workspace}
       aria-label="Agents workspace"
-      className="flex min-h-0 flex-1 flex-col gap-3 p-3"
+      data-slash-ignore=""
+      className={`${workspaceStyles.workspace} flex min-h-0 min-w-0 flex-1 flex-col ${compact ? workspaceStyles.compact : "gap-3 p-3"}`}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-2">
-        <h1 className="mr-1 text-xl font-semibold">Agents</h1>
+      {compact && !panels.length && !schedulerOpen && (data || error) && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          {error ? <span>Agents unavailable</span> : picker}
+          <Button variant="ghost" size="sm" onClick={onOpenAgents}>
+            Open Agents <ArrowUpRight className="size-4" />
+          </Button>
+        </div>
+      )}
+      <header
+        data-home-header={compact && schedulerOpen ? "" : undefined}
+        style={compact && !schedulerOpen ? { display: "none" } : undefined}
+        className={`${workspaceStyles.header} flex min-h-10 shrink-0 flex-wrap items-center gap-2`}
+      >
+        {!compact && <h1 className="ui-title mr-1">Agents</h1>}
         <AgentViews
           active={schedulerOpen}
           panels={panels.length}
           count={calls.length}
-          onChange={setSchedulerOpen}
+          onChange={(open) => {
+            if (!open && previews.some(({ task }) => task.id === selectedTask))
+              selectTask(undefined);
+            setSchedulerOpen(open);
+          }}
         />
         {workspaceError && (
-          <AgentStatusDot
+          <AgentStatus
             status="Disconnected"
             detail={workspaceError}
             onRetry={() => {
@@ -274,53 +510,27 @@ export function AgentsWorkspace() {
           />
         )}
         <div className="flex-1" />
-        {schedulerOpen && panels.length ? (
-          <NewSchedule
-            panels={panels}
-            metadata={metadata}
-            onAdd={createSchedule}
-            disabled={creatingTask}
-          />
-        ) : (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Refresh agents"
-              onClick={() => {
-                mutate();
-                refreshMetadata();
-              }}
-            >
-              <RefreshCw className="size-4" />
-            </Button>
-            <button
-              type="button"
-              className={`${scheduleStyles.primary} ${scheduleStyles.create}`}
-              aria-label="Add agent"
-              title="Add agent"
-              disabled={adding}
-              onClick={openPicker}
-            >
-              <Plus />
-              <span>Add agent</span>
-            </button>
-          </>
+        {!schedulerOpen && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Refresh agents"
+            onClick={() => {
+              mutate();
+              refreshMetadata();
+            }}
+          >
+            <RefreshCw className="size-4" />
+          </Button>
         )}
-        {schedulerOpen && (
-          <CloseScheduler onClose={() => setSchedulerOpen(false)} />
-        )}
+        {(!compact || schedulerOpen) && picker}
       </header>
-      {failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {failure}
-        </p>
-      )}
-      {!data && !error && <p role="status">Loading agents…</p>}
-      <ScheduleDrafts calls={calls}>
-        {data && schedulerOpen && (panels.length > 0 || calls.length > 0) && (
+      {!compact && !data && !error && <p role="status">Loading agents…</p>}
+      <ScheduleDrafts calls={[...calls, ...previews]}>
+        {data && schedulerOpen && (
           <AgentScheduler
             calls={calls}
+            previews={previews}
             metadata={metadata}
             selected={selectedTask}
             select={selectTask}
@@ -333,36 +543,112 @@ export function AgentsWorkspace() {
             refresh={() => mutate()}
           />
         )}
-        {data && !panels?.length && !(schedulerOpen && calls.length) && (
+        {data && !panels.length && !schedulerOpen && !compact && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed text-muted-foreground">
-            <p>Add an agent, then choose a conversation or start a new one.</p>
-            <Button variant="outline" onClick={openPicker}>
+            <Button variant="primaryPill" onClick={openPicker}>
               <Plus className="mr-1 size-4" />
               Add agent
             </Button>
           </div>
         )}
-        {!!panels?.length && (
+        {!!mountedPanels.length && (
           <div
-            hidden={schedulerOpen}
-            className={`${expanded ? "" : "agents-grid"} grid min-h-0 flex-1 gap-3 overflow-auto px-2`}
+            hidden={schedulerOpen || !panels.length}
+            className={`${workspaceStyles.grid} ${expanded ? "" : "agents-grid"} grid min-h-0 flex-1 gap-3 overflow-auto`}
             style={{
-              display: schedulerOpen ? "none" : undefined,
-              gridTemplateColumns: `repeat(${expanded ? 1 : Math.min(4, panels.length)},minmax(0,1fr))`,
+              display: schedulerOpen || !panels.length ? "none" : undefined,
+              gridTemplateColumns: `repeat(${expanded ? 1 : Math.max(1, Math.min(4, panels.length))},minmax(0,1fr))`,
               gridAutoRows: expanded ? "minmax(0,1fr)" : "minmax(360px,1fr)",
             }}
           >
-            {panels.map((panel, index) => (
+            {mountedPanels.map((panel, index) => (
               <AgentPane
                 key={`${panel.id}:${panel.new_chat ? "new" : panel.chat_id}`}
                 panel={panel}
+                pictures={pictures}
+                defaultEditor={defaultEditor}
                 reportChoice={reportChoice}
-                expanded={expandedId === panel.id}
-                hidden={schedulerOpen || (expanded && expandedId !== panel.id)}
-                toggleExpanded={() =>
-                  setExpandedId((current) =>
-                    current === panel.id ? null : panel.id,
-                  )
+                onPrepared={
+                  panel.id === warming?.id
+                    ? (session) => {
+                        setWarming((current) =>
+                          current?.id === panel.id
+                            ? { ...current, ...session }
+                            : current,
+                        );
+                      }
+                    : undefined
+                }
+                expanded={!compact && expandedId === panel.id}
+                onOpenAgents={onOpenAgents}
+                homePicker={
+                  homePanel?.id === panel.id && !schedulerOpen ? (
+                    <>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-6"
+                            aria-label="Switch agent"
+                            title="Switch agent"
+                          >
+                            <ChevronDown className="size-3.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align="end"
+                          className="max-h-[60vh] max-w-72 overflow-y-auto"
+                        >
+                          <DropdownMenuRadioGroup
+                            value={panel.id}
+                            onValueChange={(id) => {
+                              const next = panels.find(
+                                (item) => item.id === id,
+                              );
+                              if (next) activateHomePanel(next);
+                            }}
+                          >
+                            {panels.map((item) => (
+                              <DropdownMenuRadioItem
+                                key={item.id}
+                                value={item.id}
+                              >
+                                <span className="truncate">
+                                  {item.chat_title || "New agent"}
+                                </span>
+                              </DropdownMenuRadioItem>
+                            ))}
+                          </DropdownMenuRadioGroup>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setScheduleSearch("");
+                              selectTask(undefined);
+                              setHomeScheduler(true);
+                            }}
+                          >
+                            <Clock3 className="mr-2 size-4" /> Scheduler
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      {picker}
+                    </>
+                  ) : undefined
+                }
+                rememberPanel={rememberPanel}
+                hidden={
+                  schedulerOpen ||
+                  panel.id === warming?.id ||
+                  (expanded && visibleId !== panel.id)
+                }
+                toggleExpanded={
+                  onOpenAgents ??
+                  (() =>
+                    setExpandedId((current) =>
+                      current === panel.id ? null : panel.id,
+                    ))
                 }
                 isDragging={draggingId === panel.id}
                 dropSide={
@@ -376,13 +662,13 @@ export function AgentsWorkspace() {
                 }
                 dragHandleProps={{
                   draggable: !expanded && panels.length > 1,
-                  title: expanded
-                    ? "Double-click to restore panels"
-                    : "Double-click to expand · Drag to reorder",
                   onPointerDownCapture: (event) => {
-                    dragFromControl.current = !!(
-                      event.target as Element
-                    ).closest("button, input, select, textarea, a");
+                    dragFromControl.current =
+                      isAgentHeaderControl(event.target) ||
+                      (event.pointerType === "touch" &&
+                        !!(event.target as Element).closest(
+                          "[data-agent-title]",
+                        ));
                   },
                   onDragStart: (event) => {
                     if (dragFromControl.current) {
@@ -427,7 +713,11 @@ export function AgentsWorkspace() {
                   },
                 }}
                 metadata={metadata}
+                onRename={onRename}
                 calls={calls.filter((call) => call.panel?.id === panel.id)}
+                previews={previews.filter(
+                  (call) => call.panel?.id === panel.id,
+                )}
                 openScheduler={(taskId) => {
                   setScheduleSearch("");
                   selectTask(taskId);
@@ -439,110 +729,6 @@ export function AgentsWorkspace() {
           </div>
         )}
       </ScheduleDrafts>
-      <Dialog
-        open={pickerOpen}
-        onOpenChange={(open) => {
-          if (!adding && !open) closePicker();
-        }}
-      >
-        <DialogContent
-          className="flex max-h-[85dvh] w-[calc(100vw_-_2rem)] max-w-3xl flex-col overflow-hidden rounded-lg p-4 sm:p-6"
-          hideCloseButton={adding}
-        >
-          <DialogHeader className="shrink-0 pr-7 text-left">
-            <DialogTitle>Choose a conversation</DialogTitle>
-            <DialogDescription>
-              Open a saved conversation as an agent, or start a new one.
-            </DialogDescription>
-          </DialogHeader>
-          <label className="flex shrink-0 items-center gap-2 rounded-md border bg-background px-3">
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              aria-label="Search conversations"
-              placeholder="Search conversations or folders..."
-              className="h-10 min-w-0 flex-1 border-0 bg-transparent px-0 text-sm shadow-none outline-none focus:ring-0"
-              value={search}
-              disabled={adding}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-          {failure && (
-            <p role="alert" className="text-sm text-destructive">
-              {failure}
-            </p>
-          )}
-          <section
-            aria-label="Conversations"
-            className="min-h-0 space-y-2 overflow-y-auto p-1"
-          >
-            <button
-              type="button"
-              disabled={adding}
-              onClick={() => add(null)}
-              className="flex w-full items-center gap-3 rounded-lg border border-foreground/20 bg-foreground/[0.08] p-4 text-left text-foreground transition-colors hover:bg-foreground/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <Plus className="size-5 shrink-0" />
-              <span>
-                <span className="block text-sm font-semibold">New chat</span>
-                <span className="block text-xs opacity-75">
-                  Open a fresh, empty chat
-                </span>
-              </span>
-            </button>
-            {!metadata && !metadataError && (
-              <p role="status" className="p-4 text-sm text-muted-foreground">
-                Loading conversations...
-              </p>
-            )}
-            {metadataError && (
-              <div role="alert" className="p-3 text-sm text-destructive">
-                Could not refresh conversations.
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => refreshMetadata()}
-                >
-                  Retry
-                </Button>
-              </div>
-            )}
-            {chats?.map((chat) => (
-              <button
-                key={chat.id}
-                type="button"
-                disabled={adding}
-                onClick={() => add(chat.id)}
-                className="block w-full space-y-1 rounded-lg border bg-card p-4 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              >
-                <span className="block break-words text-sm font-medium">
-                  {chat.title || "Untitled conversation"}
-                </span>
-                <span
-                  className="block truncate text-xs text-muted-foreground"
-                  title={chat.cwd}
-                >
-                  {chat.cwd}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {chat.model || "Default model"} · {chat.id.slice(-8)}
-                </span>
-              </button>
-            ))}
-            {metadata && !chats?.length && (
-              <p className="p-4 text-sm text-muted-foreground">
-                {query
-                  ? "No conversations match your search."
-                  : "No saved conversations yet."}
-              </p>
-            )}
-          </section>
-          {adding && (
-            <p role="status" className="shrink-0 text-sm text-muted-foreground">
-              Opening agent...
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
       <style>
         {
           "@media(max-width:1100px){.agents-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}@media(max-width:640px){.agents-grid{grid-template-columns:minmax(0,1fr)!important}}"
@@ -554,12 +740,20 @@ export function AgentsWorkspace() {
 
 function AgentPane({
   panel,
+  onOpenAgents,
+  homePicker,
+  rememberPanel,
+  pictures,
+  defaultEditor,
   reportChoice,
+  onPrepared,
+  onRename,
   expanded,
   hidden,
   toggleExpanded,
   metadata,
   calls,
+  previews,
   openScheduler,
   refresh,
   isDragging,
@@ -568,6 +762,9 @@ function AgentPane({
   dropProps,
 }: {
   expanded: boolean;
+  onOpenAgents?: () => void;
+  homePicker?: React.ReactNode;
+  rememberPanel: (panel: AgentPointer) => void;
   hidden: boolean;
   toggleExpanded: () => void;
   isDragging: boolean;
@@ -575,14 +772,30 @@ function AgentPane({
   dragHandleProps: HTMLAttributes<HTMLElement>;
   dropProps: HTMLAttributes<HTMLElement>;
   panel: AgentPanel;
+  pictures: AgentPictures;
+  defaultEditor: AgentEditor;
   reportChoice: (id: string, choice: ModelChoice) => void;
+  onPrepared?: (
+    panel: Pick<AgentPanel, "chat_id" | "chat_title" | "new_chat">,
+  ) => void;
+  onRename: (threadId: string, title: string) => void;
   metadata?: AgentsMetadata;
   calls: ScheduledCall[];
+  previews: ScheduledCall[];
   openScheduler: (taskId: string) => void;
   refresh: () => Promise<unknown>;
 }) {
-  const [values, setValues] = useState(panel),
-    [failure, setFailure] = useState(""),
+  // A panel can follow a different thread without being recreated. Keep only
+  // unsaved directory edits locally, never a second copy of its identity.
+  const [directory, setDirectory] =
+    useState<Pick<AgentPanel, "cwd" | "cwd_manual">>();
+  const values = directory ? { ...panel, ...directory } : panel;
+  const avatar = useMemo(
+    () => (panel.chat_id ? pictures.get(panel.chat_id) : null),
+    [panel.chat_id, pictures],
+  );
+  const background = pictures.surface(avatar);
+  const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false),
     [generation, setGeneration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(false);
@@ -595,8 +808,14 @@ function AgentPane({
   });
   const [appGeneration, setAppGeneration] = useState(0);
   const [activity, setActivity] = useState<AgentActivity>();
-  const [defaultEditor] = useDefaultAgentEditor();
-  const [editor, setEditor] = useState<AgentEditor>();
+  const [chatWorking, setChatWorking] = useState(false);
+  const readingKey = panelKey(panel.id, values.chat_id);
+  const [editor, setEditor] = useState<AgentEditor | undefined>(() =>
+    recall(`editor:${readingKey}`, editorChoice),
+  );
+  useEffect(() => {
+    if (editor) remember(`editor:${readingKey}`, editor);
+  }, [editor, readingKey]);
   const appVisible = !!values.chat_id && (editor ?? defaultEditor) === "chat";
   const composer = useMemo(
     () =>
@@ -609,13 +828,54 @@ function AgentPane({
     composer?.load();
   }, [composer]);
   const [appOpened, setAppOpened] = useState(false);
+  const [reveal, setReveal] = useState<{ threadId: string; path: string }>();
+  const finishReveal = useCallback((error?: string) => {
+    setReveal(undefined);
+    if (error) setFailure(error);
+  }, []);
+  useEffect(() => {
+    if (reveal && appStatus.status === "Disconnected")
+      finishReveal(
+        appStatus.detail || "Reconnect the chat editor to show this file.",
+      );
+  }, [reveal, appStatus, finishReveal]);
   const connection = appVisible ? appStatus : terminalStatus;
+  // Both views observe the same conversation. Ignore stale activity from a
+  // disconnected view, and always show the selected view's connection errors.
+  const working =
+    (terminalStatus.status === "Connected" && !!activity) ||
+    (appStatus.status === "Connected" && chatWorking);
   const status =
-    values.chat_id || values.new_chat ? connection.status : "Choose chat";
+    !values.chat_id && !values.new_chat
+      ? "Choose chat"
+      : !values.chat_id && connection.status === "Connected"
+        ? "Connecting"
+        : connection.status;
+  const displayStatus = status === "Connected" && working ? "Working" : status;
 
   const terminal = useRef<AgentTerminalHandle>(null),
     chatInput = useRef<HTMLTextAreaElement>(null),
     saved = useRef(JSON.stringify(panelSettings(panel)));
+  const renameRef = useRef<((name: string) => Promise<void>) | null>(null);
+  const [renaming, setRenaming] = useState<{ thread: string; title: string }>();
+  function focusPrompt() {
+    if (appVisible) chatInput.current?.focus({ preventScroll: true });
+    else terminal.current?.focus();
+  }
+  async function rename(title: string) {
+    const thread = values.chat_id;
+    setRenaming({ thread, title });
+    try {
+      if (appStatus.status === "Connected" && renameRef.current)
+        await renameRef.current(title);
+      else await renameFromTerminal(panel.id, thread, title);
+      onRename(thread, title);
+    } catch (error) {
+      toastError({ description: (error as Error).message });
+    } finally {
+      setRenaming(undefined);
+    }
+  }
   function openConversation() {
     setEditor("chat");
   }
@@ -640,10 +900,9 @@ function AgentPane({
       return;
     },
   });
-  // Conversation metadata owns the name; panel state only owns editable settings.
-  const chatTitle =
-    metadata?.chats.find((chat) => chat.id === values.chat_id)?.title ||
-    values.chat_title;
+  const pendingTitle =
+    renaming?.thread === values.chat_id ? renaming.title : undefined;
+  const chatTitle = pendingTitle ?? values.chat_title;
   const [cliChoice, setCliChoice] = useState<ModelChoice>();
   const [chatChoice, setChatChoice] = useState<ModelChoice>();
   // The two editors remain mounted. Only the one chosen for this panel
@@ -657,17 +916,19 @@ function AgentPane({
     if (liveChoice && values.chat_id)
       reportChoice(`${panel.id}:${values.chat_id}`, liveChoice);
   }, [panel.id, values.chat_id, liveChoice, reportChoice]);
-  const currentPanel = { ...values, ...liveChoice, chat_title: chatTitle };
+  const currentPanel = { ...values, ...liveChoice };
   const settings = panelSettings(currentPanel);
   const serialized = JSON.stringify(settings);
+  const preparing = !!onPrepared;
   useEffect(() => {
-    if (serialized === saved.current) return;
+    if (preparing || serialized === saved.current) return;
     const timer = setTimeout(() => {
       const previous = saved.current;
       saved.current = serialized;
       command({
         op: "configure",
         id: panel.id,
+        threadId: panel.chat_id || undefined,
         settings: JSON.parse(serialized),
       }).catch((error) => {
         if (saved.current === serialized) saved.current = previous;
@@ -675,7 +936,7 @@ function AgentPane({
       });
     }, 100);
     return () => clearTimeout(timer);
-  }, [serialized, panel.id]);
+  }, [serialized, panel.id, panel.chat_id, preparing]);
   const run = async (operation: () => Promise<unknown>) => {
     setBusy(true);
     setFailure("");
@@ -689,21 +950,24 @@ function AgentPane({
     }
   };
   const flush = () =>
-    command<AgentPanel>({ op: "configure", id: panel.id, settings });
+    command<AgentPanel>({
+      op: "configure",
+      id: panel.id,
+      threadId: panel.chat_id || undefined,
+      settings,
+    });
   const selectChat = async (value: string) =>
     run(async () => {
       if (value === "__new__") {
         await flush();
-        const created = await command<AgentPanel>({ op: "new", id: panel.id });
-        setValues(created);
+        await command({ op: "new", id: panel.id });
       } else {
-        const updated = await command<AgentPanel>({
+        await command({
           op: "configure",
           id: panel.id,
           settings: { chat_id: value },
         });
-        setValues(updated);
-        setGeneration((value) => value + 1);
+        setDirectory(undefined);
       }
     });
   const addSchedule = () =>
@@ -721,12 +985,12 @@ function AgentPane({
     if (controlsVisible) return closeControls();
     setControlsVisible(true);
     if (!calls.length && values.chat_id) return addSchedule();
+    if (!calls.some(({ task }) => task.id === selectedCall))
+      selectCall(calls[0]?.task.id);
   };
   const tasksBusy = calls.some(({ task }) =>
     ["running", "resuming"].includes(task.status),
   );
-  const mutate = (change: Partial<AgentPanel>) =>
-    setValues((value) => ({ ...value, ...change }));
   return (
     <div
       {...dropProps}
@@ -741,6 +1005,18 @@ function AgentPane({
       )}
       <article
         {...fileDrop.dropProps}
+        data-agent-panel={panel.id}
+        style={
+          {
+            "--agent-background": background,
+            "--agent-status-color": agentStatusColors[displayStatus],
+          } as CSSProperties
+        }
+        // Restoring a retained tab can focus an older input automatically.
+        // Only deliberate interaction should change the panel shown on Home.
+        onPointerDownCapture={() => rememberPanel(panel)}
+        onInputCapture={() => rememberPanel(panel)}
+        onKeyDownCapture={() => rememberPanel(panel)}
         data-rule-source="agents"
         data-rule-item={JSON.stringify({ title: chatTitle })}
         aria-label={`Agent panel ${chatTitle}`}
@@ -751,17 +1027,31 @@ function AgentPane({
           {...dragHandleProps}
           onClick={(event) => {
             if (isAgentHeaderControl(event.target)) return;
-            if (appVisible) chatInput.current?.focus({ preventScroll: true });
-            else terminal.current?.focus();
+            focusPrompt();
           }}
           onDoubleClick={(event) => {
             if (!isAgentHeaderControl(event.target)) toggleExpanded();
           }}
           className="flex h-8 shrink-0 cursor-grab select-none items-center gap-1 border-b px-2 active:cursor-grabbing"
         >
-          <AgentStatusDot
-            status={status}
-            detail={status === "Choose chat" ? undefined : connection.detail}
+          <AgentStatus
+            avatar={avatar}
+            key={panel.chat_id}
+            onChangePicture={
+              avatar ? () => pictures.change(panel.chat_id) : undefined
+            }
+            onResetPicture={
+              pictures.customized(panel.chat_id)
+                ? () => pictures.reset(panel.chat_id)
+                : undefined
+            }
+            status={displayStatus}
+            detail={[
+              status === "Choose chat" ? undefined : connection.detail,
+              failure,
+            ]
+              .filter(Boolean)
+              .join("\n")}
             onRetry={
               status === "Disconnected"
                 ? () => {
@@ -771,12 +1061,36 @@ function AgentPane({
                 : undefined
             }
           />
-          <span
-            className="min-w-0 flex-1 truncate ps-[3px] text-xs"
-            title={chatTitle}
-          >
-            {chatTitle}
-          </span>
+          <div className="flex h-full min-w-0 flex-1 items-center ps-0.5 text-[13px] leading-5 text-foreground dark:text-white">
+            <AgentTitle
+              key={values.chat_id}
+              title={chatTitle}
+              onRename={values.chat_id && !pendingTitle ? rename : undefined}
+              onFinish={focusPrompt}
+              decorate={(label) => (
+                <Tooltip disableHoverableContent>
+                  <TooltipTrigger asChild>{label}</TooltipTrigger>
+                  <TooltipContent
+                    side="bottom"
+                    align="start"
+                    collisionPadding={8}
+                    className="max-w-80 break-words"
+                  >
+                    <span className="block font-medium">{chatTitle}</span>
+                    {onOpenAgents
+                      ? "Double-click to open Agents"
+                      : expanded
+                        ? "Double-click to restore panels"
+                        : dragHandleProps.draggable
+                          ? "Double-click to expand · Drag to reorder"
+                          : "Double-click to expand"}
+                    {values.chat_id && " · Slow double-click to rename"}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            />
+          </div>
+          {homePicker}
           {expanded && (
             <Button
               size="icon"
@@ -806,6 +1120,7 @@ function AgentPane({
             variant={appVisible ? "secondary" : "ghost"}
             size="icon"
             className="size-6"
+            data-editor-switch=""
             aria-label={appVisible ? "Show CLI editor" : "Show Chat editor"}
             title={appVisible ? "Show CLI editor" : "Show Chat editor"}
             disabled={!values.chat_id}
@@ -838,23 +1153,36 @@ function AgentPane({
               Resume CLI
             </Button>
           )}
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-6"
-            aria-label={
-              controlsVisible ? "Hide scheduler" : "Close agent panel"
-            }
-            title={controlsVisible ? "Hide scheduler" : "Close agent panel"}
-            disabled={!controlsVisible && (busy || tasksBusy)}
-            onClick={
-              controlsVisible
-                ? closeControls
-                : () => run(() => command({ op: "remove", id: panel.id }))
-            }
-          >
-            <X className="size-3.5" />
-          </Button>
+          {onOpenAgents && !controlsVisible ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-6"
+              aria-label="Open Agents"
+              title="Open Agents"
+              onClick={onOpenAgents}
+            >
+              <ArrowUpRight className="size-4" />
+            </Button>
+          ) : (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-6"
+              aria-label={
+                controlsVisible ? "Hide scheduler" : "Close agent panel"
+              }
+              title={controlsVisible ? "Hide scheduler" : "Close agent panel"}
+              disabled={!controlsVisible && (busy || tasksBusy)}
+              onClick={
+                controlsVisible
+                  ? closeControls
+                  : () => run(() => command({ op: "remove", id: panel.id }))
+              }
+            >
+              <X className="size-3.5" />
+            </Button>
+          )}
         </header>
         {composer && values.chat_id && (
           <RuleDraftStrip
@@ -874,12 +1202,11 @@ function AgentPane({
           />
         )}
         {failure && (
-          <p
-            role="alert"
-            className="max-h-16 shrink-0 overflow-auto px-2 py-1 text-xs text-destructive"
-          >
-            {failure}
-          </p>
+          <WorkspaceAlert
+            id={`agent:${panel.id}:${failure}`}
+            title={`Agent · ${chatTitle}`}
+            description={failure}
+          />
         )}
         <div
           id={`agent-controls-${panel.id}`}
@@ -891,6 +1218,7 @@ function AgentPane({
             <CompactScheduler
               panel={currentPanel}
               calls={calls}
+              previews={previews}
               selected={selectedCall}
               select={selectCall}
               metadata={metadata}
@@ -901,7 +1229,7 @@ function AgentPane({
               onClose={closeControls}
               onChat={selectChat}
               onDefaults={(settings) =>
-                mutate({
+                setDirectory({
                   cwd: settings.cwd,
                   cwd_manual: settings.cwd !== values.cwd || values.cwd_manual,
                 })
@@ -925,26 +1253,35 @@ function AgentPane({
         {values.chat_id || values.new_chat ? (
           <div
             hidden={appVisible}
+            data-agent-editor="cli"
             className={appVisible ? "" : "flex min-h-0 flex-1 flex-col"}
           >
             <AgentTerminal
-              key={`${generation}:${values.chat_id || "new"}`}
+              key={generation}
+              readingKey={readingKey}
               ref={terminal}
+              background={background}
+              light={pictures.light}
               id={panel.id}
               composer={composer}
               active={!appVisible && !hidden}
+              onRevealFile={(path) => {
+                if (!values.chat_id) return;
+                setAppOpened(true);
+                setReveal({ threadId: values.chat_id, path });
+              }}
               onActivity={setActivity}
               onModel={setCliChoice}
-              threadId={values.chat_id || "new"}
               onError={setFailure}
               onStatus={setTerminalStatus}
-              onSession={(session) =>
-                setValues((value) =>
-                  value.chat_id === session.chat_id
-                    ? value
-                    : { ...value, ...session },
-                )
-              }
+              onSession={(session) => {
+                if (!session.chat_id || session.chat_id === values.chat_id)
+                  return;
+                if (onPrepared) return onPrepared(session);
+                refresh().catch((error) =>
+                  setFailure((error as Error).message),
+                );
+              }}
             />
           </div>
         ) : (
@@ -955,6 +1292,7 @@ function AgentPane({
         {(appOpened || appVisible) && composer && values.chat_id && (
           <div
             hidden={!appVisible}
+            data-agent-editor="chat"
             className={appVisible ? "flex min-h-0 flex-1 flex-col" : ""}
           >
             <AgentConversation
@@ -963,7 +1301,11 @@ function AgentPane({
               threadId={values.chat_id}
               composer={composer}
               inputRef={chatInput}
+              reveal={reveal?.threadId === values.chat_id ? reveal : undefined}
+              finishReveal={finishReveal}
               onModel={setChatChoice}
+              onRename={onRename}
+              renameRef={renameRef}
               nativeActivity={
                 terminalStatus.status === "Connected" ? activity : undefined
               }
@@ -972,6 +1314,7 @@ function AgentPane({
               takeDroppedFiles={takeDroppedFiles}
               generation={appGeneration}
               onStatus={setAppStatus}
+              onWorking={setChatWorking}
             />
           </div>
         )}
@@ -983,74 +1326,17 @@ function AgentPane({
 function isAgentHeaderControl(target: EventTarget) {
   return (
     target instanceof Element &&
-    target.closest("button, input, select, textarea, a, [tabindex]") !== null
+    !target.closest("[data-agent-title]") &&
+    target.closest(
+      "button, input, select, textarea, a, [tabindex], [data-agent-options]",
+    ) !== null
   );
 }
 
-const agentStatusColor = {
-  Connected: "bg-green-500",
-  Connecting: "bg-amber-400",
-  Reconnecting: "bg-amber-400",
-  Disconnected: "bg-red-500",
-  "CLI exited": "bg-red-500",
-  "Choose chat": "bg-muted-foreground",
-};
-
-function AgentStatusDot({
-  status,
-  detail,
-  onRetry,
-}: {
-  status: keyof typeof agentStatusColor;
-  detail?: string;
-  onRetry?: () => void;
-}) {
-  const dot = (
-    <span
-      role="status"
-      aria-label={status}
-      className={`block size-2 rounded-full ${agentStatusColor[status]}`}
-    />
-  );
-  const hitArea =
-    "-mx-1 inline-flex size-4 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-1";
-  return (
-    <Tooltip disableHoverableContent>
-      <TooltipTrigger asChild>
-        {onRetry ? (
-          <button
-            className={hitArea}
-            type="button"
-            aria-label="Reconnect"
-            onClick={onRetry}
-          >
-            {dot}
-          </button>
-        ) : (
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can focus this status to read its tooltip.
-          <span className={hitArea} tabIndex={0}>
-            {dot}
-          </span>
-        )}
-      </TooltipTrigger>
-      <TooltipContent
-        side="bottom"
-        align="start"
-        collisionPadding={8}
-        className="max-w-72 whitespace-pre-line break-words"
-      >
-        <span className="block font-medium">{status}</span>
-        {detail && <span className="block">{detail}</span>}
-        {onRetry && <span className="block">Click to retry</span>}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function panelSettings(values: AgentPanel, chatTitle = values.chat_title) {
+function panelSettings(values: AgentPanel) {
+  // Only an explicit conversation selection may change the host's thread.
   return {
-    chat_id: values.chat_id,
-    chat_title: chatTitle,
+    chat_title: values.chat_title,
     cwd: values.cwd,
     model: values.model,
     effort: values.effort,

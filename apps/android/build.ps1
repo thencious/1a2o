@@ -3,6 +3,9 @@ $ErrorActionPreference='Stop'
 $project=(Resolve-Path $PSScriptRoot).Path
 $repository=(Resolve-Path (Join-Path $project '../..')).Path
 $tools=Join-Path $repository '.context/android-tools'
+$nodeDir=Join-Path $repository '../tools/node-v24.22.1-win-x64'
+if(Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe')) { $env:PATH="$nodeDir;$env:PATH" }
+if(-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath (Join-Path $repository 'apps/web/node_modules/esbuild'))) { throw 'The bundled Agents editor requires Node.js and pnpm install at the repository root.' }
 if(-not $env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $tools 'jdk/bin/java.exe'))) { $env:JAVA_HOME=Join-Path $tools 'jdk' }
 if(-not $env:ANDROID_HOME -and (Test-Path -LiteralPath (Join-Path $tools 'sdk/platforms/android-35/android.jar'))) { $env:ANDROID_HOME=Join-Path $tools 'sdk' }
 $gradle=Join-Path $tools 'gradle/bin/gradle.bat'
@@ -24,7 +27,7 @@ if($Release -and -not $env:ANDROID_KEYSTORE_PATH) {
     $env:ANDROID_KEY_PASSWORD=$signing.keyPassword
 }
 $variant=if($Release) {'Release'} else {'Debug'}
-& $gradle -p $project --no-daemon "assemble$variant" "lint$variant" ":app:testRelay"
+& $gradle -p $project --no-daemon --no-configuration-cache "assemble$variant" "lint$variant" ":app:testRelay"
 if($LASTEXITCODE -ne 0) { throw 'Android build or lint failed.' }
 $artifacts=Join-Path $repository '.context/artifacts'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null

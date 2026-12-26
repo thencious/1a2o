@@ -1,3 +1,5 @@
+import type { ContactProperties } from "./contact-fields";
+import { editorBookmark } from "./field-output";
 import type { Domain, Workflow } from "./workspace";
 import {
   hotkeyFromEvent,
@@ -7,7 +9,7 @@ import {
   ruleDomainAt,
 } from "./activation";
 
-export type RuleSelection = {
+export type RuleSelection = ContactProperties & {
   title?: string;
   text?: string;
   start?: string;
@@ -18,6 +20,12 @@ export type RuleSelection = {
   network?: string;
   itemId?: string;
   mailboxId?: string;
+  calendarKey?: string;
+  calendarId?: string;
+  connectionId?: string;
+  etag?: string;
+  eventId?: string;
+  messageId?: string;
 };
 
 export function selectedRuleItem(
@@ -95,6 +103,7 @@ function typedLine(element: Element) {
   return {
     text,
     remove: () => {
+      if (editorBookmark(element)?.removeLine?.(text)) return;
       if (!line.isConnected || range.toString() !== text) return;
       selection.removeAllRanges();
       selection.addRange(range);
@@ -112,6 +121,7 @@ type ListenerOptions = {
     text: string,
     argument: string,
     target: Element,
+    remove?: () => void,
   ) => boolean;
 };
 export function listenForBindings(
@@ -185,7 +195,7 @@ export function listenForBindings(
       e.repeat ||
       literal.has(field) ||
       field.closest(
-        '.xterm, [data-slash-native], [role="combobox"], [aria-autocomplete="list"]',
+        '.xterm, [data-slash-native], [role="combobox"], [aria-autocomplete="list"]:not(.cm-content), .cm-content[aria-activedescendant], .cm-content[aria-expanded="true"]',
       )
     )
       return;
@@ -201,7 +211,7 @@ export function listenForBindings(
     const match = matchTextRule(line.text, rules());
     if (!match?.rule.enabled) return;
     consume();
-    if (run(match.rule, line.text, match.argument, field)) line.remove();
+    run(match.rule, line.text, match.argument, field, line.remove);
   };
   doc.addEventListener("keydown", key, true);
   doc.addEventListener("paste", pasted, true);

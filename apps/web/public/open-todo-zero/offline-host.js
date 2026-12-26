@@ -19,9 +19,6 @@
     revision: revisionKey,
     baseline: baselineKey,
   } = window.WorkspaceRuntime.storage[workspace];
-  if (!localStorage.getItem(key)) localStorage.setItem(key, "[]");
-  if (!localStorage.getItem(baselineKey))
-    localStorage.setItem(baselineKey, "[]");
   const bootstrap = {
     workspace,
     revision: localStorage.getItem(revisionKey) || "initial",
@@ -47,7 +44,9 @@
       ),
     );
   function save(tasks) {
-    window.WorkspaceRuntime.stampChangedItems(tasks, read());
+    // Notes already timestamp text edits. Filing or reordering isn't an edit.
+    if (workspace !== "notes")
+      window.WorkspaceRuntime.stampChangedItems(tasks, read());
     localStorage.setItem(key, JSON.stringify(tasks));
     localStorage.setItem(dirtyKey, "true");
     window.Onea2oCloud?.changed(workspace);
@@ -55,28 +54,37 @@
     clearTimeout(timer);
     timer = setTimeout(sync, 750);
   }
-  async function fetchState() {
-    const response = await fetch(
-      `/api/user/todo/state?workspace=${workspace}`,
-      { cache: "no-store", signal: AbortSignal.timeout(5000) },
-    );
-    if (!response.ok) throw new Error("Host unavailable");
-    return response.json();
-  }
   async function sync() {
     if (syncing) return;
     syncing = true;
     const requestedRevision = localStorage.getItem(revisionKey);
     try {
-      const remote = await fetchState();
+      const remote = await window.WorkspaceRuntime.fetchSnapshot(
+        workspace,
+        AbortSignal.timeout(5000),
+      );
       const { mergeWorkspaceItems } = await import("./workspace-data.mjs");
       if (localStorage.getItem(revisionKey) !== requestedRevision) {
         timer = setTimeout(sync, 750);
         return;
       }
       const base = JSON.parse(localStorage.getItem(baselineKey) || "[]");
-      const local = read(),
-        merged = mergeWorkspaceItems(base, local, remote.tasks);
+      const local = read();
+      // A missing cache is not a request to delete the entire collection.
+      const changed =
+        localStorage.getItem(key) !== null &&
+        localStorage.getItem(dirtyKey) === "true";
+      if (
+        !changed &&
+        local.length &&
+        JSON.stringify(local) !== JSON.stringify(base)
+      ) {
+        status("Local changes kept on this device");
+        return;
+      }
+      const merged = changed
+        ? mergeWorkspaceItems(base, local, remote.tasks)
+        : remote.tasks;
       localStorage.setItem(baselineKey, JSON.stringify(remote.tasks));
       localStorage.setItem(revisionKey, remote.revision);
       localStorage.setItem(key, JSON.stringify(merged));
@@ -87,7 +95,7 @@
             { detail: merged },
           ),
         );
-      if (JSON.stringify(merged) !== JSON.stringify(remote.tasks)) {
+      if (changed && JSON.stringify(merged) !== JSON.stringify(remote.tasks)) {
         const payload = JSON.stringify(merged);
         const response = await fetch("/api/user/todo/offline", {
           method: "PUT",
@@ -126,11 +134,7 @@
     aiEnabled: () => false,
     setAI() {},
     policy: () => ({
-      autoAnalyze: false,
       estimateWork: false,
-      urgentEnabled: true,
-      urgentHours: 12,
-      remindersEnabled: false,
       manualOverrides: true,
     }),
     analyze: unavailable,

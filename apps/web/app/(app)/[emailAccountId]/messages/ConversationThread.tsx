@@ -1,33 +1,32 @@
 "use client";
-import { inlineCommand as runsInComposer } from "@/utils/automation/workspace";
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+
 import { RuleDraftStrip } from "@/components/RuleDraftStrip";
 
 import { PendingMessageAttachment } from "./PendingMessageAttachment";
 import { MessageLaterDialog } from "./MessageLaterDialog";
 import { ScheduledMessageRow } from "./ScheduledMessageRow";
-import { MessageInviteDialog } from "./MessageInviteDialog";
-import { prepareMessageInviteAction } from "@/utils/actions/message-invite";
-import { addMessageContactsAction } from "@/utils/actions/message-add-contacts";
+import { MessageInvitation } from "./MessageInviteDialog";
 import {
   matchingMessageCommands,
   resolveMessageCommand,
 } from "@/utils/messages/commands";
-import {
-  draftConversationReplyAction,
-  runMessageCommandAction,
-} from "@/utils/actions/message-command";
+import { runMessageCommandAction } from "@/utils/actions/message-command";
 import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
 import { matchHotkeyRule, normalizeText } from "@/utils/automation/activation";
-import { runManualRuleAction } from "@/utils/actions/workspace-rules";
+import {
+  consumeRuleDraftAction,
+  runManualRuleAction,
+} from "@/utils/actions/workspace-rules";
 import { useChatCommands } from "@/providers/ChatProvider";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { toastError, toastInfo } from "@/components/Toast";
 import { FileDropHint, useFileDrop } from "@/components/FileDropHint";
-import type { PreparedMessageInvite } from "@/utils/messages/invite";
+import type { MessageInviteResult } from "@/utils/messages/invite";
 import type { ScheduledMessagePreview } from "@/utils/messages/later-time";
 import {
-  useCallback,
+  type ReactNode,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -44,6 +43,8 @@ import { ArrowLeft, Paperclip, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadingContent } from "@/components/LoadingContent";
 import { getActionErrorMessage } from "@/utils/error";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
+import { usePrependAnchor } from "@/hooks/usePrependAnchor";
 import { useMessageHistory } from "@/hooks/useMessageHistory";
 import { persistMessageDraft } from "@/hooks/useMessageDrafts";
 import { inlineMessageCommandEvent } from "@/utils/messages/slash-context";
@@ -60,6 +61,7 @@ import {
   providerKey,
 } from "@/utils/beeper/message-delivery";
 import { useMessageOutbox } from "./useMessageOutbox";
+import { useComposerField } from "./useComposerField";
 import {
   MessageMentionPicker,
   useMessageMentions,
@@ -74,17 +76,25 @@ import { formatScheduledMessageTime } from "@/utils/messages/display-time";
 export function ConversationThread({
   conversation,
   statuses,
+  compactHeader,
   onBack,
   onSent,
   onForward,
 }: {
   conversation: Conversation;
   statuses?: RoomPresence;
+  compactHeader?: ReactNode;
   onBack: () => void;
   onSent: () => void;
   onForward: (message: ChatMessage) => void;
 }) {
-  const [sendingVia, setSendingVia] = useState(conversation.id);
+  const compact = !!compactHeader;
+  const scope = conversationHistoryScope(conversation);
+  const [sendingVia, setSendingVia] = useComposerField(
+    scope,
+    "via",
+    conversation.id,
+  );
   const destination =
     conversation.members?.find((member) => member.id === sendingVia) ??
     conversation;
@@ -98,11 +108,11 @@ export function ConversationThread({
     updateMessage,
   } = useMessageHistory(
     `/api/user/messages/thread?chatId=${encodeURIComponent(conversation.id)}${conversation.members ? "&combined=1" : ""}`,
-    conversationHistoryScope(conversation),
+    scope,
     readMessages<MessagePage>,
   );
   const draftKey = messageDraftPrefix + conversation.id;
-  const [text, setText] = useState(() => {
+  const [text, setText] = useComposerField(conversation.id, "text", () => {
     try {
       return localStorage.getItem(draftKey) || "";
     } catch {
@@ -110,13 +120,17 @@ export function ConversationThread({
     }
   });
   const literalKey = `1a2o-literal-slash:${conversation.id}`;
-  const [literalTrigger, setLiteralTrigger] = useState(() => {
-    try {
-      return !!localStorage.getItem(literalKey);
-    } catch {
-      return false;
-    }
-  });
+  const [literalTrigger, setLiteralTrigger] = useComposerField(
+    conversation.id,
+    "literal",
+    () => {
+      try {
+        return !!localStorage.getItem(literalKey);
+      } catch {
+        return false;
+      }
+    },
+  );
   const markLiteral = (literal: boolean) => {
     setLiteralTrigger(literal);
     try {
@@ -127,7 +141,7 @@ export function ConversationThread({
   const { mutate: mutateCache } = useSWRConfig();
   const { data: workflows, mutate: reloadCommands } = useWorkflows("messages");
   const commandText = literalTrigger ? "" : leadingCommand(text) || text;
-  const [composerHeight, setComposerHeight] = useState(() => {
+  const [preferredHeight, setPreferredHeight] = useState(() => {
     try {
       return Math.max(
         40,
@@ -141,6 +155,8 @@ export function ConversationThread({
       return 40;
     }
   });
+  const [draftHeight, setDraftHeight] = useState(0);
+  const composerHeight = Math.max(preferredHeight, draftHeight);
   const composerDrag = useRef<{ y: number; height: number } | null>(null);
   const resizeComposer = (height: number) => {
     const next = Math.round(
@@ -149,7 +165,8 @@ export function ConversationThread({
         Math.min(Math.min(360, Math.max(40, window.innerHeight * 0.5)), height),
       ),
     );
-    setComposerHeight(next);
+    setDraftHeight(0);
+    setPreferredHeight(next);
     try {
       localStorage.setItem("inbox-zero-message-composer-height", String(next));
     } catch {}
@@ -158,8 +175,8 @@ export function ConversationThread({
     chatId: string;
     message: string;
     keepDraft: boolean;
-    ruleRunId?: string;
-    scheduleId?: string;
+    ruleRunId: string;
+    scheduleId: string;
     command: string;
     minutes: number;
   } | null>(null);
@@ -170,16 +187,9 @@ export function ConversationThread({
   ]
     .filter(Boolean)
     .join(" · ");
-  const draftLock = useRef(false);
-  const { data: replyDraft, mutate: setReplyDraft } = useSWR<{
-    pending?: boolean;
-    saved?: string;
-    suggestion?: string;
-    error?: string;
-  }>(["message-reply-draft", conversation.id], null);
-  const [attachments, setAttachments] = useState<{ id: string; file: File }[]>(
-    [],
-  );
+  const [attachments, setAttachments] = useComposerField<
+    { id: string; file: File }[]
+  >(scope, "attachments", []);
   const attachFiles = (files: File[]) => {
     if (destination.readOnly) return "This conversation is read-only";
     const accepted = files
@@ -199,13 +209,13 @@ export function ConversationThread({
       : undefined,
     onFiles: attachFiles,
   });
-  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [replyTo, setReplyTo] = useComposerField<ChatMessage | null>(
+    scope,
+    "reply",
+    null,
+  );
   const composer = useRef<HTMLTextAreaElement>(null);
   const [failure, setFailure] = useState("");
-  const [preparingInvite, setPreparingInvite] = useState(false);
-  const [addingContacts, setAddingContacts] = useState(false);
-  const addingContactsRef = useRef(false);
-  const [contactResult, setContactResult] = useState("");
   const [assistantResult, setAssistantResult] = useState("");
   const [assistantRunning, setAssistantRunning] = useState(false);
   const assistantBusy = useRef(false);
@@ -243,14 +253,10 @@ export function ConversationThread({
     commandIndex,
     Math.max(0, commands.length - 1),
   );
-  const invitePreparation = useRef(false);
-  const [inviteDraft, setInviteDraft] = useState<PreparedMessageInvite | null>(
-    null,
-  );
-  const [reviewingInvite, setReviewingInvite] = useState(false);
-  const [emailRequestDraft, setEmailRequestDraft] = useState<string | null>(
-    null,
-  );
+  const [pendingInvite, setPendingInvite] = useState<{
+    target: string;
+    invite: MessageInviteResult;
+  } | null>(null);
   const { outbox, submit } = useMessageOutbox(
     destination.id,
     () => {
@@ -293,64 +299,44 @@ export function ConversationThread({
   );
   const forceFollow = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
-  const olderTrigger = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
-  const olderAnchor = useRef<{ element: HTMLElement; top: number } | null>(
-    null,
-  );
-  const showOlder = useCallback(() => {
-    loadOlder(() => {
-      const node = scroll.current;
-      if (!node) return;
-      const top = node.getBoundingClientRect().top;
-      for (const element of node.querySelectorAll<HTMLElement>(
-        "article[data-message-id]",
-      )) {
-        const rect = element.getBoundingClientRect();
-        if (rect.bottom > top) {
-          olderAnchor.current = { element, top: rect.top };
-          break;
-        }
-      }
-    });
-  }, [loadOlder]);
-  const hasOlder = Boolean(history?.olderCursor);
-  useEffect(() => {
-    const node = scroll.current;
-    const trigger = olderTrigger.current;
-    if (!node || !trigger || !hasOlder || olderError || loadingOlder) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) showOlder();
-      },
-      { root: node, rootMargin: "120px 0px 0px" },
-    );
-    observer.observe(trigger);
-    return () => observer.disconnect();
-  }, [hasOlder, loadingOlder, olderError, showOlder]);
+  const preservePosition = usePrependAnchor(scroll, "article[data-message-id]");
   useFocusedConversation(
     conversation.id,
     messages.findLast((message) => !message.outgoing && !message.deleted)?.id,
     scroll,
   );
+  // With adjustResize the keyboard changes the log's viewport, even when
+  // there are no new messages. Follow it only if the reader was at the end.
+  useLayoutEffect(() => {
+    const log = scroll.current;
+    if (!log || typeof ResizeObserver === "undefined") return;
+    let height = log.clientHeight;
+    const resize = new ResizeObserver(() => {
+      const next = log.clientHeight;
+      if (next > 0 && next < height && nearBottom.current)
+        log.scrollTop = log.scrollHeight;
+      height = next;
+    });
+    resize.observe(log);
+    return () => resize.disconnect();
+  }, []);
   const last = messages.at(-1)?.renderKey;
   const previousLast = useRef<string | undefined>(undefined);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Older pages can shift the scroll anchor without changing the final message.
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const anchor = olderAnchor.current;
-    olderAnchor.current = null;
-    if (anchor?.element.isConnected)
-      node.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
     if (!last || last === previousLast.current) return;
     const follow =
       forceFollow.current || !previousLast.current || nearBottom.current;
     previousLast.current = last;
     forceFollow.current = false;
     if (follow) node.scrollTop = node.scrollHeight;
-  }, [history, last]);
+  }, [last]);
+  const editVersion = useRef(0);
   const updateText = (value: string) => {
+    editVersion.current++;
+    if (draftHeight && !value.includes("\n")) setDraftHeight(0);
     if (literalTrigger && !value.trim()) markLiteral(false);
     setText(value);
     setCommandsClosed(false);
@@ -359,70 +345,28 @@ export function ConversationThread({
       persistMessageDraft(conversation.id, value);
     } catch {}
   };
+  const appendDraft = (value: string) => {
+    const current = later ? text : (composer.current?.value ?? text);
+    const next = current ? `${current}\n${value}` : value;
+    markLiteral(true);
+    updateText(next);
+    requestAnimationFrame(() => {
+      const field = composer.current;
+      if (!field || field.value !== next) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(next.length, next.length);
+      // Show a multiline draft for review without changing the user's saved height.
+      if (!compact && next.includes("\n"))
+        setDraftHeight(Math.min(144, field.scrollHeight + 2));
+      field.scrollTop = field.scrollHeight;
+    });
+  };
   const mentions = useMessageMentions(
     destination.id,
     text,
     updateText,
     composer,
   );
-  useEffect(() => {
-    // A request may finish after this thread was closed and reopened.
-    if (!replyDraft?.saved || composer.current?.value) return;
-    try {
-      if (localStorage.getItem(draftKey) === replyDraft.saved) {
-        setLiteralTrigger(!!localStorage.getItem(literalKey));
-        setText(replyDraft.saved);
-      }
-    } catch {}
-  }, [replyDraft?.saved, draftKey, literalKey]);
-  async function draftReply(
-    requirements: string,
-    command: string,
-    keepDraft: boolean,
-    binding: string,
-  ) {
-    if (draftLock.current || replyDraft?.pending) return;
-    draftLock.current = true;
-    if (!keepDraft) updateText("");
-    setFailure("");
-    setAssistantResult("");
-    setContactResult("");
-    composer.current?.focus();
-    setReplyDraft({ pending: true }, false);
-    let value = command;
-    let errorMessage = "";
-    try {
-      const result = await draftConversationReplyAction({
-        chatId: conversation.id,
-        requirements,
-        command: binding,
-      });
-      if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-      value = result.data.text;
-    } catch (e) {
-      errorMessage =
-        e instanceof Error ? e.message : "Could not draft a reply.";
-    }
-    try {
-      let saved = false;
-      if (!composer.current?.value && !localStorage.getItem(draftKey)) {
-        if (!errorMessage) markLiteral(true);
-        if (composer.current) updateText(value);
-        else persistMessageDraft(conversation.id, value);
-        saved = true;
-      }
-      await setReplyDraft(
-        saved
-          ? { saved: value, error: errorMessage }
-          : { suggestion: value, error: errorMessage },
-        false,
-      );
-    } catch {
-      await setReplyDraft({ suggestion: value, error: errorMessage }, false);
-    } finally {
-      draftLock.current = false;
-    }
-  }
   const send = async (
     inlineCommand?: string,
     activation?: { id: string; revision: string; hotkey: boolean },
@@ -454,130 +398,19 @@ export function ConversationThread({
       (localCommand?.rule.id !== activation.id ||
         activation.revision !== config?.revision)
     ) {
-      setFailure("This rule changed. Try the trigger again.");
+      setFailure("This automation changed. Try the trigger again.");
       return;
     }
     if (localCommand && !localCommand.rule.enabled) {
-      setFailure(`${localCommand.rule.command} is turned off in Rules.`);
+      setFailure(`${localCommand.rule.command} is turned off in Automation.`);
       return;
     }
     if (localCommand) {
-      const kind = runsInComposer(localCommand.rule)
-        ? localCommand.action.kind
-        : null;
-      if (kind === "messages.later") {
-        if (attachments.length || replyTo) {
-          setFailure(
-            "Remove attachments or the quoted reply to schedule a text message.",
-          );
-          return;
-        }
-        setFailure("");
-        setAssistantResult("");
-        setCommandsClosed(true);
-        setLater({
-          chatId: destination.id,
-          message: localCommand.argument || localCommand.action.text || "",
-          command: localCommand.rule.command!,
-          minutes: localCommand.action.minutes ?? 60,
-          keepDraft: !!inlineCommand,
-        });
-        return;
-      }
-      if (kind === "messages.reply") {
-        await draftReply(
-          localCommand.argument,
-          activeCommand,
-          !!inlineCommand,
-          localCommand.rule.command!,
-        );
-        return;
-      }
-      if (kind === "contacts.extract") {
-        if (attachments.length) {
-          setFailure(
-            "Remove attachments before using " +
-              localCommand.rule.command +
-              ".",
-          );
-          return;
-        }
-        if (!inlineCommand) updateText("");
-        composer.current?.focus();
-        if (addingContactsRef.current) return;
-        addingContactsRef.current = true;
-        setAddingContacts(true);
-        setContactResult("");
-        setFailure("");
-        setCommandsClosed(true);
-        try {
-          const result = await addMessageContactsAction({
-            command: localCommand.rule.command,
-            chatId: destination.id,
-          });
-          if (!result?.data)
-            throw new Error(getActionErrorMessage(result ?? {}));
-          const { created, updated, warnings, lines, profiles } = result.data;
-          setContactResult(
-            `${created} new, ${updated} updated contacts from ${lines} lines.${!created && !updated ? (profiles ? " Participant contact information is already saved." : " No new attributable contact details found.") : ""}${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
-          );
-          await mutateCache("/api/user/messages/contacts").catch(() => {});
-          await mutateCache(
-            (key) =>
-              typeof key === "string" &&
-              key.includes("/api/user/messages/conversations"),
-          ).catch(() => {});
-        } catch (error) {
-          setFailure(
-            error instanceof Error
-              ? error.message
-              : "Could not add contact information.",
-          );
-        } finally {
-          addingContactsRef.current = false;
-          setAddingContacts(false);
-        }
-        return;
-      }
-      if (kind === "calendars.invite") {
-        if (attachments.length) {
-          setFailure(
-            "Remove attachments before using " +
-              localCommand.rule.command +
-              ".",
-          );
-          return;
-        }
-        if (!inlineCommand) updateText("");
-        composer.current?.focus();
-        if (invitePreparation.current) return;
-        invitePreparation.current = true;
-        setPreparingInvite(true);
-        setFailure("");
-        try {
-          const result = await prepareMessageInviteAction({
-            command: localCommand.rule.command,
-            chatId: destination.id,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          });
-          if (!result?.data)
-            throw new Error(getActionErrorMessage(result ?? {}));
-          if (result.data.kind === "email_request") {
-            setEmailRequestDraft(result.data.text);
-          } else {
-            setInviteDraft(result.data.proposal);
-            setReviewingInvite(false);
-          }
-        } catch (error) {
-          setFailure(
-            error instanceof Error
-              ? error.message
-              : "Could not prepare the invitation.",
-          );
-        } finally {
-          invitePreparation.current = false;
-          setPreparingInvite(false);
-        }
+      if (
+        replyTo &&
+        localCommand.rule.actions.some((a) => a.kind === "messages.later")
+      ) {
+        setFailure("Remove the quoted reply to schedule a text message.");
         return;
       }
       if (attachments.length) {
@@ -587,30 +420,139 @@ export function ConversationThread({
       if (assistantBusy.current) return;
       assistantBusy.current = true;
       setAssistantRunning(true);
-      setCommandsClosed(true);
+      setAssistantResult("");
       setFailure("");
+      const field = composer.current;
+      const input = inlineCommand ? text : "";
+      const from = inlineCommand ? (field?.selectionStart ?? input.length) : 0;
+      const to = inlineCommand ? (field?.selectionEnd ?? from) : 0;
       if (!inlineCommand) updateText("");
-      composer.current?.focus();
+      setCommandsClosed(true);
+      field?.focus({ preventScroll: true });
+      const version = editVersion.current;
+      const sameChat = () =>
+        field &&
+        field === composer.current &&
+        field.dataset.ruleChat === destination.id;
+      const unchanged = () => {
+        if (
+          !sameChat() ||
+          editVersion.current !== version ||
+          field?.value !== input
+        )
+          return false;
+        try {
+          return (localStorage.getItem(draftKey) ?? "") === input;
+        } catch {
+          return true;
+        }
+      };
+      const latest = messages.findLast(
+        (m) => !m.deleted && m.chatId === destination.id,
+      );
       try {
         const result = await runManualRuleAction({
           domain: "messages",
           id: localCommand.rule.id,
           revision: config!.revision,
-          selection: { chatId: destination.id },
+          selection: {
+            chatId: destination.id,
+            conversationId: conversation.id,
+            messageId: latest?.id,
+            text: latest?.text?.slice(0, 16_000),
+            input: input.slice(0, 16_000),
+            selection: input.slice(from, to).slice(0, 16_000),
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          },
           binding: localCommand.rule.command!,
           argument: localCommand.argument,
           requestId: crypto.randomUUID(),
         });
         if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-        setAssistantResult(result.data.message);
-        mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
-      } catch (error) {
-        setFailure(
-          error instanceof Error ? error.message : "Could not run command.",
+        const { outputs, message } = result.data;
+        const drafts = outputs.filter((o) => o.target === destination.id);
+        const inserts = drafts.filter((o) => o.action === "general.input");
+        const used: Promise<unknown>[] = [];
+        if (inserts.length && unchanged()) {
+          const content = inserts.map((o) => o.text).join("\n");
+          markLiteral(true);
+          updateText(input.slice(0, from) + content + input.slice(to));
+          requestAnimationFrame(() => {
+            if (sameChat() && editVersion.current === version + 1)
+              field?.setSelectionRange(
+                from + content.length,
+                from + content.length,
+              );
+          });
+          for (const out of inserts)
+            used.push(
+              consumeRuleDraftAction({
+                id: out.id,
+                action: "general.input",
+                dismiss: false,
+              }),
+            );
+        }
+        const schedule = drafts.find(
+          (o) => o.action === "messages.later" && o.scheduleId,
         );
-        if (!inlineCommand && composer.current && !composer.current.value)
-          updateText(activeCommand);
+        if (schedule?.scheduleId && sameChat() && !later) {
+          setLater({
+            chatId: schedule.target,
+            message: schedule.text,
+            command: localCommand.rule.command!,
+            minutes: schedule.minutes ?? 60,
+            ruleRunId: schedule.id,
+            scheduleId: schedule.scheduleId,
+            keepDraft: !!inlineCommand || !unchanged() || inserts.length > 0,
+          });
+        }
+        const invitation = drafts.find(
+          (o) => o.action === "calendars.invite" && o.invite,
+        );
+        if (invitation?.invite && sameChat() && !pendingInvite) {
+          setPendingInvite({
+            target: invitation.target,
+            invite: invitation.invite,
+          });
+          used.push(
+            consumeRuleDraftAction({
+              id: invitation.id,
+              action: "calendars.invite",
+              dismiss: false,
+            }),
+          );
+        }
+        if (sameChat()) setAssistantResult(message);
+        if (
+          localCommand.rule.actions.some(
+            (a) =>
+              a.kind.startsWith("contacts.") ||
+              a.operation?.name.startsWith("contacts."),
+          )
+        ) {
+          mutateCache(
+            (key) =>
+              typeof key === "string" &&
+              (key.includes("/api/user/messages/contacts") ||
+                key.includes("/api/user/messages/conversations")),
+          ).catch(() => {});
+        }
+        if (
+          localCommand.rule.actions.some((a) =>
+            a.operation?.name.startsWith("messages."),
+          )
+        )
+          refreshScheduled().catch(() => {});
+        await Promise.allSettled(used);
+      } catch (error) {
+        const description =
+          error instanceof Error ? error.message : "Could not run command.";
+        if (sameChat()) setFailure(description);
+        else toastError({ description });
+        if (!inlineCommand && unchanged()) updateText(activeCommand);
       } finally {
+        mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
         assistantBusy.current = false;
         setAssistantRunning(false);
       }
@@ -637,7 +579,6 @@ export function ConversationThread({
       assistantBusy.current = true;
       setAssistantRunning(true);
       setAssistantResult("");
-      setContactResult("");
       setFailure("");
       if (!inlineCommand) updateText("");
       composer.current?.focus();
@@ -697,8 +638,7 @@ export function ConversationThread({
         else toastError({ title: "AI command", description });
         try {
           if (!localStorage.getItem(messageDraftPrefix + conversation.id)) {
-            if (composer.current) updateText(command);
-            else persistMessageDraft(conversation.id, command);
+            updateText(command);
           }
         } catch {}
       } finally {
@@ -738,7 +678,7 @@ export function ConversationThread({
   return (
     <div
       {...dropProps}
-      className="relative flex h-full min-h-0 flex-col bg-background"
+      className="conversation-theme relative flex h-full min-h-0 flex-col bg-background text-foreground"
       data-message-network={conversation.network}
       data-command-context={JSON.stringify({
         tab: "messages",
@@ -760,83 +700,65 @@ export function ConversationThread({
       }}
     >
       <FileDropHint hint={fileDropHint} />
-      {inviteDraft && reviewingInvite && (
-        <MessageInviteDialog
-          proposal={inviteDraft}
-          onClose={() => {
-            setInviteDraft(null);
-            setReviewingInvite(false);
-          }}
-        />
+      {compactHeader ?? (
+        <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            data-mobile-back
+            aria-label="Back to conversations"
+            className="size-11 shrink-0 md:hidden"
+            onClick={onBack}
+          >
+            <ArrowLeft className="size-4" />
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+              <ConversationPresence
+                conversation={conversation}
+                statuses={statuses}
+              />
+              <span className="truncate">{conversation.title}</span>
+            </h2>
+            <p className="truncate text-xs text-muted-foreground">
+              {networkName(conversation.network)} · {conversation.account}
+              {conversation.group ? " · Group" : ""}
+              {!conversation.members?.length &&
+                (conversation.id.endsWith(":messaging.localhost")
+                  ? " · Direct"
+                  : " · Beeper")}
+            </p>
+          </div>
+        </header>
       )}
-      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Back to conversations"
-          className="md:hidden"
-          onClick={onBack}
-        >
-          <ArrowLeft className="size-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-            <ConversationPresence
-              conversation={conversation}
-              statuses={statuses}
-            />
-            <span className="truncate">{conversation.title}</span>
-          </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {networkName(conversation.network)} · {conversation.account}
-            {conversation.group ? " · Group" : ""}
-            {!conversation.members?.length &&
-              (conversation.id.endsWith(":messaging.localhost")
-                ? " · Direct"
-                : " · Beeper")}
-          </p>
-        </div>
-      </header>
-      {refreshError && history && (
-        <div className="shrink-0 border-b px-3 py-1 text-xs text-muted-foreground">
-          Could not refresh messages. Retrying automatically.
-        </div>
+      {(olderError || (refreshError && history)) && (
+        <WorkspaceAlert
+          id={`message-history:${conversation.id}`}
+          title={`Messages · ${conversation.title}`}
+          description={olderError || refreshError}
+        />
       )}
       <div
         ref={scroll}
         role="log"
         aria-label="Conversation messages"
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 [overflow-anchor:none]"
+        className={
+          compact
+            ? "min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2"
+            : "min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+        }
         onScroll={(event) => {
           const node = event.currentTarget;
           nearBottom.current =
             node.scrollHeight - node.scrollTop - node.clientHeight < 180;
         }}
       >
-        {hasOlder && (
-          <div ref={olderTrigger}>
-            <Button
-              variant="ghost"
-              className="w-full"
-              disabled={loadingOlder}
-              onClick={showOlder}
-            >
-              {loadingOlder
-                ? "Loading older messages…"
-                : olderError
-                  ? "Retry loading older messages"
-                  : "Load older messages"}
-            </Button>
-            {olderError && (
-              <p
-                role="status"
-                className="text-center text-xs text-muted-foreground"
-              >
-                {olderError}
-              </p>
-            )}
-          </div>
-        )}
+        <ScrollPreload
+          edge="top"
+          next={history?.olderCursor}
+          busy={loadingOlder}
+          onLoad={() => loadOlder(preservePosition)}
+        />
         <LoadingContent
           loading={!history && !refreshError && !messages.length}
           error={
@@ -861,314 +783,259 @@ export function ConversationThread({
           />
         </LoadingContent>
       </div>
-      <div className="relative shrink-0 border-t bg-background p-3">
-        {later && (
-          <MessageLaterDialog
-            chatId={later.chatId}
-            recipient={laterRecipient}
-            initialText={later.message}
-            defaultMinutes={later.minutes}
-            command={later.command}
-            ruleRunId={later.ruleRunId}
-            scheduleId={later.scheduleId}
-            onMessageChange={(message) =>
-              !later.keepDraft &&
-              updateText(
-                message ? `${later.command} ${message}` : later.command,
-              )
-            }
-            onCancel={(message) => {
-              setLater(null);
-              if (!later.keepDraft)
+      <div
+        data-message-composer=""
+        className={
+          compact
+            ? "relative shrink-0 border-t bg-background p-1.5"
+            : "relative shrink-0 border-t bg-background p-3"
+        }
+      >
+        <div className="contents" data-message-extras="">
+          {later && (
+            <MessageLaterDialog
+              chatId={later.chatId}
+              recipient={laterRecipient}
+              initialText={later.message}
+              defaultMinutes={later.minutes}
+              conversationId={conversation.id}
+              ruleRunId={later.ruleRunId}
+              scheduleId={later.scheduleId}
+              onMessageChange={(message) =>
+                !later.keepDraft &&
                 updateText(
                   message ? `${later.command} ${message}` : later.command,
-                );
-              setCommandsClosed(true);
-              requestAnimationFrame(() => composer.current?.focus());
-            }}
-            onScheduled={(saved) => {
-              if (later.ruleRunId)
-                mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
-              if (!later.keepDraft) updateText("");
-              setLater(null);
-              saveScheduledRow(saved);
-              requestAnimationFrame(() => composer.current?.focus());
+                )
+              }
+              onCancel={(message) => {
+                setLater(null);
+                if (!later.keepDraft) {
+                  updateText(
+                    message ? `${later.command} ${message}` : later.command,
+                  );
+                  consumeRuleDraftAction({
+                    id: later.ruleRunId,
+                    action: "messages.later",
+                    dismiss: true,
+                  })
+                    .finally(() => mutateCache(`${workflowsUrl}?view=drafts`))
+                    .catch(() => {});
+                }
+                setCommandsClosed(true);
+                requestAnimationFrame(() => composer.current?.focus());
+              }}
+              onScheduled={(saved) => {
+                if (later.ruleRunId)
+                  mutateCache(`${workflowsUrl}?view=drafts`).catch(() => {});
+                if (!later.keepDraft) updateText("");
+                setLater(null);
+                saveScheduledRow(saved);
+                if (!window.matchMedia("(hover: none)").matches)
+                  requestAnimationFrame(() => composer.current?.focus());
+              }}
+            />
+          )}
+          {assistantRunning && (
+            <div
+              role="progressbar"
+              aria-label="Running command"
+              aria-valuetext="In progress"
+              className="message-command-progress"
+            >
+              <span />
+            </div>
+          )}
+          <RuleDraftStrip
+            domain="messages"
+            target={destination.id}
+            alternatives={
+              text || attachments.length || replyTo
+                ? undefined
+                : conversation.members
+            }
+            disabled={destination.readOnly || !!later}
+            label={text ? "Append to draft" : "Use draft"}
+            onUse={(draft) => {
+              if (draft.invite && pendingInvite)
+                throw new Error("Finish the current invitation first.");
+              if (draft.target !== destination.id) setSendingVia(draft.target);
+              if (draft.invite) {
+                setPendingInvite({
+                  target: draft.target,
+                  invite: draft.invite,
+                });
+                return;
+              }
+              if (draft.action === "messages.later" && draft.scheduleId) {
+                setLater({
+                  chatId: draft.target,
+                  command: "",
+                  message: draft.text,
+                  minutes: draft.minutes ?? 60,
+                  keepDraft: true,
+                  ruleRunId: draft.id,
+                  scheduleId: draft.scheduleId,
+                });
+                return false;
+              }
+              appendDraft(draft.text);
             }}
           />
-        )}
-        {(addingContacts ||
-          preparingInvite ||
-          assistantRunning ||
-          replyDraft?.pending) && (
-          <div
-            role="progressbar"
-            aria-label={
-              replyDraft?.pending
-                ? "Drafting reply"
-                : assistantRunning
-                  ? "Running AI command"
-                  : addingContacts
-                    ? "Adding contacts"
-                    : "Preparing invitation"
-            }
-            aria-valuetext="In progress"
-            className="message-command-progress"
-          >
-            <span />
-          </div>
-        )}
-        <RuleDraftStrip
-          domain="messages"
-          target={destination.id}
-          alternatives={
-            text || attachments.length || replyTo
-              ? undefined
-              : conversation.members
-          }
-          disabled={destination.readOnly || !!later}
-          label={text ? "Append to draft" : "Use draft"}
-          onUse={(draft) => {
-            if (draft.target !== destination.id) setSendingVia(draft.target);
-            if (draft.invite) {
-              if (inviteDraft || emailRequestDraft)
-                throw new Error("Finish the current invitation first.");
-              if (draft.invite.kind === "email_request")
-                setEmailRequestDraft(draft.invite.text);
-              else {
-                setInviteDraft(draft.invite.proposal);
-                setReviewingInvite(false);
-              }
-              return;
-            }
-            if (draft.action === "messages.later") {
-              setLater({
-                chatId: draft.target,
-                command: "/later",
-                message: draft.text,
-                minutes: draft.minutes ?? 60,
-                keepDraft: true,
-                ruleRunId: draft.id,
-                scheduleId: draft.scheduleId,
-              });
-              return false;
-            }
-            const value = text ? `${text}\n${draft.text}` : draft.text;
-            markLiteral(true);
-            updateText(value);
-            composer.current?.focus();
-          }}
-        />
-        {scheduledMessages.length > 0 && (
-          <ul
-            aria-label="Scheduled messages"
-            className="mb-1.5 max-h-28 divide-y overflow-y-auto rounded-md border text-[11px] leading-tight text-muted-foreground"
-          >
-            {scheduledMessages.map((message) => (
-              <ScheduledMessageRow
-                key={message.id}
-                chatId={destination.id}
-                message={message}
-                onSave={saveScheduledRow}
-                onRefresh={() => {
-                  refreshScheduled();
-                }}
-                onRemove={(id, sent) => {
-                  refreshScheduled(
-                    (previous = []) =>
-                      previous.filter((item) => item.id !== id),
-                    { revalidate: false },
+          {scheduledMessages.length > 0 && (
+            <ul
+              aria-label="Scheduled messages"
+              className="mb-1.5 max-h-28 divide-y overflow-y-auto rounded-md border text-[11px] leading-tight text-muted-foreground"
+            >
+              {scheduledMessages.map((message) => (
+                <ScheduledMessageRow
+                  key={message.id}
+                  conversationId={conversation.id}
+                  chatId={destination.id}
+                  message={message}
+                  onSave={saveScheduledRow}
+                  onRefresh={() => {
+                    refreshScheduled();
+                  }}
+                  onRemove={(id, sent) => {
+                    refreshScheduled(
+                      (previous = []) =>
+                        previous.filter((item) => item.id !== id),
+                      { revalidate: false },
+                    );
+                    if (sent) {
+                      refresh();
+                      onSent();
+                    }
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+          {!compact && (
+            <div
+              role="separator"
+              aria-label="Resize message input"
+              aria-orientation="horizontal"
+              aria-valuemin={40}
+              aria-valuemax={360}
+              aria-valuenow={composerHeight}
+              tabIndex={0}
+              className="absolute -top-1 left-0 z-10 h-2 w-full cursor-row-resize touch-none hover:bg-muted-foreground/20 focus-visible:bg-muted-foreground/20 focus-visible:outline-none"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                composerDrag.current = {
+                  y: event.clientY,
+                  height: composerHeight,
+                };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (composerDrag.current)
+                  resizeComposer(
+                    composerDrag.current.height +
+                      composerDrag.current.y -
+                      event.clientY,
                   );
-                  if (sent) {
-                    refresh();
-                    onSent();
-                  }
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        <div
-          role="separator"
-          aria-label="Resize message input"
-          aria-orientation="horizontal"
-          aria-valuemin={40}
-          aria-valuemax={360}
-          aria-valuenow={composerHeight}
-          tabIndex={0}
-          className="absolute -top-1 left-0 z-10 h-2 w-full cursor-row-resize touch-none hover:bg-muted-foreground/20 focus-visible:bg-muted-foreground/20 focus-visible:outline-none"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            event.preventDefault();
-            composerDrag.current = { y: event.clientY, height: composerHeight };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            if (composerDrag.current)
-              resizeComposer(
-                composerDrag.current.height +
-                  composerDrag.current.y -
-                  event.clientY,
-              );
-          }}
-          onPointerUp={(event) => {
-            composerDrag.current = null;
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onLostPointerCapture={() => {
-            composerDrag.current = null;
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              event.stopPropagation();
-              resizeComposer(
-                composerHeight + (event.key === "ArrowUp" ? 8 : -8),
-              );
-            }
-          }}
-        />
-        {inviteDraft && !reviewingInvite && (
-          <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setReviewingInvite(true)}
-            >
-              Review invitation
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setInviteDraft(null)}
-            >
-              Dismiss
-            </Button>
-          </div>
-        )}
-        {replyDraft?.error && (
-          <p role="alert" className="mb-2 text-xs text-destructive">
-            {replyDraft.error}
-          </p>
-        )}
-        {replyDraft?.suggestion && (
-          <div className="mb-2 space-y-1 rounded-md border px-2 py-1.5 text-xs">
-            <p className="max-h-24 overflow-y-auto whitespace-pre-wrap">
-              {replyDraft.suggestion}
+              }}
+              onPointerUp={(event) => {
+                composerDrag.current = null;
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onLostPointerCapture={() => {
+                composerDrag.current = null;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  resizeComposer(
+                    composerHeight + (event.key === "ArrowUp" ? 8 : -8),
+                  );
+                }
+              }}
+            />
+          )}
+          {!later && pendingInvite?.target === destination.id && (
+            <MessageInvitation
+              invite={pendingInvite.invite}
+              onDraft={appendDraft}
+              onDismiss={() => setPendingInvite(null)}
+            />
+          )}
+          {failure && (
+            <p role="alert" className="mb-2 text-xs text-destructive">
+              {failure}
             </p>
-            <div className="flex gap-2">
+          )}
+          {replyTo && (
+            <div
+              role="status"
+              aria-label="Replying to message"
+              className="mb-2 flex min-w-0 items-center gap-2 border-l-2 border-muted-foreground/50 bg-muted/40 px-2 py-1 text-xs text-muted-foreground"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="block truncate font-medium">
+                  Replying to {replyTo.outgoing ? "You" : replyTo.sender}
+                </span>
+                <span className="block truncate">
+                  {replyTo.text || "Attachment"}
+                </span>
+              </div>
               <Button
-                size="sm"
                 variant="ghost"
+                size="icon"
+                className="size-6 shrink-0"
+                aria-label="Cancel reply"
                 onClick={() => {
-                  if (!replyDraft.suggestion) return;
-                  if (!replyDraft.error) markLiteral(true);
-                  updateText(
-                    text
-                      ? `${text}\n${replyDraft.suggestion}`
-                      : replyDraft.suggestion,
-                  );
-                  setReplyDraft({}, false);
+                  setReplyTo(null);
                   composer.current?.focus();
                 }}
               >
-                {text ? "Append to draft" : "Use draft"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setReplyDraft({}, false)}
-              >
-                Dismiss
+                <X className="size-3" />
               </Button>
             </div>
-          </div>
-        )}
-        {emailRequestDraft && (
-          <div className="mb-2 text-xs text-muted-foreground">
-            An email address is needed.{" "}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                markLiteral(true);
-                updateText(emailRequestDraft);
-                setEmailRequestDraft(null);
-                composer.current?.focus();
-              }}
-            >
-              Use email request draft
-            </Button>
-          </div>
-        )}
-        {failure && (
-          <p role="alert" className="mb-2 text-xs text-destructive">
-            {failure}
-          </p>
-        )}
-        {replyTo && (
-          <div
-            role="status"
-            aria-label="Replying to message"
-            className="mb-2 flex min-w-0 items-center gap-2 border-l-2 border-muted-foreground/50 bg-muted/40 px-2 py-1 text-xs text-muted-foreground"
-          >
-            <div className="min-w-0 flex-1">
-              <span className="block truncate font-medium">
-                Replying to {replyTo.outgoing ? "You" : replyTo.sender}
-              </span>
-              <span className="block truncate">
-                {replyTo.text || "Attachment"}
-              </span>
+          )}
+          {attachments.length > 0 && (
+            <div className="flex max-h-36 flex-wrap gap-x-3 overflow-y-auto px-1 pt-1">
+              {attachments.map(({ id, file }) => (
+                <PendingMessageAttachment
+                  key={id}
+                  file={file}
+                  onRemove={() =>
+                    setAttachments((current) =>
+                      current.filter((attachment) => attachment.id !== id),
+                    )
+                  }
+                />
+              ))}
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6 shrink-0"
-              aria-label="Cancel reply"
-              onClick={() => {
-                setReplyTo(null);
-                composer.current?.focus();
-              }}
-            >
-              <X className="size-3" />
-            </Button>
-          </div>
-        )}
-        {attachments.length > 0 && (
-          <div className="flex max-h-36 flex-wrap gap-x-3 overflow-y-auto px-1 pt-1">
-            {attachments.map(({ id, file }) => (
-              <PendingMessageAttachment
-                key={id}
-                file={file}
-                onRemove={() =>
-                  setAttachments((current) =>
-                    current.filter((attachment) => attachment.id !== id),
-                  )
-                }
-              />
-            ))}
-          </div>
-        )}
+          )}
+        </div>
         <div
-          className="relative flex items-stretch gap-2"
-          style={{ height: composerHeight }}
+          data-message-input-row=""
+          className={
+            compact
+              ? "relative flex items-stretch gap-1"
+              : "relative flex items-stretch gap-2"
+          }
+          style={compact ? undefined : { height: composerHeight }}
         >
-          {!addingContacts &&
-            !assistantRunning &&
-            (assistantResult || contactResult) && (
-              <p
-                role="status"
-                className="absolute bottom-full left-0 right-0 mb-1 rounded border bg-background p-2 text-xs text-muted-foreground"
-              >
-                {assistantResult || contactResult}
-              </p>
-            )}
+          {!assistantRunning && assistantResult && (
+            <p
+              role="status"
+              className="absolute bottom-full left-0 right-0 mb-1 rounded border bg-background p-2 text-xs text-muted-foreground"
+            >
+              {assistantResult}
+            </p>
+          )}
           {commands.length > 0 && (
             <div
               id="message-command-menu"
               role="listbox"
               aria-label="Message commands"
-              className="absolute bottom-full left-12 right-12 z-30 mb-2 overflow-hidden rounded-md border bg-popover p-1 shadow-lg"
+              className="absolute bottom-full inset-x-0 md:inset-x-12 z-30 mb-2 max-h-[min(50dvh,20rem)] overflow-y-auto rounded-md border bg-popover p-1 shadow-lg"
             >
               {commands.map((item, index) => (
                 <button
@@ -1198,7 +1065,7 @@ export function ConversationThread({
           {conversation.members && (
             <select
               aria-label="Send via"
-              className="h-full w-28 shrink-0 rounded-md border bg-background px-2 text-xs"
+              className="ui-field h-full w-20 shrink-0 pl-2 text-xs md:w-28"
               value={destination.id}
               onChange={(event) => {
                 setSendingVia(event.target.value);
@@ -1212,7 +1079,7 @@ export function ConversationThread({
                     (item) =>
                       networkName(item.network) === networkName(member.network),
                   ).length > 1
-                    ? ` ? ${member.account}`
+                    ? ` · ${member.account}`
                     : ""}
                 </option>
               ))}
@@ -1239,11 +1106,13 @@ export function ConversationThread({
           <textarea
             data-slash-native
             ref={composer}
+            data-rule-chat={destination.id}
             aria-label="Reply to conversation"
+            enterKeyHint="send"
             placeholder={
               destination.readOnly
                 ? "Read-only conversation"
-                : "Write a message… (/ for commands)"
+                : "Write a message…"
             }
             value={later ? "" : text}
             aria-autocomplete="list"
@@ -1288,9 +1157,22 @@ export function ConversationThread({
               event.preventDefault();
               attachFiles(files);
             }}
-            onChange={(event) =>
-              mentions.change(event.target.value, event.target.selectionStart)
-            }
+            onChange={(event) => {
+              // Android keyboards often only emit an input event for slash.
+              // A pasted or generated slash must remain literal.
+              const input = event.nativeEvent as InputEvent;
+              if (
+                literalTrigger &&
+                (input.inputType === "insertText" ||
+                  input.inputType === "insertCompositionText") &&
+                input.data === "/" &&
+                event.target.value
+                  .slice(0, event.target.selectionStart)
+                  .trim() === "/"
+              )
+                markLiteral(false);
+              mentions.change(event.target.value, event.target.selectionStart);
+            }}
             onSelect={(event) =>
               mentions.setCaret(
                 event.currentTarget.selectionStart ===
@@ -1338,6 +1220,16 @@ export function ConversationThread({
                 }
               }
               if (
+                compact &&
+                event.key === "Escape" &&
+                !event.defaultPrevented
+              ) {
+                event.preventDefault();
+                if (replyTo) setReplyTo(null);
+                else onBack();
+                return;
+              }
+              if (
                 event.key === "ArrowUp" &&
                 !event.altKey &&
                 !event.ctrlKey &&
@@ -1367,7 +1259,7 @@ export function ConversationThread({
                 send();
               }
             }}
-            className="h-full min-h-0 min-w-0 flex-1 resize-none rounded-md border bg-background px-3 py-2 text-sm leading-5"
+            className="ui-field h-full min-h-0 flex-1 resize-none py-2"
           />
           <Button
             size="icon"

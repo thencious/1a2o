@@ -13,6 +13,9 @@ describe("note documents and task copies", () => {
     expect(noteTitle("# Meeting notes\n\nBody")).toBe("Meeting notes");
     expect(noteDocument("## Heading\nBody")).toBe("# Heading\nBody");
     expect(noteDocument("")).toBe("");
+    const table = "| Name | Price |\n| --- | ---: |\n| Seat | 12 |";
+    expect(noteDocument(`# \n\n${table}`)).toBe(`# \n\n${table}`);
+    expect(noteDocument(table)).toBe(`# \n\n${table}`);
   });
   it("keeps a full note while generating a separate concise task with its extracted deadline", () => {
     const note = {
@@ -90,6 +93,37 @@ describe("cross-tab imports preserve drafts", () => {
 });
 
 describe("concurrent independent edits", () => {
+  it("preserves folder membership and simultaneous writing without recovering a duplicate", () => {
+    const base = { id: "note", title: "Entry", notes: "Body", createdAt: 1 };
+    const folder = {
+      id: "f",
+      kind: "note-folder",
+      title: "Project",
+      createdAt: 2,
+      notes: "",
+    };
+    const moved = { ...base, noteFolderId: folder.id };
+    const changed = { ...base, notes: "New text", updatedAt: 3 };
+    for (const [local, remote] of [
+      [[moved, folder], [changed]],
+      [[changed], [moved, folder]],
+    ]) {
+      expect(mergeWorkspaceItems([base], local, remote)).toEqual([
+        { ...changed, noteFolderId: folder.id },
+        folder,
+      ]);
+    }
+    const reassigned = mergeWorkspaceItems(
+      [base],
+      [moved],
+      [{ ...base, noteFolderId: "other" }],
+    );
+    expect(reassigned).toHaveLength(1);
+    expect(reassigned[0].recoveredVersions).toBeUndefined();
+    expect(
+      mergeWorkspaceItems([folder], [], [{ ...folder, title: "Renamed" }]),
+    ).toEqual([]);
+  });
   it("merges separate fields without making redundant recovery copies", () => {
     const base = { id: "x", title: "Before", notes: "Body", createdAt: 1 };
     expect(

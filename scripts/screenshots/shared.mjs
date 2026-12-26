@@ -102,8 +102,10 @@ ${script}`
     : script;
 }
 
+const theme = process.env.SCREENSHOT_THEME === "light" ? "light" : "dark";
+
 export function html(script, extra = "", bootstrap = "") {
-  return `<!doctype html><html lang="en" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}body{margin:0;background:#202020;color:#ddd;font:14px system-ui;color-scheme:dark}#root{min-height:100vh}*,::before,::after{animation:none!important;transition:none!important}${extra}</style></head><body>${bootstrap}<div id="root"></div><script>${script.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+  return `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}body{margin:0;background:var(--ui-canvas);color:var(--ui-text);font:var(--ui-body)/var(--ui-leading) var(--font-inter)}#root{min-height:100vh}*,::before,::after{animation:none!important;transition:none!important}${extra}</style></head><body>${bootstrap}<div id="root"></div><script>${script.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 }
 
 export async function capture(name, config) {
@@ -115,7 +117,7 @@ export async function capture(name, config) {
   try {
     const context = await browser.newContext({
       viewport: config.viewport ?? { width: 1440, height: 960 },
-      colorScheme: "dark",
+      colorScheme: theme,
       timezoneId: "America/Los_Angeles",
     });
     const errors = [];
@@ -127,6 +129,11 @@ export async function capture(name, config) {
         url.searchParams.get("view") === "drafts"
       )
         return route.fulfill({ json: config.ruleDrafts ?? [] });
+      if (url.pathname === "/open-todo-zero/InterVariable.woff2")
+        return route.fulfill({
+          path: resolve(app, "public/open-todo-zero/InterVariable.woff2"),
+          contentType: "font/woff2",
+        });
       if (config.route && (await config.route(route, url))) return;
       if (url.pathname === "/showcase")
         return route.fulfill({
@@ -136,7 +143,7 @@ export async function capture(name, config) {
       return route.fulfill({ status: 404, body: "" });
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(15_000);
     page.on("pageerror", (error) => {
       errors.push(error.message);
       console.error("Showcase error:", error.stack);
@@ -172,11 +179,12 @@ export async function capture(name, config) {
 }
 
 export const basics = {
+  "@/utils/monitoring": "export const monitoring=undefined; export function identifyMonitoredAccount(){}",
   "@/env":
     'export const env=Object.freeze({NEXT_PUBLIC_BASE_URL:"http://localhost:3996", NEXT_PUBLIC_BRAND_NAME:"1a2o"});',
   "next/web-vitals": "export const useReportWebVitals=()=>{};",
   "@/providers/EmailAccountProvider":
-    'export const useAccount=()=>({emailAccountId:"showcase-account"});',
+    'export const EmailAccountSnapshotProvider=({children})=>children;export const useAccount=()=>({emailAccountId:"showcase-account"});',
   "@/utils/actions/workspace-rules":
     'export const consumeRuleDraftAction=async()=>({serverError:"Synthetic preview only"});',
   "next/link": `import React from'react';export default function Link({children,...props}){return <a {...props}>{children}</a>}`,

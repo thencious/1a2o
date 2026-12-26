@@ -1,0 +1,343 @@
+[
+  {
+    "name": "Prepare for a client meeting the day before",
+    "except": "Internal planning meeting for the client team"
+  },
+  {
+    "name": "Collect meeting decisions after a review",
+    "except": "Solo time to review my notes"
+  },
+  {
+    "name": "Find video calls at a glance",
+    "except": "Project check-in in meeting room 2"
+  },
+  { "name": "Turn an event into a meeting note" },
+  {
+    "name": "Spot changes to travel bookings",
+    "except": "Slides for the travel policy meeting"
+  },
+  { "name": "Write a quick meeting brief", "includes": ["Orchard"] },
+  {
+    "name": "Group focus blocks",
+    "except": "Workshop on concentration techniques"
+  },
+  {
+    "name": "Plan for an appointment two hours ahead",
+    "except": "Video call with the dental software sales team"
+  },
+  {
+    "name": "Pull prep work out of an invite",
+    "includes": ["Mercury"],
+    "checklist": 2
+  },
+  {
+    "name": "Separate holidays and days off",
+    "except": "Planning meeting about the vacation policy"
+  },
+  {
+    "name": "Flag a new appointment that needs documents",
+    "except": "Enrollment visit · All document checks are complete."
+  },
+  {
+    "name": "Make follow-up notes after a one-to-one",
+    "except": "Weekly department meeting for 20 people"
+  },
+  {
+    "name": "Keep track of school and family events",
+    "except": "Meeting with an education software vendor"
+  },
+  {
+    "name": "Prepare for travel three days in advance",
+    "except": "Airport transfer planning call"
+  },
+  { "name": "List questions for the host", "includes": ["Birch"] },
+  {
+    "name": "Mark hard deadlines separately from meetings",
+    "except": "Meeting to discuss possible deadlines"
+  },
+  { "name": "Prepare a repeat meeting a week later" },
+  {
+    "name": "React to changed interviews",
+    "except": "Podcast interview with the product lead"
+  },
+  {
+    "name": "Keep in-person events easy to find",
+    "except": "Supplier introduction online · Join through the browser."
+  },
+  {
+    "name": "Prepare for recurring team planning",
+    "except": "Planning my weekend bicycle route"
+  },
+  {
+    "name": "Label job interviews",
+    "except": "Recording a journalist’s interview with a designer"
+  },
+  {
+    "name": "Capture the outcome of a sales call",
+    "except": "Rehearse a product demo with the internal team"
+  },
+  { "name": "Draft a concise agenda", "includes": ["Kite"] },
+  {
+    "name": "Find events that include preparation instructions",
+    "except": "Strategy review · We will read the paper together in the room."
+  },
+  {
+    "name": "Remember check-in for a flight",
+    "except": "Take the bus to the airport"
+  },
+  { "name": "Prepare a workshop materials list", "includes": ["brayer"] },
+  {
+    "name": "Review new all-day holds",
+    "except": "Time-boxed retreat planning call"
+  },
+  {
+    "name": "Highlight birthdays and anniversaries",
+    "except": "Discuss the restaurant’s annual budget"
+  },
+  {
+    "name": "Nudge me about a birthday in advance",
+    "except": "Order materials for the gift shop"
+  },
+  { "name": "Prepare a second session two weeks later" },
+  {
+    "name": "Check updated team commitments",
+    "except": "Weekly informal lunch"
+  },
+  {
+    "name": "Group recurring check-ins",
+    "except": "Annual executive presentation"
+  },
+  { "name": "Draft a request for a different time", "includes": ["Glacier"] },
+  {
+    "name": "Turn a training session into practice",
+    "except": "Monthly cost spreadsheet review"
+  },
+  {
+    "name": "Organize sports and training sessions",
+    "except": "Watch the swimming finals on TV"
+  },
+  {
+    "name": "Keep expense checks close to business trips",
+    "except": "Personal vacation in Lyon"
+  },
+  {
+    "name": "Open a task for a new speaking engagement",
+    "except": "Annual forum · Attend the opening address as an audience member."
+  },
+  { "name": "Prepare a travel brief", "includes": ["Pacific", "82"] },
+  {
+    "name": "Highlight time set aside for appointments",
+    "except": "Lunch with an old friend"
+  },
+  {
+    "name": "Start a project page for a kickoff",
+    "except": "Final handover after a field study"
+  },
+  {
+    "name": "Spot a room that still needs booking",
+    "except": "Planning offsite · Room 205 reserved."
+  },
+  { "name": "Prepare talking points for a one-to-one", "includes": ["Rio"] },
+  {
+    "name": "Find activities with a fee",
+    "except": "Open studio · Free entry for all visitors."
+  },
+  { "name": "Draft a travel block one hour after the start" },
+  {
+    "name": "Log a training session when it ends",
+    "except": "Project meeting with the design department"
+  },
+  {
+    "name": "Separate school exams and assessments",
+    "except": "Group study for the biology exam"
+  },
+  {
+    "name": "Get ready for an exam a week ahead",
+    "except": "Informational session about the exam format"
+  },
+  {
+    "name": "Collect guest and arrival details",
+    "includes": ["Juno", "4", "Pilar"]
+  },
+  {
+    "name": "Flag social dinners and outings",
+    "except": "Working lunch with a prospective client"
+  },
+  {
+    "name": "Check new bookings with a deposit",
+    "except": "Studio booking · Your deposit is recorded as paid."
+  },
+  {
+    "name": "Make a packing list for outdoor plans",
+    "includes": ["Pine Ridge"]
+  },
+  {
+    "name": "Label confirmed product demos",
+    "except": "Create slides for the dashboard demo"
+  },
+  { "name": "Request notes for a meeting I missed", "includes": ["Otter"] },
+  {
+    "name": "Keep track of household service visits",
+    "except": "Sales training for boiler technicians"
+  },
+  {
+    "name": "Check access before a home repair",
+    "except": "Video consultation about kitchen layouts"
+  },
+  {
+    "name": "Turn event details into a shareable text",
+    "includes": ["Lantern", "Friday", "Market Hall"]
+  },
+  {
+    "name": "Mark overnight stays",
+    "except": "Conference keynote at Harbor Hotel"
+  },
+  { "name": "Log an expense review after an event" },
+  {
+    "name": "Find new items marked tentative",
+    "except": "Confirmed appointment"
+  },
+  {
+    "name": "Make a short prep note for a board meeting",
+    "except": "Planning a board game evening"
+  },
+  {
+    "name": "Record the questions after a customer interview",
+    "except": "Interview for a user research job"
+  },
+  {
+    "name": "Mark events with accessibility instructions",
+    "except": "Museum tour · The garden opens at 10."
+  },
+  {
+    "name": "Check RSVP deadlines on new invitations",
+    "except": "Fundraising supper · Your RSVP has been received."
+  },
+  {
+    "name": "Prepare a list of attendees to follow up with",
+    "includes": ["Mei"]
+  },
+  {
+    "name": "Review revised on-call duties",
+    "except": "Team meeting to discuss our on-call policy"
+  },
+  {
+    "name": "Link a new onboarding session to a checklist",
+    "except": "Update onboarding pages in the handbook"
+  },
+  {
+    "name": "Find classes I teach",
+    "except": "Friday ceramics class · You are registered as a student."
+  },
+  {
+    "name": "Keep rental return times visible",
+    "except": "Rental car pickup at airport counter"
+  },
+  {
+    "name": "Check a rental before returning it",
+    "except": "Hire a projector for next month"
+  },
+  {
+    "name": "Group mentoring sessions",
+    "except": "Presentation on the mentoring program for all employees"
+  },
+  {
+    "name": "Start an action log for a retrospective",
+    "except": "Sprint planning · Estimate upcoming work."
+  },
+  { "name": "Prepare a debrief the day after the event" },
+  {
+    "name": "Find scheduled medication reviews",
+    "except": "Training session for new pharmacy staff"
+  },
+  {
+    "name": "Check new events with a guest presentation",
+    "except": "General lecture recording with no speaker announced"
+  },
+  { "name": "Make a friendly reminder for attendees", "includes": ["Cypress"] },
+  {
+    "name": "Find time reserved for writing",
+    "except": "Call with a book editor"
+  },
+  {
+    "name": "Check a visa appointment one week ahead",
+    "except": "Travel agency presentation about passport renewals"
+  },
+  {
+    "name": "Collect calendar items for moving day",
+    "except": "Housewarming dinner for friends"
+  },
+  { "name": "Save an event as a project milestone" },
+  {
+    "name": "Make a snapshot of a changed booking",
+    "except": "Call to shortlist possible venues"
+  },
+  {
+    "name": "Sort volunteer commitments",
+    "except": "Tour of a new grocery shop"
+  },
+  {
+    "name": "Prepare for an inspection 12 hours ahead",
+    "except": "Team discussion of code inspection techniques"
+  },
+  {
+    "name": "Turn a conference into a networking plan",
+    "includes": ["Northstar"]
+  },
+  { "name": "Make interviews easier to compare" },
+  {
+    "name": "Mark events requiring safety equipment",
+    "except": "Call with a factory selling protective gloves"
+  },
+  {
+    "name": "Set a check-in after a move-in appointment",
+    "except": "Look at a potential apartment for rent"
+  },
+  {
+    "name": "Create an exhibit visit journal",
+    "except": "Committee meeting about a future exhibition"
+  },
+  {
+    "name": "Find events that include a rehearsal",
+    "except": "Opening performance of the spring concert"
+  },
+  { "name": "Make a plan for a volunteer organizer", "includes": ["Canal"] },
+  {
+    "name": "Check a new reservation’s cancellation terms",
+    "except": "Hotel booking · Breakfast included."
+  },
+  {
+    "name": "Label local collection appointments",
+    "except": "Take camera to shop for repairs"
+  },
+  {
+    "name": "Look for local community events",
+    "except": "Video meeting for our national sales team"
+  },
+  {
+    "name": "Prepare for a pet appointment",
+    "except": "Planning call about volunteering at the animal shelter"
+  },
+  {
+    "name": "Mark ticketed performances",
+    "except": "Rehearsal with my theatre group"
+  },
+  {
+    "name": "Save a record of an equipment test",
+    "except": "User survey on a software prototype"
+  },
+  { "name": "Create a question sheet for a class", "includes": ["Astronomy"] },
+  {
+    "name": "Collect timed events hosted on Zoom",
+    "except": "Remote staff meeting · https://meet.example.org/remote"
+  },
+  {
+    "name": "Prepare for an equipment pickup",
+    "except": "Return rented camera kit to the desk"
+  },
+  {
+    "name": "Follow up on a fundraising event",
+    "except": "Board vote about whether to host a fundraiser"
+  },
+  { "name": "Create a handover note with a hotkey" }
+]

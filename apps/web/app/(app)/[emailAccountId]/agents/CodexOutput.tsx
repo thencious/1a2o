@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, useContext, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useTheme } from "next-themes";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
@@ -11,24 +13,48 @@ import {
   type CustomRendererProps,
 } from "streamdown";
 import "katex/dist/katex.min.css";
+import {
+  useHistoryDetail,
+  type SavedImage,
+  type SavedItem,
+} from "./conversation-history";
 import { CodexArtifact } from "./CodexArtifact";
+import promptStyles from "./agent-prompt.module.css";
 import { CodexMedia } from "./CodexMedia";
 import { fileName, localFile, mediaKind } from "./artifact-files";
+import {
+  actionExcerpt,
+  activityState,
+  attachmentPath,
+  toolContent,
+  promptSections,
+  turnOutputRows,
+} from "./codex-output-content";
 
 export type CodexPart = {
+  imageRef?: SavedImage;
   type: string;
   text?: string;
   url?: string;
+  imageUrl?: string;
+  image_url?: string;
+  audioUrl?: string;
+  audio_url?: string;
   path?: string;
   name?: string;
   data?: string;
   mimeType?: string;
 };
 export type CodexItem = {
+  imageRef?: SavedImage;
+  outputRef?: SavedItem;
   id: string;
   type: string;
   text?: string;
   content?: CodexPart[];
+  contentItems?: CodexPart[];
+  output?: string | CodexPart[];
+  name?: string;
   command?: string;
   progress?: string;
   source?: string;
@@ -230,6 +256,7 @@ const mediaComponents: import("streamdown").Components = {
   img: MarkdownImage,
 };
 function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const { resolvedTheme } = useTheme();
   return (
     <CompleteMessage.Provider value={!streaming}>
       <Streamdown
@@ -238,7 +265,12 @@ function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
         plugins={plugins}
         components={mediaComponents}
         remarkPlugins={remarkPlugins}
-        mermaid={{ config: { securityLevel: "strict", theme: "dark" } }}
+        mermaid={{
+          config: {
+            securityLevel: "strict",
+            theme: resolvedTheme === "light" ? "default" : "dark",
+          },
+        }}
       >
         {text}
       </Streamdown>
@@ -246,7 +278,43 @@ function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
   );
 }
 
+function SavedImagePreview({
+  image,
+  path,
+}: {
+  image: SavedImage;
+  path?: string;
+}) {
+  const { ref, value, failed, retry } = useHistoryDetail<{
+    url?: string;
+    result?: string;
+  }>("savedImage", image);
+  const src =
+    value?.url || (value?.result && `data:image/png;base64,${value.result}`);
+  if (src?.startsWith("data:image/"))
+    return (
+      <CodexMedia
+        kind="image"
+        src={src}
+        name={path || "Attached image"}
+        path={path}
+      />
+    );
+  return (
+    <span ref={ref} className="inline-block text-xs text-muted-foreground">
+      {failed || value ? (
+        <button type="button" onClick={retry}>
+          Retry image
+        </button>
+      ) : (
+        "Loading image…"
+      )}
+    </span>
+  );
+}
+
 function Part({ part }: { part: CodexPart }) {
+  if (part.imageRef) return <SavedImagePreview image={part.imageRef} />;
   const kind = part.type.replace(/^local(?=[A-Z])/, "").toLowerCase();
   if (kind === "image" || kind === "audio" || kind === "video") {
     const url =
@@ -271,12 +339,11 @@ function Part({ part }: { part: CodexPart }) {
     const path = part.path || (url && localFile(url) ? url : undefined);
     if (path) return <CodexArtifact key={path} path={path} inlineMedia />;
   }
-  const attachment = part.text?.match(/^Attached file: ([^\r\n]+)$/)?.[1];
-  const path = part.path || attachment;
+  const path = attachmentPath(part);
   if (path && localFile(path) && mediaKind(path))
     return <CodexArtifact key={path} path={path} inlineMedia />;
   return (
-    <span className="whitespace-pre-wrap break-words">
+    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
       {part.text ??
         part.path ??
         part.name ??
@@ -291,118 +358,203 @@ const toolLabels: Record<string, string> = {
   fileChange: "File changes",
   mcpToolCall: "Tool call",
   dynamicToolCall: "Tool call",
+  functionCallOutput: "Tool result",
   collabAgentToolCall: "Agent task",
+  imageGeneration: "Image generation",
 };
 
-function activityState(item: CodexItem, running: boolean) {
-  if (
-    item.error ||
-    (item.exitCode != null && item.exitCode !== 0) ||
-    ["failed", "declined", "interrupted"].includes(item.status ?? "")
-  )
-    return "failed";
-  if (running && (item.streaming || item.status === "inProgress"))
-    return "running";
-  return "finished";
-}
+export type LiveAction = {
+  itemId: string;
+  label: string;
+  detail?: string;
+  controls: React.ReactNode;
+};
 
-export function CodexTurnOutput({
+export const CodexTurnOutput = memo(function CodexTurnOutput({
   items,
   running,
   actionGroup,
+  live,
 }: {
   items: CodexItem[];
   running: boolean;
   actionGroup: string;
+  live?: LiveAction;
 }) {
-  const rows: React.ReactNode[] = [];
-  // Use start order so a late completion cannot reopen an older action.
-  const latestAction = running
-    ? items.findLast(
-        (item) =>
-          toolLabels[item.type] ||
-          (item.type === "reasoning" && item.summary?.length),
-      )
-    : undefined;
-  let group: CodexItem[] = [];
-  function flush() {
-    if (!group.length) return;
-    const finished = group;
-    group = [];
-    const counts = new Map<string, number>();
-    for (const item of finished) {
-      const label =
-        item.type === "fileChange"
-          ? "file update"
-          : toolLabels[item.type].toLowerCase();
-      counts.set(label, (counts.get(label) ?? 0) + 1);
-    }
-    const summary = Array.from(
-      counts,
-      ([name, count]) => `${count} ${name}${count === 1 ? "" : "s"}`,
-    ).join(", ");
-    rows.push(
-      <details
-        name={actionGroup}
-        key={`finished-${finished[0].id}`}
-        className="my-1 min-w-0 text-xs text-muted-foreground"
-      >
-        <summary className="cursor-pointer">Completed {summary}</summary>
-        <div className="border-l pl-2">
-          {finished.map((item) => (
-            <CodexOutput key={item.id} item={item} />
+  return promptSections(turnOutputRows(items, running)).map(
+    ({ prompt, output }) => (
+      <div key={prompt?.id ?? "before-prompt"} className="flow-root min-w-0">
+        {prompt && <UserPrompt prompt={prompt} />}
+        {output.map((row) => {
+          switch (row.kind) {
+            case "message":
+              return <MessageOutput key={row.item.id} item={row.item} />;
+            case "completed":
+              return (
+                <CompletedActions
+                  key={`finished-${row.items[0].id}`}
+                  actionGroup={actionGroup}
+                  items={row.items}
+                />
+              );
+            case "previews":
+              return (
+                <div key={`media-${row.id}`} className="my-1 min-w-0 space-y-1">
+                  {row.parts.map((part, index) => (
+                    <Part key={index} part={part} />
+                  ))}
+                </div>
+              );
+            case "running":
+              return (
+                <ActionOutput
+                  key={row.item.id}
+                  item={row.item}
+                  running
+                  actionGroup={actionGroup}
+                  current={!live || live.itemId === row.item.id}
+                  live={live?.itemId === row.item.id ? live : undefined}
+                />
+              );
+          }
+        })}
+      </div>
+    ),
+  );
+});
+
+const UserPrompt = memo(function UserPrompt({ prompt }: { prompt: CodexItem }) {
+  const original = useRef<HTMLDivElement>(null);
+  const parts: CodexPart[] = prompt.content?.length
+    ? prompt.content
+    : prompt.text
+      ? [{ type: "text", text: prompt.text }]
+      : [];
+  const preview =
+    parts
+      .filter((part) => !part.imageRef && !attachmentPath(part))
+      .map((part) => part.text?.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/gu, " ") ||
+    (parts.length > 1
+      ? `${parts.length} attachments`
+      : parts.length
+        ? "Attachment"
+        : "Prompt");
+  return (
+    <>
+      <div ref={original} className={promptStyles.original}>
+        <div
+          className={`${promptStyles.bubble} ml-auto grid w-fit max-w-[90%] grid-cols-1 gap-1 rounded-lg px-2.5 py-1.5`}
+        >
+          {parts.map((part, i) => (
+            <Part key={i} part={part} />
           ))}
         </div>
-      </details>,
-    );
-  }
-  for (const item of items) {
-    if (item.type === "reasoning" && !item.summary?.length) continue;
-    if (
-      item !== latestAction &&
-      toolLabels[item.type] &&
-      activityState(item, running) === "finished"
-    )
-      group.push(item);
-    else {
-      flush();
-      rows.push(
-        <CodexOutput
-          key={item.id}
-          item={item}
-          running={running}
-          actionGroup={actionGroup}
-          keepOpen={item === latestAction}
-        />,
-      );
-    }
-  }
-  flush();
-  return <>{rows}</>;
+      </div>
+      <button
+        type="button"
+        data-agent-prompt={prompt.id}
+        aria-label={`Jump to prompt: ${preview}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          const box = event.currentTarget.closest<HTMLElement>(
+            '[data-workspace-scroll="managed"]',
+          );
+          if (box && original.current) {
+            box.scrollTop +=
+              original.current.getBoundingClientRect().top -
+              box.getBoundingClientRect().top;
+          }
+        }}
+        className={`${promptStyles.line} ${promptStyles.chat}`}
+        title="Jump to prompt"
+      >
+        › {preview}
+      </button>
+    </>
+  );
+});
+
+function CompletedActions({
+  actionGroup,
+  items,
+}: {
+  actionGroup: string;
+  items: CodexItem[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      name={actionGroup}
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+      className="my-1 min-w-0 text-xs text-muted-foreground"
+    >
+      <summary className="cursor-pointer">
+        Completed {items.length} {items.length === 1 ? "action" : "actions"}
+      </summary>
+      {expanded && (
+        <div className="border-l pl-2">
+          {items.map((item) => (
+            <ActionOutput key={item.id} item={item} />
+          ))}
+        </div>
+      )}
+    </details>
+  );
 }
 
-function CodexOutput({
+function SavedOutput({ output }: { output: SavedItem }) {
+  const { ref, value, failed, retry } = useHistoryDetail<{ data: CodexItem[] }>(
+    "savedOutput",
+    output,
+  );
+  const item = value?.data[0];
+  // The host defers only plain command and MCP text. Images arrive as
+  // separate references and remain outside the collapsible log.
+  if (item) return <ToolOutput item={item} parts={toolContent(item).log} />;
+  return (
+    <span ref={ref} className="inline-block text-xs">
+      {failed || value ? (
+        <button type="button" onClick={retry}>
+          Retry output
+        </button>
+      ) : (
+        "Loading output…"
+      )}
+    </span>
+  );
+}
+
+function ToolOutput({ item, parts }: { item: CodexItem; parts: CodexPart[] }) {
+  return (
+    <>
+      {item.aggregatedOutput && (
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap">
+          {item.aggregatedOutput}
+        </pre>
+      )}
+      {parts.map((part, i) => (
+        <Part key={i} part={part} />
+      ))}
+    </>
+  );
+}
+
+// The current turn can contain many finished Markdown replies. The stream
+// replaces only its active item, leaving earlier item references intact.
+const MessageOutput = memo(function MessageOutput({
   item,
-  running = false,
-  actionGroup,
-  keepOpen = false,
 }: {
   item: CodexItem;
-  running?: boolean;
-  actionGroup?: string;
-  keepOpen?: boolean;
 }) {
-  if (item.type === "userMessage")
-    return (
-      <div className="mb-2 ml-auto grid w-fit max-w-[90%] gap-1 rounded-lg bg-muted px-2.5 py-1.5">
-        {item.content?.map((part, i) => (
-          <Part key={i} part={part} />
-        ))}
-      </div>
-    );
   if (item.type === "agentMessage" || item.type === "plan" || item.review)
     return (
-      <div className="mb-2 min-w-0 break-words leading-relaxed">
+      <div
+        data-agent-message={item.id}
+        className="mb-2 min-w-0 leading-relaxed [overflow-wrap:anywhere]"
+      >
         <Markdown
           text={item.text ?? item.review ?? ""}
           streaming={item.streaming}
@@ -428,6 +580,8 @@ function CodexOutput({
       />
     );
   if (item.type === "imageGeneration") {
+    if (item.imageRef)
+      return <SavedImagePreview image={item.imageRef} path={item.savedPath} />;
     if (typeof item.result === "string" && item.result)
       return (
         <CodexMedia
@@ -445,11 +599,40 @@ function CodexOutput({
           inlineMedia={!item.streaming}
         />
       );
+  }
+  return null;
+});
+
+function ActionOutput({
+  item,
+  running = false,
+  actionGroup,
+  current = false,
+  live,
+}: {
+  item: CodexItem;
+  running?: boolean;
+  actionGroup?: string;
+  current?: boolean;
+  live?: LiveAction;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const failure = item.error?.message || item.failure?.message;
+  // A public summary is already the short form. The completed group is
+  // its only disclosure, while command logs keep their own controls.
+  if (item.type === "reasoning") {
     return (
-      <span>{item.failure?.message || item.status || "Image generation"}</span>
+      <div className="my-1 flex min-w-0 items-start gap-1 text-xs text-muted-foreground">
+        <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+          {item.summary?.map((line, i) => (
+            <Markdown key={i} text={line} streaming={running} />
+          ))}
+          {failure && <p>{failure}</p>}
+        </div>
+        {live?.controls}
+      </div>
     );
   }
-  if (item.type === "reasoning" && !item.summary?.length) return null;
   const state = activityState(item, running);
   const command = item.command?.replace(
     /^\s*(?:"[^"]*[\\/](?:powershell|pwsh)\.exe"|(?:\S*[\\/])?(?:powershell|pwsh)(?:\.exe)?)\s+-Command\s+(["'])([\s\S]*)\1$/i,
@@ -461,64 +644,68 @@ function CodexOutput({
     item.action?.queries?.join(", ") ||
     item.action?.query;
   const label =
-    (command ||
-      item.tool ||
-      target ||
-      toolLabels[item.type] ||
-      {
-        fileChange: "File changes",
-        reasoning: "Summary",
-        webSearch: "Web search",
-      }[item.type]) ??
+    (command || item.tool || item.name || target || toolLabels[item.type]) ??
     item.type.replace(/([a-z])([A-Z])/g, "$1 $2");
-  const parts =
-    typeof item.result === "object" ? item.result?.content : undefined;
+  const { log, previews } = toolContent(item);
+  const excerpt =
+    current && !previews.length && state !== "failed"
+      ? actionExcerpt(item, command || live?.detail, log)
+      : "";
+  const heading =
+    current && state !== "failed"
+      ? live?.label || item.tool || item.name || toolLabels[item.type] || label
+      : label;
   return (
     <details
-      key={state}
       name={actionGroup}
-      open={keepOpen && state !== "failed"}
-      className="my-1 min-w-0 rounded text-xs text-muted-foreground"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+      className="group/action my-1 min-w-0 rounded text-xs text-muted-foreground"
     >
-      <summary className="cursor-pointer truncate" title={label}>
-        {state === "running" && "Running · "}
-        {state === "failed" &&
-          `${item.status && item.status !== "completed" ? item.status : "Failed"} · `}
-        {state === "running" && toolLabels[item.type]
-          ? item.tool || toolLabels[item.type]
-          : label}
+      <summary
+        className="flex min-w-0 cursor-pointer list-none items-start gap-1 [&::-webkit-details-marker]:hidden"
+        title={excerpt && excerpt !== label ? `${label}\n${excerpt}` : label}
+      >
+        <ChevronRight className="mt-0.5 size-3 shrink-0 group-open/action:rotate-90" />
+        <span className="min-w-0 truncate">
+          {!live && state === "running" && "Running · "}
+          {state === "failed" &&
+            `${item.status && item.status !== "completed" ? item.status : "Failed"} · `}
+          {heading}
+          {excerpt && excerpt !== heading && (
+            <span className="group-open/action:hidden"> · {excerpt}</span>
+          )}
+        </span>
+        {live?.controls}
       </summary>
-      {item.command && (
-        <pre className="whitespace-pre-wrap break-all">
-          {state === "running" ? command : item.command}
-        </pre>
+      {expanded && (
+        <>
+          {item.command && (
+            <pre className="whitespace-pre-wrap break-all">
+              {state === "running" ? command : item.command}
+            </pre>
+          )}
+          {target && <p className="break-all">{target}</p>}
+          {item.arguments != null && (
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all">
+              {JSON.stringify(item.arguments, null, 2)}
+            </pre>
+          )}
+          {item.progress && <p className="break-words">{item.progress}</p>}
+          {item.outputRef ? (
+            <SavedOutput output={item.outputRef} />
+          ) : (
+            <ToolOutput item={item} parts={log} />
+          )}
+          {item.exitCode != null && <p>Exit code {item.exitCode}</p>}
+          {item.changes?.map((change, i) => (
+            <div key={i}>
+              <p className="break-all">{change.path}</p>
+              <CodeBlock code={change.diff} language="diff" />
+            </div>
+          ))}
+          {failure && <p>{failure}</p>}
+        </>
       )}
-      {target && <p className="break-all">{target}</p>}
-      {item.arguments != null && (
-        <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all">
-          {JSON.stringify(item.arguments, null, 2)}
-        </pre>
-      )}
-      {item.progress && <p className="break-words">{item.progress}</p>}
-      {item.aggregatedOutput && (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap">
-          {item.aggregatedOutput}
-        </pre>
-      )}
-      {item.exitCode != null && <p>Exit code {item.exitCode}</p>}
-      {item.changes?.map((change, i) => (
-        <div key={i}>
-          <p className="break-all">{change.path}</p>
-          <CodeBlock code={change.diff} language="diff" />
-        </div>
-      ))}
-      {item.summary?.map((line, i) => (
-        <Markdown key={i} text={line} />
-      ))}
-      {parts?.map((part, i) => (
-        <Part key={i} part={part} />
-      ))}
-      {item.error?.message && <p>{item.error.message}</p>}
     </details>
   );
 }

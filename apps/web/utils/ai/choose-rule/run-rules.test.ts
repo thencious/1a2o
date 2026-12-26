@@ -56,7 +56,7 @@ vi.mock("@/utils/ai/choose-rule/execute", () => ({
   executeAct: vi.fn(),
 }));
 vi.mock("@/utils/reply-tracker/label-helpers", () => ({
-  removeConflictingThreadStatusLabels: vi.fn(),
+  applyProviderLabelGroup: vi.fn(),
 }));
 vi.mock("@/utils/rule/learned-patterns", () => ({
   saveLearnedPattern: vi.fn(),
@@ -850,6 +850,36 @@ describe("runRules outbound guardrails", () => {
 describe("runRules selection metadata", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("runs categories in the displayed order once, even when different signals select the same rule", async () => {
+    const calendar = createRule("calendar", SystemType.CALENDAR);
+    const newsletter = createRule("newsletter", SystemType.NEWSLETTER);
+    const receipt = createRule("receipt", SystemType.RECEIPT);
+    mockMatchingRules([
+      { rule: receipt, matchReasons: [{ type: ConditionType.AI }] },
+      {
+        rule: calendar,
+        matchReasons: [
+          { type: ConditionType.PRESET, systemType: SystemType.CALENDAR },
+        ],
+      },
+      { rule: newsletter, matchReasons: [{ type: ConditionType.STATIC }] },
+      { rule: calendar, matchReasons: [{ type: ConditionType.AI }] },
+    ]);
+    const results = await runRulesWithDefaults({
+      rules: [calendar, receipt, newsletter],
+      isTest: true,
+    });
+    expect(results.map((row) => row.rule?.id)).toEqual([
+      "newsletter",
+      "calendar",
+      "receipt",
+    ]);
+    expect(results[1].matchReasons?.map((reason) => reason.type)).toEqual([
+      ConditionType.PRESET,
+      ConditionType.AI,
+    ]);
   });
 
   it("queues one sender analysis for multiple AI matches from the same mailbox", async () => {

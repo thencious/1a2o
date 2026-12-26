@@ -1,13 +1,39 @@
 .composer {
+  padding: calc(4px - var(--agent-input-width));
   margin: 4px 8px 8px;
-  padding: 3px;
-  background: color-mix(in srgb, currentColor 5%, hsl(var(--background)));
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 11px;
   container-type: inline-size;
+  background: var(--agent-prompt-background);
+  border: var(--agent-input-width) solid var(--agent-input-stroke);
+  border-radius: var(--ui-radius-panel);
 }
-.composer:focus-within {
-  border-color: color-mix(in srgb, currentColor 32%, transparent);
+.notice {
+  position: absolute;
+  inset: auto 0 calc(100% + 5px);
+  z-index: 3;
+  display: flex;
+  gap: var(--ui-space-1);
+  align-items: center;
+  padding: 2px 3px 2px 8px;
+  line-height: 16px;
+  background: color-mix(in srgb, currentColor 12%, var(--ui-canvas));
+  border-radius: var(--ui-radius-sm);
+}
+.notice span {
+  flex: 1;
+  min-width: 0;
+  max-height: min(8rem, 20vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.notice button {
+  display: grid;
+  flex: 0 0 16px;
+  place-items: center;
+  height: 16px;
+  border-radius: 4px;
+}
+.notice button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 .composer textarea.input,
 .composer textarea.input:focus {
@@ -26,12 +52,32 @@
   box-shadow: none;
   outline: 0;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-label);
   line-height: 20px;
   color: inherit;
 }
 .input::placeholder {
-  color: hsl(var(--muted-foreground));
+  color: var(--ui-muted);
+}
+.quote {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  gap: var(--ui-space-1);
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--ui-caption);
+  color: hsl(var(--popover-foreground));
+  white-space: nowrap;
+  user-select: none;
+  background: var(--ui-popup);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow);
+}
+.quote:hover {
+  background: var(--ui-selected);
 }
 .footer,
 .selectors,
@@ -41,94 +87,104 @@
   min-width: 0;
 }
 .footer {
+  gap: var(--ui-space-1);
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1px 4px;
   padding: 0 2px;
 }
 .selectors {
   flex: 1 1 auto;
-  gap: 1px;
 }
 .actions {
-  margin-inline-start: auto;
+  flex-shrink: 0;
   gap: 1px;
+  margin-inline-start: auto;
 }
 .composer .selector {
   display: inline-flex;
   width: auto;
   min-width: 0;
   height: 25px;
-  gap: 3px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  border-radius: 5px;
-  box-shadow: none;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  padding: 0 3px;
+  font-size: var(--ui-small);
   line-height: 1;
+  color: var(--ui-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  box-shadow: none;
 }
 .selector span {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.composer .selector svg {
-  width: 10px;
-  height: 10px;
-}
-.separator {
-  opacity: 0.35;
+.composer .selector > svg {
+  display: none;
 }
 .actions button {
   width: 26px;
   height: 26px;
-  color: hsl(var(--muted-foreground));
+  color: var(--ui-muted);
 }
 .composer .selector:hover,
+.composer .selector:focus-visible,
 .actions button:enabled:hover {
-  background: color-mix(in srgb, currentColor 9%, transparent);
   color: inherit;
+  background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .actions button:last-child {
+  color: var(--ui-on-action);
+  background: var(--ui-action);
   border-radius: 50%;
-  color: hsl(var(--background));
-  background: hsl(var(--foreground));
 }
 .actions button:last-child:enabled:hover {
-  background: color-mix(
-    in srgb,
-    hsl(var(--foreground)) 85%,
-    hsl(var(--background))
-  );
-  color: hsl(var(--background));
+  color: var(--ui-on-action);
+  background: hsl(var(--action-hover));
+}
+@container (max-width: 270px) {
+  .actions button {
+    width: 22px;
+    height: 22px;
+  }
+  .composer .selector {
+    padding-inline: 2px;
+  }
+}
+.draftMenu {
+  display: flex;
+  flex-direction: column;
+  width: min(18rem, calc(100vw - 16px));
+  max-height: min(18rem, var(--radix-popover-content-available-height));
+}
+.draftMenu button:focus-visible {
+  outline: 1px solid var(--ui-muted);
+  outline-offset: -2px;
 }
 .settingsMenu {
   width: min(18rem, calc(100vw - 16px));
   max-height: var(--radix-popover-content-available-height);
-  overflow-y: auto;
   padding: 4px 12px;
-  font-size: 12px;
+  overflow-y: auto;
+  font-size: var(--ui-small);
 }
 .settingsHeading {
   padding-block: 6px;
-  border-bottom: 1px solid hsl(var(--border));
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
+  border-bottom: 1px solid var(--ui-divider);
 }
 .settingRow {
   display: flex;
-  justify-content: space-between;
+  gap: var(--ui-space-3);
   align-items: center;
+  justify-content: space-between;
   min-height: 34px;
-  gap: 12px;
 }
 .settingRow select {
   min-width: 0;
   max-width: 68%;
-  background: hsl(var(--background));
-  color: inherit;
-  border: 1px solid hsl(var(--border));
-  border-radius: 5px;
   padding: 3px 5px;
+  color: inherit;
+  background: var(--ui-canvas);
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--ui-radius-sm);
 }

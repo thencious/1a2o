@@ -151,6 +151,33 @@ describe("Rules", () => {
     });
   });
 
+  it.each([
+    true,
+    false,
+  ])("keeps cold screening in Mail settings when enabled is %s", (enabled) => {
+    const data = mockUseRules().data;
+    mockUseRules.mockReturnValue({
+      ...mockUseRules(),
+      data: [
+        ...data,
+        {
+          ...data[0],
+          id: "cold",
+          name: "Screening",
+          enabled,
+          systemType: SystemType.COLD_EMAIL,
+        },
+        { ...data[1], id: "same-name", name: "Cold Email" },
+      ],
+    });
+    const { rerender } = render(<Rules migrated={{}} />);
+    expect(screen.queryByText("Screening")).toBeNull();
+    expect(screen.getAllByText("Cold Email")).toHaveLength(1);
+    rerender(<Rules />);
+    expect(screen.queryByText("Screening")).toBeNull();
+    expect(screen.getByText("Newsletter")).toBeTruthy();
+  });
+
   it("hides delete for default rules", () => {
     render(<Rules />);
 

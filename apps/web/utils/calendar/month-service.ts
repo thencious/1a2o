@@ -79,20 +79,29 @@ export async function getMonthWriteTarget(
   const provider = await createMonthProvider(connection, logger);
   const calendar = await provider.calendar(calendarId);
   if (!calendar.writable) throw new SafeError("This calendar is read-only.");
-  return { provider, calendar };
+  return { provider, calendar, userId };
 }
 
 export async function saveMonthEvent(
   userId: string,
   input: SaveMonthEvent,
   logger: Logger,
+  resolved?: Awaited<ReturnType<typeof getMonthWriteTarget>>,
 ) {
-  const { provider, calendar } = await getMonthWriteTarget(
-    userId,
-    input.connectionId,
-    input.calendarId,
-    logger,
-  );
+  // Reuse a permission check made during this same operation only if the
+  // user and both target IDs match. A UI write always resolves its target.
+  const { provider, calendar } =
+    resolved?.userId === userId &&
+    resolved.calendar.connectionId === input.connectionId &&
+    resolved.calendar.calendarId === input.calendarId &&
+    resolved.calendar.writable
+      ? resolved
+      : await getMonthWriteTarget(
+          userId,
+          input.connectionId,
+          input.calendarId,
+          logger,
+        );
   let writeInput = input;
   if (input.conference === "google_meet" && calendar.provider !== "google")
     throw new SafeError(
@@ -106,7 +115,10 @@ export async function saveMonthEvent(
       );
     writeInput = { ...input, location: preferences.zoomMeetingUrl };
   }
-  return calendarWrite(() => provider.save(calendar, writeInput));
+  const saved = await calendarWrite(() => provider.save(calendar, writeInput));
+  return input.conference === "zoom"
+    ? { ...saved, conferenceUrl: writeInput.location }
+    : saved;
 }
 
 export async function deleteMonthEvent(

@@ -27,3 +27,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Source: https://github.com/NanoHttpd/nanohttpd/tree/nanohttpd-project-2.3.1
+
+## QR scanning
+
+[ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded) and [ZXing Core 3.5.4](https://github.com/zxing/zxing) are distributed under the Apache License, Version 2.0. The APK includes [the notices and license text](app/src/main/assets/third_party_notices.txt).

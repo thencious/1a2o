@@ -1,5 +1,6 @@
 import "server-only";
 import { networkInterfaces } from "node:os";
+import { suggestAddresses } from "./addresses";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -7,18 +8,7 @@ import { localWorkspaceRoot } from "@/utils/local-workspace";
 import { SafeError } from "@/utils/error";
 
 export function privateAddresses() {
-  return Object.values(networkInterfaces()).flatMap((values) =>
-    (values ?? [])
-      .filter(
-        (value) =>
-          value.family === "IPv4" &&
-          !value.internal &&
-          /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)/.test(
-            value.address,
-          ),
-      )
-      .map((value) => `http://${value.address}:3012`),
-  );
+  return suggestAddresses(networkInterfaces());
 }
 export async function enableMobileNetwork() {
   const root = localWorkspaceRoot();

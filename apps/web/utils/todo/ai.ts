@@ -1,7 +1,5 @@
 import { actionCompletion } from "@/utils/ai-routing/dispatch";
 import "server-only";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { getTodoIntegration } from "./integration-store";
 import { taskPolicy } from "./task-rules";
 import { assertTodoOwner, getTodoState } from "./storage";
@@ -24,15 +22,6 @@ export async function requestTodoAnalysis(
   const policy =
     preparedPolicy ??
     taskPolicy((await getTodoIntegration(userId)).taskRules, overrides);
-  const timePickingInstructions = (
-    await readFile(
-      resolve(process.cwd(), "public/open-todo-zero/TIME-PICKING.md"),
-      "utf8",
-    )
-  ).replaceAll(
-    "{{LATE_NIGHT_CUTOFF}}",
-    `${String(policy.lateNightHour).padStart(2, "0")}:00`,
-  );
   const messages = request.messages.map((message) => {
     if (
       message &&
@@ -45,8 +34,6 @@ export async function requestTodoAnalysis(
         ...message,
         content:
           String(message.content) +
-          "\n\nTask time-picking instructions:\n" +
-          timePickingInstructions +
           "\n\nConfigured task rules (earlier rules take precedence):\n" +
           policy.aiInstructions,
       };

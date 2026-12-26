@@ -1,3 +1,4 @@
+import { sortByInternalDate } from "@/utils/date";
 import { getEmailForLLM } from "@/utils/get-email-from-message";
 import type { ParsedMessage, EmailForLLM } from "@/utils/types";
 import { isFilebotConversationMessage } from "@/utils/filebot/is-filebot-email";
@@ -18,6 +19,16 @@ export function excludeAssistantMessages<
   return messages.filter(
     (message) => !isFilebotConversationMessage({ userEmail, message }),
   );
+}
+
+export function conversationMessages(
+  messages: ParsedMessage[],
+  userEmail: string,
+) {
+  return excludeAssistantMessages({
+    messages: [...messages].sort(sortByInternalDate()),
+    userEmail,
+  });
 }
 
 export function buildThreadStatusMessagesForLLM(

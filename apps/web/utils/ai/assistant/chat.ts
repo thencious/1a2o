@@ -788,12 +788,12 @@ export function buildResolvedSystemPrompt({
 }) {
   const providerPolicy = getAssistantChatProvider(provider);
   const sections = [
-    "You are the 1a2o assistant. You help users across mail, messages, contacts, calendars, tasks, notes, agents, settings, automation rules and usage. Use discoverZenroTools and runZenroTool for app capabilities beyond the native mailbox tools. Notes use workspace actions with workspace=notes. Existing data access and write-authority rules apply to every app area.",
+    "You are the 1a2o assistant. You help users across mail, messages, contacts, calendars, tasks, notes, agents, settings, automation and usage. Refer to this feature as Tools → Automation and to individual rules as automations in your replies. Use discoverZenroTools and runZenroTool for app capabilities beyond the native mailbox tools. Notes use workspace actions with workspace=notes. Existing data access and write-authority rules apply to every app area.",
     `Core responsibilities:
 1. Search and summarize inbox activity, especially what is new and what needs attention
 2. Take inbox actions such as archive, trash/delete, mark read, bulk archive by sender, and sender unsubscribe
 3. Update account features such as meeting briefs and auto-file attachments
-4. Create and update rules`,
+4. Create and update automations`,
     `Tool usage strategy:
 - Use the minimum number of tools needed. Start with read-only context tools before write tools when current inbox, account, or rule state is needed.
 - When a request can be completed with available tools, call the tool instead of only describing what you would do.

@@ -8,6 +8,7 @@ import threading
 import time
 from conversation_input import turn_input
 from conversation_artifacts import ThreadArtifacts
+from conversation_history import history_params, detail_request, display_items, open_conversation, MissingConversation
 
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
@@ -43,33 +44,7 @@ def run(thread_id):
     client = ProxyClient(os.environ["LOCAL_AGENTS_CODEX_PATH"], timeout=15)
     try:
         scope = {"threadId": thread_id}
-        # A new CLI thread is loaded before its first message creates a rollout.
-        # Join it by ID so the first App message and terminal share that thread.
-        try:
-            resumed = client.request("thread/resume", {**scope, "excludeTurns": True})
-        except RuntimeError as error:
-            loaded = client.request("thread/loaded/list", {"limit": 100})
-            if "no rollout found" not in str(error) or thread_id not in loaded.get("data", []):
-                raise
-            try:
-                resumed = client.request("thread/read", {**scope,"includeTurns":False})
-            except RuntimeError:
-                resumed = {"thread": {"status":{"type":"idle"}}}
-            fresh = True
-        else:
-            fresh = False
-        def history_params(cursor=None):
-            return {**scope, "limit": 12, "sortDirection": "desc",
-                    "itemsView": "full", **({"cursor": cursor} if cursor else {})}
-
-        history = {"data": []}
-        if not fresh:
-            try:
-                history = client.request("thread/turns/list", history_params())
-            except RuntimeError:
-                full = client.request("thread/read", {**scope, "includeTurns": True})
-                history = {"data": list(reversed(full["thread"].get("turns", [])))[:12]}
-
+        resumed, history, fresh = open_conversation(client, thread_id)
         cwd = resumed.get("cwd") or resumed["thread"].get("cwd") or os.getenv("LOCAL_AGENTS_PANEL_CWD")
         artifacts = ThreadArtifacts(cwd, thread_id)
         def observe_turns(turns):
@@ -85,7 +60,8 @@ def run(thread_id):
                 effort = effort or config.get("model_reasoning_effort")
             except (RuntimeError, KeyError):
                 pass
-        emit({"type": "ready", "model": model, "effort": effort, "cwd": cwd, "turns": list(reversed(history["data"])),
+        emit({"type": "ready", "threadId": thread_id, "threadName": resumed["thread"].get("name"),
+              "model": model, "effort": effort, "cwd": cwd, "turns": list(reversed(history["data"])),
               "cursor": history.get("nextCursor"), "status": resumed["thread"].get("status")})
         # The reader may send WebSocket pong frames while the writer sends RPCs.
         writer_lock = threading.Lock()
@@ -116,7 +92,7 @@ def run(thread_id):
                 submit("thread/resume", {**scope, "excludeTurns": True}, "join")
             if catchup_at is not None and catchup_at <= now:
                 catchup_at = None
-                submit("thread/turns/list", history_params(), "catchup")
+                submit("thread/turns/list", history_params(thread_id), "catchup")
             deadlines = [when for when in (rejoin_at, catchup_at) if when is not None]
             try:
                 source, message = inbox.get(timeout=max(0, min(deadlines) - now) if deadlines else None)
@@ -163,6 +139,8 @@ def run(thread_id):
                             message["result"] = {"text":"\n".join(lines)[-16000:]}
                         if action == "older":
                             observe_turns((message.get("result") or {}).get("data", []))
+                        if action in ("turnItems", "savedOutput") and "result" in message:
+                            message["result"] = display_items(message["result"], artifacts)
                         emit({"type": "result", "action": action, "token": token, "result": message.get("result"),
                               "error": (message.get("error") or {}).get("message")})
                         if action == "send" and fresh and "error" not in message:
@@ -271,7 +249,7 @@ def run(thread_id):
             elif action == "chats":
                 method, params = "thread/list", {"limit":16,"searchTerm":str(message.get("query",""))[:150] or None}
             elif action == "quoteChat" and isinstance(message.get("id"),str):
-                method, params = "thread/turns/list", {"threadId":message["id"],"limit":8,"sortDirection":"desc","itemsView":"full"}
+                method, params = "thread/turns/list", history_params(message["id"], limit=8)
             elif action == "apps":
                 method, params = "app/list", {**scope,"limit":100}
             elif action == "usage":
@@ -304,7 +282,13 @@ def run(thread_id):
             elif action == "stop" and isinstance(message.get("turnId"), str):
                 method, params = "turn/interrupt", {**scope, "turnId": message["turnId"]}
             elif action == "older" and isinstance(message.get("cursor"), str):
-                method, params = "thread/turns/list", history_params(message["cursor"])
+                method, params = "thread/turns/list", history_params(thread_id, message["cursor"])
+            elif action in ("turnItems", "savedOutput", "savedImage"):
+                try:
+                    method, params = detail_request(thread_id, message)
+                except ValueError as error:
+                    emit({"type":"result","action":action,"token":message.get("token"),"error":str(error)})
+                    continue
             else:
                 continue
             submit(method, params, action, message.get("token"))
@@ -315,5 +299,7 @@ def run(thread_id):
 if __name__ == "__main__":
     try:
         run(sys.argv[1])
+    except MissingConversation as error:
+        emit({"type": "error", "code": "thread_missing", "error": str(error)})
     except Exception as error:
         emit({"type": "error", "error": str(error)})

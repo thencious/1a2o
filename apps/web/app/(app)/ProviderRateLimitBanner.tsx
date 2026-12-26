@@ -1,6 +1,6 @@
 "use client";
 
-import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { useEmailAccountFull } from "@/hooks/useEmailAccountFull";
 import { getProviderRateLimitBannerLabel } from "@/utils/email/rate-limit-mode-error";
 
@@ -18,7 +18,7 @@ export function ProviderRateLimitBanner() {
     : retryAtDate.toLocaleString();
 
   return (
-    <AppAlertBanner
+    <WorkspaceAlert
       id={`${data.id}:${provider}:${retryAt}`}
       title={`${providerLabel} Is Rate Limiting This Account`}
       description={

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type Ref } from "react";
 import { useMailboxWindow } from "@inboxzero/mail-react/use-mailbox-window";
-import { useConversation } from "@inboxzero/mail-react/use-conversation";
+import { useConversationWindow } from "@inboxzero/mail-react/use-conversation";
 import { useMailClient } from "@inboxzero/mail-react/MailEngineProvider";
 import type { ConversationKey } from "@inboxzero/mail-core/identities";
 import type {
@@ -48,12 +48,6 @@ export function MailApp({
   );
   const [activeAccountId, setActiveAccountId] = useState(accountIds[0] ?? "");
   const [selected, setSelected] = useState<ConversationKey | null>(null);
-  const [readerPage, setReaderPage] = useState<{
-    key: string;
-    cursors: Array<string | null>;
-  }>({ key: "", cursors: [null] });
-  const selectedKey = selected ? keyString(selected) : "";
-  const cursors = readerPage.key === selectedKey ? readerPage.cursors : [null];
   const [search, setSearch] = useState("");
   const query: ConversationQuery = useMemo(
     () => ({
@@ -75,10 +69,10 @@ export function MailApp({
   const mailbox = useMailboxWindow(query, {
     enabled: query.accountIds.length > 0,
   });
-  const conversation = useConversation(selected, {
-    after: cursors.at(-1) ?? null,
-    pageSize: 50,
-  });
+  const { snapshot: conversation, loadMore } = useConversationWindow(
+    selected,
+    50,
+  );
   const conversations = mailbox.data?.conversations ?? [];
 
   useEffect(() => {
@@ -202,7 +196,6 @@ export function MailApp({
           listClassName="mail-conversation-list"
           listKey={`${activeAccountId}:${search}`}
           listStyle={styles.conversationList}
-          loadMoreStyle={styles.loadMore}
           onLoadMore={mailbox.loadMore}
           onOpen={(index) => {
             const item = conversations[index];
@@ -240,7 +233,7 @@ export function MailApp({
           scrollStyle={styles.listScroll}
           selectedCount={selected ? 1 : 0}
           selectionEnabled={false}
-          showLoadMore={mailbox.canLoadMore}
+          nextPage={mailbox.canLoadMore && mailbox.data?.nextPage}
         />
       </section>
       <MailReaderPane
@@ -259,23 +252,7 @@ export function MailApp({
         <ConversationReader
           conversation={conversation}
           loadAttachment={host.loadAttachment}
-          onNextPage={() => {
-            const nextPage = conversation.data?.nextPage;
-            if (nextPage)
-              setReaderPage({
-                key: selectedKey,
-                cursors: [...cursors, nextPage],
-              });
-          }}
-          onPreviousPage={
-            cursors.length > 1
-              ? () =>
-                  setReaderPage({
-                    key: selectedKey,
-                    cursors: cursors.slice(0, -1),
-                  })
-              : undefined
-          }
+          onNextPage={loadMore}
           onArchive={() => {
             if (!selected) return;
             archiveConversation(client, selected)
@@ -388,15 +365,13 @@ function ConversationReader({
   conversation,
   loadAttachment,
   onNextPage,
-  onPreviousPage,
   onArchive,
   onBack,
   onMarkRead,
 }: {
-  conversation: ReturnType<typeof useConversation>;
+  conversation: ReturnType<typeof useConversationWindow>["snapshot"];
   loadAttachment?: MailUiHost["loadAttachment"];
   onNextPage: () => void;
-  onPreviousPage?: () => void;
   onArchive: () => void;
   onBack: () => void;
   onMarkRead: (read: boolean) => void;
@@ -420,21 +395,11 @@ function ConversationReader({
       detailSelectionSettled
       layout="split"
       localAvailability={{
-        hasMore: Boolean(conversation.data?.nextPage),
+        nextPage: conversation.data?.nextPage ?? null,
         loadingMore: conversation.refreshing,
         loadMore: onNextPage,
       }}
-      renderLoadMoreButton={({ disabled, onClick }) => (
-        <button disabled={disabled} onClick={onClick} type="button">
-          Next messages
-        </button>
-      )}
     >
-      {onPreviousPage ? (
-        <button onClick={onPreviousPage} type="button">
-          Previous messages
-        </button>
-      ) : null}
       <MailReaderToolbar
         isStarred={isStarred}
         isUnread={isUnread}
@@ -652,7 +617,6 @@ const styles = {
     flex: 1,
     overflow: "auto",
   },
-  loadMore: { padding: 16 },
   rowActions: {
     display: "flex",
     flexDirection: "column",

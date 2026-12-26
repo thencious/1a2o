@@ -12,6 +12,7 @@ export function RuleActions({
   provider,
   labels,
   showDetails = true,
+  renderName,
 }: {
   actions: {
     id: string;
@@ -29,11 +30,16 @@ export function RuleActions({
   provider: string;
   labels: Array<{ id: string; name: string }>;
   showDetails?: boolean;
+  renderName?: (
+    action: Parameters<typeof getActionDisplay>[0],
+    label: string,
+  ) => React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-2 flex-wrap">
       {getVisibleActions(actions).map((action) => {
         const Icon = getActionIcon(action.type);
+        const name = getActionDisplay(action, provider, labels);
         const fields = [
           { key: "to", value: action.to },
           { key: "cc", value: action.cc },
@@ -50,7 +56,7 @@ export function RuleActions({
               className="w-fit max-w-full whitespace-normal break-words"
             >
               <Icon className="size-3 shrink-0 mr-1.5" />
-              {getActionDisplay(action, provider, labels)}
+              {renderName ? renderName(action, name) : name}
             </Badge>
             {showDetails && fields.length > 0 && (
               <div className="ml-1 space-y-0.5 text-sm text-muted-foreground">

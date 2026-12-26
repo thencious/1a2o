@@ -612,6 +612,7 @@ function MessageHeader({
       {...toggleProps}
       className={cn(
         "flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        expanded && "max-sm:flex-wrap max-sm:gap-y-1",
         onToggle && "cursor-pointer",
       )}
     >
@@ -620,7 +621,7 @@ function MessageHeader({
           <button
             aria-expanded={showDetails}
             aria-label={showDetails ? "Hide details" : "Show details"}
-            className="group/details flex min-w-0 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group/details flex min-w-0 items-center gap-2 rounded-md text-left max-sm:min-w-[min(100%,10rem)] [@media(hover:none)]:min-h-10 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={toggleDetails}
             type="button"
           >
@@ -644,6 +645,7 @@ function MessageHeader({
             <Tooltip content="View public profile">
               <Button
                 aria-label={`View public profile for ${senderName}`}
+                className="[@media(hover:none)]:size-10"
                 onClick={(event) => {
                   event.stopPropagation();
                   onOpenSenderContext?.(message);
@@ -673,7 +675,7 @@ function MessageHeader({
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {(showReplyButton || menu) && (
-          <span className="flex shrink-0 items-center transition-opacity focus-within:opacity-100 group-hover/message:opacity-100 has-[[data-state=open]]:opacity-100 sm:opacity-0">
+          <span className="flex shrink-0 items-center transition-opacity focus-within:opacity-100 group-hover/message:opacity-100 has-[[data-state=open]]:opacity-100 sm:[@media(hover:hover)]:opacity-0 [@media(hover:none)]:[&_button]:size-10">
             {showReplyButton && (
               <>
                 <Tooltip shortcuts={["reply"]}>

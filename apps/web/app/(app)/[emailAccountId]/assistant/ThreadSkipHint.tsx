@@ -14,7 +14,7 @@ export function ThreadSkipHint({
 
   return (
     <div className={cn("text-sm text-muted-foreground", className)}>
-      Some rules were skipped because this email is part of a thread.{" "}
+      Some automations were skipped because this email is part of a thread.{" "}
       <HoverCard
         content={
           <div className="max-w-xs text-sm">
@@ -23,7 +23,7 @@ export function ThreadSkipHint({
         }
       >
         <button className="underline underline-offset-2" type="button">
-          View skipped rules
+          View skipped automations
         </button>
       </HoverCard>
     </div>

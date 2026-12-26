@@ -70,7 +70,7 @@ export function createPublicOpenApiDocument() {
       title: `${BRAND_NAME} API`,
       version: "1.0.0",
       description: [
-        `Programmatic access to ${BRAND_NAME} inbox stats, automation rules, and sender unsubscribe.`,
+        `Programmatic access to ${BRAND_NAME} inbox stats, automations, and sender unsubscribe.`,
         `Docs: ${PUBLIC_API_DOCS_URL}`,
         `Machine-readable schema: ${PUBLIC_API_OPENAPI_PATH}`,
         "Authenticate with an account-scoped API key via the API-Key header.",
@@ -180,7 +180,7 @@ function createRegistry() {
     method: "get",
     path: "/rules",
     operationId: "listRules",
-    description: "List automation rules for the scoped inbox account.",
+    description: "List automations for the scoped inbox account.",
     security: apiKeySecurity(["RULES_READ"]),
     "x-required-scopes": ["RULES_READ"],
     responses: {
@@ -200,7 +200,7 @@ function createRegistry() {
     method: "post",
     path: "/rules",
     operationId: "createRule",
-    description: "Create an automation rule for the scoped inbox account.",
+    description: "Create an automation for the scoped inbox account.",
     security: apiKeySecurity(["RULES_WRITE"]),
     "x-required-scopes": ["RULES_WRITE"],
     request: {
@@ -229,7 +229,7 @@ function createRegistry() {
     method: "get",
     path: "/rules/{id}",
     operationId: "getRule",
-    description: "Get a single automation rule for the scoped inbox account.",
+    description: "Get a single automation for the scoped inbox account.",
     security: apiKeySecurity(["RULES_READ"]),
     "x-required-scopes": ["RULES_READ"],
     request: {
@@ -252,7 +252,7 @@ function createRegistry() {
     method: "put",
     path: "/rules/{id}",
     operationId: "replaceRule",
-    description: "Replace an automation rule for the scoped inbox account.",
+    description: "Replace an automation for the scoped inbox account.",
     security: apiKeySecurity(["RULES_WRITE"]),
     "x-required-scopes": ["RULES_WRITE"],
     request: {
@@ -282,7 +282,7 @@ function createRegistry() {
     method: "delete",
     path: "/rules/{id}",
     operationId: "deleteRule",
-    description: "Delete an automation rule for the scoped inbox account.",
+    description: "Delete an automation for the scoped inbox account.",
     security: apiKeySecurity(["RULES_WRITE"]),
     "x-required-scopes": ["RULES_WRITE"],
     request: {
@@ -290,7 +290,7 @@ function createRegistry() {
     },
     responses: {
       204: {
-        description: "Rule deleted",
+        description: "Automation deleted",
       },
       ...errorResponses([400, 401, 403, 404, 405, 429, 500]),
     },

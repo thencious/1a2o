@@ -1,5 +1,6 @@
 @import "./scrollbar.css";
 @import "./mail-account-themes.css";
+@import "../public/open-todo-zero/workspace-colors.css";
 
 @tailwind base;
 @tailwind components;
@@ -7,50 +8,6 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%; /* white */
-    --foreground: 222.2 47.4% 11.2%; /* slate-900 */
-
-    --muted: 210 40% 96.1%; /* slate-100 */
-    --muted-foreground: 215.4 16.3% 46.9%; /* slate-500 */
-
-    --popover: 0 0% 100%; /* white */
-    --popover-foreground: 222.2 47.4% 11.2%; /* slate-900 */
-
-    --card: 0 0% 100%; /* white */
-    --card-foreground: 222.2 47.4% 11.2%; /* slate-900 */
-
-    --border: 214.3 31.8% 91.4%; /* slate-200 */
-    --input: 214.3 31.8% 91.4%; /* slate-200 */
-    /* Heavier rule weight than --border. Defined here only so it never resolves
-       to nothing outside the Mail route; the Mail palette overrides it. */
-    --border-strong: 212.7 26.8% 83.9%; /* slate-300 */
-
-    --primary: 222.2 47.4% 11.2%; /* slate-900 */
-    --primary-foreground: 210 40% 98%; /* slate-50 */
-
-    --secondary: 210 40% 96.1%; /* slate-100 */
-    --secondary-foreground: 222.2 47.4% 11.2%; /* slate-900 */
-
-    --accent: 210 40% 96.1%; /* slate-100 */
-    --accent-foreground: 222.2 47.4% 11.2%; /* slate-900 */
-
-    --destructive: 0 100% 50%;
-    --destructive-foreground: 210 40% 98%;
-
-    --ring: 215 20.2% 65.1%; /* slate-400 */
-
-    --radius: 0.5rem;
-
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-muted-foreground: var(--muted-foreground);
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
-
     --chart-1: oklch(0.75 0.15 250);
     --chart-2: oklch(0.65 0.18 250);
     --chart-3: oklch(0.55 0.2 250);
@@ -59,140 +16,20 @@
   }
 
   .dark {
-    /* Charcoal rather than near-black, matching the Mail screen */
-    --background: 220 7% 16%; /* #26282C */
-    --foreground: 220 8% 92%; /* #E9EAEC */
-    --card: 220 7% 19%; /* #2D2F34 */
-    --card-foreground: 220 8% 92%;
-    --popover: 220 7% 19%; /* #2D2F34 */
-    --popover-foreground: 220 8% 92%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 220 7% 24%; /* #393C41 */
-    --secondary-foreground: 220 8% 85%; /* #D6D8DC */
-    --muted: 220 7% 21%; /* #323439 */
-    --muted-foreground: 220 5% 62%; /* #999CA3 */
-    --accent: 220 7% 24%; /* #393C41 */
-    --accent-foreground: 220 8% 95%; /* #F1F2F3 */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 85.7% 97.3%;
-    --border: 220 6% 22%; /* #35373B */
-    --input: 220 6% 22%;
-    --border-strong: 220 6% 28%; /* #43464C */
-    --ring: 240 4.9% 83.9%;
     --chart-1: oklch(0.7 0.2 250);
     --chart-2: oklch(0.6 0.22 250);
     --chart-3: oklch(0.5 0.24 250);
     --chart-4: oklch(0.4 0.22 250);
     --chart-5: oklch(0.3 0.18 250);
-    --sidebar-background: 220 7% 14%; /* #212326 */
-    --sidebar-foreground: 220 6% 80%; /* #C9CBCF */
-    --sidebar-muted-foreground: var(--muted-foreground);
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 7% 21%; /* #323439 */
-    --sidebar-accent-foreground: 220 8% 95%;
-    --sidebar-border: 220 6% 20%; /* #303236 */
-    --sidebar-ring: 240 4.9% 83.9%;
-  }
-}
-
-@layer base {
-  /*
-   * Warm-neutral palette for the Mail route, scoped so the rest of the app keeps
-   * today's cool-slate tokens while the new design language is proven out.
-   * Intended to be promoted to `:root` in a follow-up PR, at which point this
-   * block and the `data-theme` attribute go away. Until then, surfaces that
-   * embed Mail UI outside the route (e.g. the bulk unsubscribe sender panel)
-   * opt in with `data-theme="mail"` on their own element.
-   *
-   * The dark variant shares the app's charcoal surfaces and only swaps accents.
-   */
-  :root[data-theme="mail"]:not(.dark),
-  :root:not(.dark) [data-theme="mail"] {
-    --background: 0 0% 99.2%; /* #FDFDFD */
-    --foreground: 0 0% 14.1%; /* #242424 */
-
-    --muted: 0 0% 96.5%; /* #F6F6F6 */
-    --muted-foreground: 0 0% 51.8%; /* #848484 */
-
-    --popover: 0 0% 100%; /* #FFFFFF */
-    --popover-foreground: 0 0% 14.1%;
-
-    --card: 0 0% 100%; /* #FFFFFF */
-    --card-foreground: 0 0% 14.1%;
-
-    --border: 0 0% 93.7%; /* #EFEFEF */
-    --input: 0 0% 93.7%;
-    /* Second, heavier rule weight used for column dividers and field outlines */
-    --border-strong: 0 0% 90.2%; /* #E6E6E6 */
-
-    --primary: 221.2 83.2% 53.3%; /* #2563EB */
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 0 0% 96.5%;
-    --secondary-foreground: 0 0% 23.9%; /* #3D3D3D */
-
-    --accent: 0 0% 96.5%;
-    --accent-foreground: 0 0% 14.1%;
-
-    --ring: 221.2 83.2% 53.3%;
-
-    --radius: 0.5rem;
-
-    --sidebar-background: 0 0% 98.4%; /* #FBFBFB */
-    --sidebar-foreground: 0 0% 32.2%; /* #525252 */
-    /* Counts and other second-rank text sit a step back from the row label */
-    --sidebar-muted-foreground: 0 0% 43.1%; /* #6E6E6E */
-    --sidebar-primary: 221.2 83.2% 53.3%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 94.5%; /* #F1F1F1 */
-    --sidebar-accent-foreground: 0 0% 14.1%; /* #242424 */
-    --sidebar-border: 0 0% 93.7%;
-    --sidebar-ring: 221.2 83.2% 53.3%;
   }
 
-  :root[data-theme="mail"].dark,
-  :root.dark [data-theme="mail"] {
-    /* Lighter fills with dark text so both the fill and the tinted text on the
-       charcoal background clear WCAG AA contrast */
-    --primary: 213.1 93.9% 67.8%; /* #60A5FA */
-    --primary-foreground: 220 7% 12%; /* #1C1E21 */
-
-    --destructive: 0 90.6% 70.8%; /* #F87171 */
-    --destructive-foreground: 220 7% 12%;
-
-    --ring: 213.1 93.9% 67.8%;
-
-    --sidebar-primary: 213.1 93.9% 67.8%;
-    --sidebar-primary-foreground: 220 7% 12%;
-    --sidebar-ring: 213.1 93.9% 67.8%;
-  }
-}
-
-@layer base {
-  :is([data-theme="settings"], [data-theme="scheduler"]) {
-    --card: 0 0% 97%;
-    --border: 0 0% 89%;
-    --input: 0 0% 87%;
-  }
-
-  .dark :is([data-theme="settings"], [data-theme="scheduler"]) {
-    color-scheme: dark;
-    --background: 0 2% 9.6%;
-    --foreground: 0 0% 98%;
-    --card: var(--background);
-    --card-foreground: var(--foreground);
-    --muted: 0 1% 14.3%;
-    --muted-foreground: 0 1% 65.5%;
-    --secondary: var(--muted);
-    --secondary-foreground: var(--foreground);
-    --accent: 0 1% 18%;
-    --border: 0 1% 17%;
-    --input: 0 1% 19.4%;
-    --ring: 209 100% 60%;
-    --settings-field: #201f1f;
-    --settings-blue: #0285ff;
+  body:has(.workspace-root),
+  .workspace-root {
+    font-family: var(--font-inter);
+    font-size: var(--ui-body);
+    line-height: var(--ui-leading);
+    color: var(--ui-text);
+    background: var(--ui-canvas);
   }
 
   [data-theme="settings"] [data-slot="item-group"] {
@@ -204,15 +41,152 @@
   }
 }
 
-@layer base {
-  /*
-   * The gradient button reads identically in every theme, so its values live
-   * outside the theme blocks rather than being redefined per palette.
-   */
-  :root {
-    --button-gradient: linear-gradient(180deg, #2965ec, #5c89f8);
-    --button-gradient-border: 220.9 83.4% 64.5%; /* #5989F0 */
-    --button-gradient-shadow: 221.1 97.8% 64.3%; /* #4B83FD */
+.conversation-theme {
+  --canvas-l: var(--conversation-l);
+  --field-l: var(--conversation-l);
+}
+
+@layer components {
+  :where(body:has(.workspace-root))
+    input:is([type="checkbox"], [type="radio"]) {
+    color: hsl(var(--toggle));
+    background-color: var(--ui-field);
+    border-color: var(--ui-subtle);
+  }
+  :where(body:has(.workspace-root))
+    input:is([type="checkbox"], [type="radio"]):checked {
+    background-color: currentColor;
+    border-color: currentColor;
+  }
+  :where(body:has(.workspace-root))
+    input:is([type="checkbox"], [type="radio"]):focus {
+    --tw-ring-color: var(--ui-focus);
+    --tw-ring-offset-color: var(--ui-canvas);
+  }
+
+  .ui-tone-blue {
+    color: var(--ui-link);
+  }
+  .ui-tone-green {
+    color: var(--ui-success);
+  }
+  .ui-tone-yellow {
+    color: var(--ui-warning);
+  }
+  .ui-tone-red {
+    color: var(--ui-danger);
+  }
+  .ui-tone-purple {
+    color: var(--ui-purple);
+  }
+  .ui-tone-orange {
+    color: var(--ui-orange);
+  }
+  .ui-tone-cyan {
+    color: var(--ui-cyan);
+  }
+  .ui-tone-gray {
+    color: var(--ui-muted);
+  }
+
+  /* Keep the chosen hue while keeping chip text legible in either theme. */
+  .ui-tone-custom {
+    color: oklch(from var(--label-accent) min(l, 0.46) c h);
+  }
+  .dark .ui-tone-custom {
+    color: oklch(from var(--label-accent) max(l, 0.8) c h);
+  }
+
+  /* Filters indicate selection. Category chips and network badges carry color. */
+  .ui-filter-tab {
+    color: var(--ui-muted);
+  }
+  .ui-filter-tab[aria-pressed="true"] {
+    font-weight: var(--ui-weight);
+    background-color: hsl(0 0% var(--muted-l));
+  }
+  .ui-filter-tab[aria-pressed="false"]:hover {
+    color: var(--ui-text);
+    background-color: hsl(0 0% var(--accent-l));
+  }
+
+  /* Removable labels reserve space for their action using a sliding backdrop. */
+  .ui-tint,
+  .ui-label-chip::before {
+    background-color: var(--ui-tint);
+    border-color: var(--ui-tint-border);
+  }
+
+  .ui-title {
+    font-size: var(--ui-title);
+    font-weight: var(--ui-semibold);
+    line-height: var(--ui-leading);
+    color: var(--ui-text);
+    letter-spacing: -0.02em;
+  }
+
+  .ui-field,
+  .ui-search {
+    min-width: 0;
+    font-size: var(--ui-body);
+    line-height: 20px;
+    color: var(--ui-text);
+    background-color: var(--ui-field);
+    border: 1px solid var(--ui-outline);
+    border-radius: var(--ui-radius);
+    transition:
+      border-color var(--ui-duration),
+      box-shadow var(--ui-duration);
+  }
+
+  .ui-field {
+    padding: 7px var(--ui-space-3);
+  }
+  .ui-field:where(select) {
+    padding-inline-end: 2rem;
+  }
+  .ui-field::placeholder,
+  .ui-search input::placeholder {
+    color: var(--ui-subtle);
+  }
+  .ui-field:where(:not(:disabled)):hover,
+  .ui-search:hover {
+    border-color: var(--ui-outline-hover);
+  }
+  .ui-field:focus,
+  .ui-field:focus-visible,
+  .ui-search:focus-within {
+    outline: none;
+    border-color: var(--ui-focus);
+    box-shadow: 0 0 0 var(--ui-focus-width) hsl(var(--ring) / 24%);
+  }
+  .ui-field[aria-invalid="true"] {
+    border-color: var(--ui-danger);
+  }
+  .ui-field:disabled {
+    cursor: not-allowed;
+    opacity: var(--ui-disabled);
+  }
+  .ui-search {
+    display: flex;
+    flex: 1;
+    gap: var(--ui-space-2);
+    align-items: center;
+    height: var(--ui-control);
+    color: var(--ui-muted);
+  }
+  .ui-search input {
+    color: var(--ui-text);
+  }
+  @media (pointer: coarse) {
+    :where(input, select, button).ui-field,
+    .ui-search {
+      min-height: var(--ui-touch);
+    }
+    .ui-field,
+    .ui-search input {
+      font-size: 16px;
+    }
   }
 }
 
@@ -385,7 +359,7 @@ body[data-resizing] * {
   display: block;
   width: 33.333%;
   height: 100%;
-  background: #60a5fa;
+  background: var(--ui-focus);
   animation: message-command-progress 1.4s linear infinite;
 }
 @keyframes message-command-progress {
@@ -404,103 +378,59 @@ body[data-resizing] * {
   }
 }
 
-/* Keep the workspace theme outside Settings, including other mounted tabs. */
-.dark :is([data-theme="settings"], [data-theme="scheduler"]) {
-  color: hsl(var(--foreground));
+/* Fields use the same surface inside panels and in portalled pickers. */
+.rule-panel,
+.rule-picker-menu {
+  background-color: var(--ui-card);
+  border-color: var(--ui-divider);
 }
 
-.dark [data-theme="settings"] :is(h2, h3) {
-  font-weight: 600;
-  font-size: 1.125rem;
-  line-height: 1.4;
+.rule-picker-menu [cmdk-root] {
+  background-color: transparent;
+}
+
+.rule-picker-menu [cmdk-item][aria-selected="true"] {
+  background-color: var(--ui-selected);
+}
+
+[data-theme="settings"] :is(h2, h3) {
+  font-size: var(--ui-heading);
+  font-weight: var(--ui-semibold);
+  line-height: var(--ui-leading);
   letter-spacing: -0.02em;
 }
 
-.dark [data-theme="settings"] [data-slot="item-title"] {
-  font-size: 1rem;
-  font-weight: 600;
+[data-theme="settings"] [data-slot="item-title"] {
+  font-size: var(--ui-body);
+  font-weight: var(--ui-weight);
 }
 
-.dark [data-theme="settings"] :is(p[class~=text-muted-foreground], [data-slot="item-description"]) {
-  color: hsl(var(--muted-foreground));
-  font-size: 0.9375rem;
+[data-theme="settings"]
+  :is(p[class~="text-muted-foreground"], [data-slot="item-description"]) {
+  font-size: var(--ui-label);
   line-height: 1.45;
+  color: var(--ui-muted);
 }
 
-.dark [data-theme="settings"] a.underline {
-  color: #199bff;
+[data-theme="settings"] a.underline {
+  color: var(--ui-link);
   text-decoration: none;
 }
 
-.dark [data-theme="settings"] a.underline:hover {
+[data-theme="settings"] a.underline:hover {
   text-decoration: underline;
 }
 
-.dark [data-theme="settings"] :is(select, input[class~=bg-background], textarea, [role="combobox"]) {
-  background-color: var(--settings-field);
-  border: 1px solid hsl(var(--input));
-  border-radius: 0.75rem;
-  min-height: 2.125rem;
-  box-shadow: none;
-}
-
-.dark [data-theme="settings"] :is(select, input, textarea, [role="combobox"]):hover {
-  border-color: #494848;
-}
-
-.dark [data-theme="settings"] :is(select, input, textarea, [role="combobox"]):focus-visible {
-  outline: 2px solid hsl(var(--ring));
-}
-
-.dark [data-theme="settings"] select {
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23aaa8a8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-position: right 0.625rem center;
-  background-repeat: no-repeat;
-  background-size: 1rem;
-  padding-inline: 0.875rem 2rem;
-}
-
-.dark [data-theme="settings"] :is(button, a)[class~=border-input][class~=bg-background]:not([role="combobox"]),
-.dark [data-theme="settings"] nav [data-selected] {
-  border-radius: 0.75rem;
-  border-color: transparent;
-  background-color: hsl(var(--muted));
-  box-shadow: none;
-}
-
-.dark [data-theme="settings"] :is(button, a)[class~=border-input][class~=bg-background]:not([role="combobox"]):hover,
-.dark [data-theme="settings"] nav [data-selected]:hover {
-  background-color: hsl(var(--accent));
-}
-
-.dark [data-theme="settings"] nav [data-selected="false"]:not(:hover) {
+[data-theme="settings"] nav [data-selected] {
+  color: var(--ui-muted);
   background-color: transparent;
-  color: #929090;
+  border-radius: var(--ui-radius);
 }
 
-.dark [data-theme="settings"] [data-slot="switch"][data-state] {
-  width: 2.5rem;
-  height: 1.5rem;
-  padding: 0.125rem;
-  border: none;
-  background-color: #303030;
-  box-shadow: none;
-}
-
-.dark [data-theme="settings"] [data-slot="switch"][data-state="checked"] {
-  background-color: var(--settings-blue);
-}
-
-.dark [data-theme="settings"] [data-slot="switch-thumb"][data-state] {
-  width: 1.25rem;
-  height: 1.25rem;
-  background-color: white;
-  box-shadow: none;
-}
-
-.dark [data-theme="settings"] [data-slot="switch-thumb"][data-state="checked"] {
-  transform: translateX(1rem);
+[data-theme="settings"] nav [data-selected="true"],
+[data-theme="settings"] nav [data-selected]:hover {
+  color: var(--ui-text);
+  background-color: var(--ui-hover);
 }
 
 /* Stack the same rule cells in narrow workspaces. */
@@ -519,28 +449,49 @@ body[data-resizing] * {
   .workspace-rules-table > tbody > tr {
     display: grid;
     grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    gap: 0.25rem 0.5rem;
     align-items: center;
-    gap: .25rem .5rem;
-    padding: .75rem .5rem;
+    padding: 0.75rem 0.5rem;
   }
   .workspace-rules-table > tbody > tr > td {
     grid-column: 2;
     min-width: 0;
     max-width: none;
     padding: 0;
-    white-space: normal;
     overflow-wrap: anywhere;
+    white-space: normal;
   }
   .workspace-rules-table > tbody > tr > td:first-child {
-    grid-column: 1;
     grid-row: 1;
+    grid-column: 1;
   }
   .workspace-rules-table > tbody > tr > td:nth-child(3) {
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
-    font-size: .8125rem;
   }
   .workspace-rules-table > tbody > tr > td:last-child {
-    grid-column: 3;
     grid-row: 1;
+    grid-column: 3;
+  }
+}
+
+/* A wide phone with little height still uses the tap-to-open month grid.
+   Keep the full labels on tablets and on pointer-driven desktop windows. */
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 520px) and (
+    hover: none
+  ) {
+  [data-calendar-day]:has(> [data-calendar-compact-day]) {
+    min-height: 44px;
+    padding: 0;
+  }
+  [data-calendar-day]:has(> [data-calendar-compact-day])
+    > :is(button, div):not([data-calendar-compact-day]) {
+    display: none;
+  }
+  [data-calendar-day] > [data-calendar-compact-day] {
+    display: flex;
+    flex-direction: row;
+    gap: 3px;
+    min-height: 44px;
   }
 }

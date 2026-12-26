@@ -98,7 +98,7 @@ export function DigestSetting() {
   return (
     <SettingCard
       title="Digest"
-      description="Get a summary of emails matched by the rules you pick, on your schedule."
+      description="Get a summary of emails matched by the automations you pick, on your schedule."
       right={renderRight()}
     />
   );
@@ -116,7 +116,7 @@ export function DigestSettingsDialogContent({
       <DialogHeader>
         <DialogTitle>Digest settings</DialogTitle>
         <DialogDescription>
-          Configure when your digest emails are sent and which rules are
+          Configure when your digest emails are sent and which automations are
           included.
         </DialogDescription>
       </DialogHeader>

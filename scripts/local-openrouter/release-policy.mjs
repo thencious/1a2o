@@ -106,6 +106,34 @@ export async function availableProbePort() {
   return port;
 }
 
+// The compiler or a Windows scanner can hold the freshly emitted server
+// directory open. Retry only sharing errors, before switching the live build.
+export function renameReleaseEntry(
+  source,
+  target,
+  replace = renameSync,
+  attempts = 24,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      replace(source, target);
+      return;
+    } catch (error) {
+      if (
+        attempt + 1 >= attempts ||
+        !["EPERM", "EBUSY", "EACCES"].includes(error.code)
+      )
+        throw error;
+      Atomics.wait(
+        new Int32Array(new SharedArrayBuffer(4)),
+        0,
+        0,
+        Math.min(20 * 2 ** attempt, 250),
+      );
+    }
+  }
+}
+
 // A Windows reader can briefly deny replacement of the status file while
 // the desktop is polling it. Keep progress writes ordered in this CLI.
 export function writeReleaseFile(
@@ -117,24 +145,7 @@ export function writeReleaseFile(
   const temporary = `${file}.${randomUUID()}.tmp`;
   writeFileSync(temporary, value, { flag: "wx" });
   try {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        replace(temporary, file);
-        return;
-      } catch (error) {
-        if (
-          attempt + 1 >= attempts ||
-          !["EPERM", "EBUSY", "EACCES"].includes(error.code)
-        )
-          throw error;
-        Atomics.wait(
-          new Int32Array(new SharedArrayBuffer(4)),
-          0,
-          0,
-          Math.min(20 * 2 ** attempt, 250),
-        );
-      }
-    }
+    renameReleaseEntry(temporary, file, replace, attempts);
   } catch (error) {
     try {
       unlinkSync(temporary);

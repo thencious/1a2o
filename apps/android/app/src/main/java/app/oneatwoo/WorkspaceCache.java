@@ -47,12 +47,19 @@ public final class WorkspaceCache {
             byte[] manifest=download("/open-todo-zero/offline-assets.json");
             JSONArray assets=new JSONObject(new String(manifest,StandardCharsets.UTF_8)).getJSONArray("assets");
             if(assets.length()>256)return;
+            File pinned = file("/open-todo-zero/offline-assets.json");
+            boolean sameVersion = pinned.isFile() && java.util.Arrays.equals(manifest, Files.readAllBytes(pinned.toPath()));
+            boolean complete = true;
             for(int i=0;i<assets.length();i++) {
+                if (Thread.currentThread().isInterrupted()) return;
                 String path=assets.getString(i);
                 if(!path.startsWith("/open-todo-zero/")||path.contains("\\")||path.contains("..")||path.length()>1024)continue;
-                try{save(new URI(path).getPath(),download(path));}catch(Exception ignored){}
+                String resource = new URI(path).getPath();
+                if (sameVersion && file(resource).isFile()) continue;
+                try { save(resource, download(path)); }
+                catch (Exception ignored) { complete = false; }
             }
-            save("/open-todo-zero/offline-assets.json",manifest);
+            if (complete && !sameVersion) save("/open-todo-zero/offline-assets.json",manifest);
         }catch(Exception ignored){/* Previously pinned files remain available while the server is offline. */}
     }
     private byte[] download(String path) throws Exception {

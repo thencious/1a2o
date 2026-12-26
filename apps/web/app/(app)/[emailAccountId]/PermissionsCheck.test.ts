@@ -23,7 +23,9 @@ vi.mock("react", () => ({
 }));
 vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("@/components/ui/button", () => ({ Button: "button" }));
-vi.mock("@/app/(app)/AppAlertBanner", () => ({ AppAlertBanner: "alert" }));
+vi.mock("@/components/workspace/WorkspaceAlerts", () => ({
+  WorkspaceAlert: "alert",
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("swr", () => ({ useSWRConfig: () => ({ mutate }) }));
 vi.mock("@/utils/actions/permissions", () => ({

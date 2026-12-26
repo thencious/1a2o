@@ -61,9 +61,8 @@ export function buildArchivedEmailSummaryItems({
 function getArchivedRuleName(
   rule: { name: string; systemType: SystemType | null } | null,
 ) {
-  if (!rule) return "Automation rule";
+  if (!rule) return "Automation";
   return (
-    rule.name ||
-    (rule.systemType ? getRuleName(rule.systemType) : "Automation rule")
+    rule.name || (rule.systemType ? getRuleName(rule.systemType) : "Automation")
   );
 }

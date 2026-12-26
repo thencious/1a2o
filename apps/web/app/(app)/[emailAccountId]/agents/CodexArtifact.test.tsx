@@ -10,11 +10,18 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CodexArtifact } from "./CodexArtifact";
 import { CodexMedia } from "./CodexMedia";
-import { CodexArtifactContext } from "./artifact-files";
+import { CodexArtifactContext, localFile } from "./artifact-files";
 
 const revoke = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -102,4 +109,23 @@ it("reserves folder access for files with a local reference", () => {
     screen.getByRole("link", { name: "Download Pasted image" }),
   ).toBeTruthy();
   expect(openFolder).not.toHaveBeenCalled();
+});
+
+it("reveals linked models without reading them or intercepting remote links", () => {
+  const path = "C:/work/CAD models/washer - wider slots.stl";
+  expect(localFile(path)).toBe(true);
+  expect(localFile("https://example.com/washer.stl")).toBe(false);
+  expect(localFile("javascript:example.stl")).toBe(false);
+  expect(localFile("//example.com/washer.stl")).toBe(false);
+  const files = { read: vi.fn(), openFolder: vi.fn() };
+  render(
+    <CodexArtifactContext.Provider value={files}>
+      <CodexArtifact path={path} label="Open the modified STL" />
+    </CodexArtifactContext.Provider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open the modified STL" }),
+  );
+  expect(files.openFolder).toHaveBeenCalledWith(path);
+  expect(files.read).not.toHaveBeenCalled();
 });

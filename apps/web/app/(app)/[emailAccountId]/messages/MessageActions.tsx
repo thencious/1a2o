@@ -52,8 +52,15 @@ export function MessageActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const pointerDismissed = useRef(false);
+  // The menu restores focus after its exit animation. That closes a newly
+  // opened popover or dismisses the keyboard the composer just requested.
+  const afterMenu = (action: () => void) => {
+    pointerDismissed.current = true;
+    requestAnimationFrame(() => action());
+  };
   const canForward = Boolean(onForward && canForwardMessage(message));
   const canEdit = Boolean(onEdit && message.canEdit && message.editRevision);
+  const hasMore = canForward || message.canRecall || canEdit;
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -161,7 +168,7 @@ export function MessageActions({
             <Button
               size="icon"
               variant="ghost"
-              className="size-6 text-muted-foreground"
+              className="size-6 text-muted-foreground [@media(hover:none)]:hidden"
               aria-label="Reply to message"
               title="Reply"
               onClick={onReply}
@@ -175,7 +182,7 @@ export function MessageActions({
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="size-6 text-muted-foreground"
+                  className="size-6 text-muted-foreground [@media(hover:none)]:pointer-events-none [@media(hover:none)]:absolute [@media(hover:none)]:invisible"
                   aria-label="React to message"
                   title="React"
                 >
@@ -232,73 +239,90 @@ export function MessageActions({
               </PopoverContent>
             </Popover>
           )}
-          {(canForward || message.canRecall || canEdit) && (
-            <DropdownMenu
-              open={menuOpen}
-              onOpenChange={(next) => {
-                if (next) pointerDismissed.current = false;
-                setMenuOpen(next);
+          <DropdownMenu
+            open={menuOpen}
+            onOpenChange={(next) => {
+              if (next) pointerDismissed.current = false;
+              setMenuOpen(next);
+            }}
+          >
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={menuTrigger}
+                size="icon"
+                variant="ghost"
+                className={`size-6 text-muted-foreground [@media(hover:none)]:size-11 ${hasMore ? "" : "[@media(hover:hover)]:hidden"}`}
+                aria-label="More message actions"
+                title="More actions"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              className="[@media(hover:none)]:[&_[role=menuitem]]:min-h-11"
+              align={message.outgoing ? "end" : "start"}
+              onPointerDownOutside={() => {
+                pointerDismissed.current = true;
+              }}
+              onCloseAutoFocus={(event) => {
+                if (!pointerDismissed.current) return;
+                event.preventDefault();
+                menuTrigger.current?.blur();
+                pointerDismissed.current = false;
               }}
             >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  ref={menuTrigger}
-                  size="icon"
-                  variant="ghost"
-                  className="size-6 text-muted-foreground"
-                  aria-label="More message actions"
-                  title="More actions"
+              {message.canReply && onReply && (
+                <DropdownMenuItem
+                  className="[@media(hover:hover)]:hidden"
+                  onSelect={() => afterMenu(onReply)}
                 >
-                  <MoreHorizontal className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align={message.outgoing ? "end" : "start"}
-                onPointerDownOutside={() => {
-                  pointerDismissed.current = true;
-                }}
-                onCloseAutoFocus={(event) => {
-                  if (!pointerDismissed.current) return;
-                  event.preventDefault();
-                  menuTrigger.current?.blur();
-                  pointerDismissed.current = false;
-                }}
-              >
-                {canEdit && (
-                  <DropdownMenuItem
-                    disabled={busy}
-                    onSelect={() => requestAnimationFrame(() => onEdit?.())}
-                  >
-                    <Pencil className="mr-2 size-4" />
-                    Edit
-                  </DropdownMenuItem>
-                )}
-                {canForward && (
-                  <DropdownMenuItem
-                    disabled={busy}
-                    onSelect={() => {
-                      requestAnimationFrame(() => onForward?.());
-                    }}
-                  >
-                    <Forward className="mr-2 size-4" />
-                    Forward
-                  </DropdownMenuItem>
-                )}
-                {message.canRecall && (
-                  <DropdownMenuItem
-                    disabled={busy}
-                    onSelect={() => {
-                      recall();
-                    }}
-                    className="text-rose-400 focus:text-rose-300"
-                  >
-                    <Undo2 className="mr-2 size-4" />
-                    Recall
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+                  <Reply className="mr-2 size-4" />
+                  Reply
+                </DropdownMenuItem>
+              )}
+              {message.canReact && (
+                <DropdownMenuItem
+                  className="[@media(hover:hover)]:hidden"
+                  onSelect={() => afterMenu(() => setOpen(true))}
+                >
+                  <SmilePlus className="mr-2 size-4" />
+                  React
+                </DropdownMenuItem>
+              )}
+              {canEdit && (
+                <DropdownMenuItem
+                  disabled={busy}
+                  onSelect={() => afterMenu(() => onEdit?.())}
+                >
+                  <Pencil className="mr-2 size-4" />
+                  Edit
+                </DropdownMenuItem>
+              )}
+              {canForward && (
+                <DropdownMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    afterMenu(() => onForward?.());
+                  }}
+                >
+                  <Forward className="mr-2 size-4" />
+                  Forward
+                </DropdownMenuItem>
+              )}
+              {message.canRecall && (
+                <DropdownMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    recall();
+                  }}
+                  className="text-rose-400 focus:text-rose-300"
+                >
+                  <Undo2 className="mr-2 size-4" />
+                  Recall
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       {failure && (

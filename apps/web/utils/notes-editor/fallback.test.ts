@@ -28,6 +28,7 @@ describe("workspace editor loading fallback", () => {
               }
             },
       dispatchEvent: vi.fn(),
+      addEventListener: vi.fn(),
     };
     const runtime = new Function(
       "window",

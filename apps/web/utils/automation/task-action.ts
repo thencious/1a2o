@@ -1,162 +1,223 @@
 import "server-only";
-import { TZDate } from "@date-fns/tz";
-import { analyzeTask } from "@/public/open-todo-zero/task-analysis.mjs";
+import { signalTask } from "@/utils/todo/task-signals";
+
+import type { analyzeTask } from "@/public/open-todo-zero/task-analysis.mjs";
 import { hash } from "@/public/open-todo-zero/deadlines.js";
 import { SafeError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
-import { requestTodoAnalysis } from "@/utils/todo/ai";
-import { syncTodoCalendar } from "@/utils/todo/calendar-service";
-import { getTodoIntegration } from "@/utils/todo/integration-store";
-import { getTodoState, saveTodoState } from "@/utils/todo/storage";
+
+import { syncFromTaskRule } from "./task-conflicts";
+import { analysisOption, scopedOptions } from "./task-options";
 import {
-  type TaskRule,
-  taskPolicy,
-  taskActionNames,
-} from "@/utils/todo/task-rules";
+  syncTodoCalendar,
+  queueCalendarReview,
+} from "@/utils/todo/calendar-service";
+
+import { getTodoState, saveTodoState } from "@/utils/todo/storage";
+import { type TaskRule, taskActionNames } from "@/utils/todo/task-rules";
 import type { Invocation } from "./execute";
+import type { TodoCalendarResult } from "@/utils/todo/calendar-types";
 import type { Run } from "./workspace-store";
 
 type Task = Awaited<ReturnType<typeof getTodoState>>["tasks"][number];
-type Policy = TaskRule["action"];
-type Outcome = Pick<Run, "status" | "detail">;
+export type TaskEditorResults = {
+  task: Task;
+  allowAnalysis: boolean;
+  manualOverrides?: boolean;
+  estimateOnly?: boolean;
+  analysis?: Awaited<ReturnType<typeof analyzeTask>>;
+  calendar?: TodoCalendarResult;
+};
+type Policy = TaskRule["action"] | "calendar";
+type Outcome = Pick<Run, "status" | "detail"> & {
+  blocked?: boolean;
+  option?: TaskRule;
+  value?: TodoCalendarResult;
+};
 
 export async function applyTaskAction(
   userId: string,
-  { action, item, source, manual }: Invocation,
+  {
+    action,
+    item,
+    source,
+    ruleId,
+    editor,
+    options,
+    name,
+    conflict,
+    calendarChoice,
+    background,
+  }: Invocation,
   kind: Policy,
   logger: Logger,
+  beforeWrite: () => Promise<void>,
+  check?: () => Promise<void>,
 ): Promise<Outcome> {
+  if (options && kind !== "calendar") {
+    return {
+      status: "done",
+      detail: taskActionNames[kind],
+      option: analysisOption(ruleId!, name, kind, action, item),
+    };
+  }
   const id = action.target || (source === "tasks" ? item.itemId : undefined);
   if (!id) throw new SafeError("Open a task first.");
-  const state = await getTodoState(userId);
-  const task = state.tasks.find((t) => t.id === id);
+  const live = editor?.task.id === id ? editor : undefined;
+  const task =
+    live?.task ?? (await getTodoState(userId)).tasks.find((t) => t.id === id);
   if (!task) throw new SafeError("The selected task no longer exists.");
   if (task.completedAt)
     return { status: "skipped", detail: "Task already completed" };
-  const overrides = { ...task.rulePolicy };
-  const before = JSON.stringify(overrides);
+  const overrides = scopedOptions(task.rulePolicy, action);
+  const before = JSON.stringify(task.rulePolicy ?? {});
   switch (kind) {
-    case "analyze":
-      overrides.autoAnalyze = true;
-      break;
-    case "estimate":
-      overrides.estimateWork = true;
-      break;
-    case "tomorrow":
-      overrides.lateNightHour = action.value;
-      break;
-    case "instruction":
-      overrides.instruction = action.text?.trim();
-      break;
-    case "manual":
-      overrides.manualOverrides = true;
-      break;
     case "urgent":
-      overrides.urgentHours = action.value ?? 12;
-      break;
     case "remind":
-      overrides.reminderLeadMinutes = action.value ?? 0;
+      if (
+        source === "tasks" &&
+        !action.target &&
+        item.timerId &&
+        item.start &&
+        Number((task.deadline as { at?: number } | undefined)?.at) !==
+          Date.parse(item.start)
+      )
+        return { status: "skipped", detail: "The task was rescheduled." };
+      await beforeWrite();
+      await signalTask(userId, task, kind, source, item, ruleId);
       break;
     case "timed":
-      overrides.calendarTimed = true;
-      break;
     case "all_day":
-      overrides.calendarAllDay = true;
-      break;
+    case "calendar":
     case "duplicates":
       break;
   }
   const changed = before !== JSON.stringify(overrides);
   const updates: Partial<Task> = changed ? { rulePolicy: overrides } : {};
-  if (
-    kind === "analyze" ||
-    kind === "estimate" ||
-    kind === "instruction" ||
-    kind === "tomorrow"
-  ) {
-    const text = `${task.title}\n${task.notes}`;
-    const fingerprint = hash(text);
-    const pending =
-      task.aiState === "pending" &&
-      task.aiInput === text &&
-      Number(task.aiRequestedAt) > Date.now() - 270_000;
-    const analyzed =
-      task.aiState === "success" && task.analysisHash === fingerprint;
-    if (!pending && (manual || !analyzed || (changed && kind !== "analyze"))) {
-      const settings = await getTodoIntegration(userId);
-      const policy = taskPolicy(settings.taskRules, overrides);
-      if (kind === "estimate" && action.text?.trim())
-        policy.aiInstructions = [action.text.trim(), policy.aiInstructions]
-          .filter(Boolean)
-          .join("\n\n");
-      const result = await analyzeTask(
-        text,
-        Number(task.confirmedAt) || task.createdAt,
-        {
-          estimateWork: policy.estimateWork,
-          zone: settings.timezone,
-          dateAt: (...args: number[]) => zonedDate(settings.timezone, args),
-          complete: async (body: Record<string, unknown>) => {
-            const response = await requestTodoAnalysis(
-              userId,
-              body,
-              "tasks",
-              policy,
-            );
-            return new Response(JSON.stringify(response.body), {
-              status: response.status,
-            });
-          },
-        },
+  const withResult =
+    action.transform?.format === "task" &&
+    (kind === "estimate" || kind === "tomorrow" || kind === "instruction");
+  if (kind === "analyze" || withResult) {
+    if (item.prepared?.format !== "task")
+      throw new SafeError(
+        "The prompt must return task timing and a work estimate.",
       );
-      updates.estimatedSeconds = result.estimatedSeconds;
-      // Estimating work must leave pending deadline analysis and evidence intact.
-      if (kind !== "estimate") {
+    const output = item.prepared.data;
+    if (output.taskId === id && output.original !== JSON.stringify(task))
+      throw new SafeError(
+        "This task changed during analysis. Your edits were kept.",
+      );
+    const { result } = output;
+    if (!result)
+      return {
+        status: "skipped",
+        detail: "Task already analyzed or in progress",
+      };
+    const manualOverrides = output.manualOverrides && !action.replaceManual;
+    if (live) {
+      live.analysis = result;
+      live.manualOverrides = manualOverrides;
+      live.estimateOnly = kind === "estimate";
+    } else {
+      const text = `${task.title}\n${task.notes}`;
+      if (kind !== "estimate")
         Object.assign(updates, {
           aiInput: text,
-          analysisHash: fingerprint,
+          analysisHash: hash(text),
           aiEvidence: result.evidence,
           aiState: "success",
           aiError: null,
         });
+      if (
+        result.estimatedSeconds != null &&
+        !(manualOverrides && task.estimateEditedAt)
+      ) {
+        updates.estimatedSeconds = result.estimatedSeconds;
+        updates.estimateEditedAt = undefined;
       }
-      if (!task.deadlineOverride && kind !== "estimate") {
+      if (kind !== "estimate" && (!task.deadlineOverride || !manualOverrides)) {
         const previous = task.deadline as { key?: string } | undefined;
         const next = result.deadline;
         if (next?.kind !== "relative" || next.key !== previous?.key)
           updates.deadline = next;
         if (next?.key !== previous?.key) updates.alerted = null;
+        updates.deadlineOverride = false;
       }
     }
   }
-  if (Object.keys(updates).length) {
+  if (Object.keys(updates).length && (!live || changed)) {
     // A model request may outlive an edit in Tasks. Never write an old task
     // list over it, even if only another task was edited during the call.
     const latest = await getTodoState(userId);
     const current = latest.tasks.find((t) => t.id === id);
     if (!current || JSON.stringify(current) !== JSON.stringify(task))
       throw new SafeError(
-        "The task changed while this rule ran. Your edits were kept.",
+        "The task changed while this automation ran. Your edits were kept.",
       );
     Object.assign(current, updates, { updatedAt: Date.now() });
+    await beforeWrite();
     await saveTodoState(userId, latest.revision, latest.tasks);
   }
-  if (kind === "timed" || kind === "all_day" || kind === "duplicates") {
-    const result = await syncTodoCalendar(
-      userId,
-      id,
-      logger,
-      undefined,
-      undefined,
-      kind,
-    );
-    if (result.kind === "duplicate")
+  if (
+    kind === "calendar" ||
+    kind === "timed" ||
+    kind === "all_day" ||
+    kind === "duplicates"
+  ) {
+    if (conflict && conflict.prompt.taskId === id) {
+      if (kind !== "duplicates")
+        return {
+          status: "skipped",
+          detail: "Calendar write blocked by a duplicate.",
+        };
+      await beforeWrite();
+      await queueCalendarReview(userId, conflict.prompt);
+      conflict.review = true;
       return { status: "done", detail: "Review possible duplicates in Tasks" };
+    }
+    const dispatch =
+      background || check || calendarChoice
+        ? { beforeWrite, check, occurrence: item.id, choice: calendarChoice }
+        : undefined;
+    const reviewHooks: [boolean?, (() => Promise<void>)?] = dispatch
+      ? [false, beforeWrite]
+      : [];
+    const result =
+      kind === "duplicates"
+        ? await syncTodoCalendar(
+            userId,
+            id,
+            logger,
+            undefined,
+            undefined,
+            kind,
+            ...reviewHooks,
+          )
+        : await syncFromTaskRule(
+            userId,
+            id,
+            logger,
+            kind === "calendar" ? undefined : kind,
+            undefined,
+            dispatch,
+          );
+    if (live) live.calendar = result;
+    if (result.kind === "duplicate")
+      return {
+        status: "done",
+        detail: "Review possible duplicates in Tasks",
+        value: result,
+      };
     if (result.kind === "needs-calendar")
-      return { status: "skipped", detail: "Choose a calendar in Tasks" };
+      return {
+        status: "skipped",
+        detail: "Choose a calendar in Tasks",
+        blocked: true,
+      };
     if (result.kind === "disabled")
       return {
         status: "skipped",
+        blocked: result.reason === "off",
         detail:
           result.reason === "off"
             ? "Calendar sync is off"
@@ -165,6 +226,7 @@ export async function applyTaskAction(
     if (result.kind === "unchanged")
       return {
         status: "done",
+        value: result,
         detail:
           kind === "duplicates"
             ? "No duplicate needs review"
@@ -172,12 +234,14 @@ export async function applyTaskAction(
       };
     if (result.kind === "skipped")
       return { status: "skipped", detail: "Calendar change skipped" };
+    return {
+      status: "done",
+      detail: `Calendar · ${task.title}`,
+      value: result,
+    };
   }
-  return { status: "done", detail: `${taskActionNames[kind]} · ${task.title}` };
-}
-
-function zonedDate(timezone: string, parts: number[]) {
-  if (parts.length === 1) return new TZDate(parts[0], timezone);
-  const [year, month, day, hour = 0, minute = 0, second = 0] = parts;
-  return new TZDate(year, month, day, hour, minute, second, timezone);
+  return {
+    status: "done",
+    detail: `${taskActionNames[kind]} · ${task.title}`,
+  };
 }

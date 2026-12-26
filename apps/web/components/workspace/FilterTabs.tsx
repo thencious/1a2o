@@ -253,10 +253,7 @@ export function FilterTabs({
                   countLabel ? `${countLabel} in this view` : undefined
                 }
                 className={cn(
-                  "flex select-none items-center gap-1 rounded-full py-0.5 pr-2 pl-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active
-                    ? "bg-primary/10 font-medium text-primary"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  "ui-filter-tab flex select-none items-center gap-1 rounded-full [@media(hover:none)]:min-h-8 py-0.5 pr-2 pl-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   dragging && "opacity-40",
                 )}
               >
@@ -264,10 +261,7 @@ export function FilterTabs({
                 {countLabel ? (
                   <span
                     aria-hidden="true"
-                    className={cn(
-                      "font-normal tabular-nums",
-                      active ? "text-primary/70" : "opacity-70",
-                    )}
+                    className="font-normal tabular-nums opacity-90"
                   >
                     {countLabel}
                   </span>
@@ -317,7 +311,7 @@ export function FilterTabs({
           type="button"
           aria-label="New split"
           onClick={onNewSplit}
-          className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex size-6 [@media(hover:none)]:size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <PlusIcon className="size-3.5" />
         </button>

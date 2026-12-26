@@ -5,57 +5,55 @@
     <!--INBOX_TODO_BOOTSTRAP-->
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#171717">
+    <meta name="color-scheme" content="light dark">
     <meta
       name="description"
       content="Simple notes and tasks. Write directly in formatted notes, or switch to raw Markdown."
     >
     <title>1a2o Tasks</title>
     <link rel="icon" href="/branding/1a2o.png?v=179a2f4b">
-    <link rel="stylesheet" href="styles.css?v=shared-editor-1">
-    <script defer src="workspace-runtime.js?v=shared-editor-1"></script>
-    <script defer src="browser-cloud-client.js?v=workspace-runtime-1"></script>
-    <script defer src="offline-host.js?v=shared-editor-1"></script>
-    <script defer src="vendor/obsidian-editor.js?v=shared-editor-1"></script>
-    <link
-      rel="stylesheet"
-      href="vendor/obsidian-editor.css?v=shared-editor-1"
-    >
-    <script defer src="host.js?v=workspace-runtime-1"></script>
+    <script src="workspace-theme.js"></script>
+    <link rel="stylesheet" href="workspace-colors.css">
+    <link rel="stylesheet" href="styles.css?v=workspace-titles-1">
+    <script defer src="workspace-runtime.js?v=phone-4"></script>
+    <script defer src="browser-cloud-client.js?v=phone-3"></script>
+    <script defer src="offline-host.js?v=rule-timers-2"></script>
+    <script defer src="vendor/obsidian-editor.js?v=editor-tables-1"></script>
+    <link rel="stylesheet" href="vendor/obsidian-editor.css?v=editor-tables-1">
+    <script defer src="host.js?v=home-editor-1"></script>
     <script defer src="columns.js?v=notes-1"></script>
     <script type="module" src="openrouter.js?v=shared-task-rules-1"></script>
-    <script defer src="notifications.js?v=notes-transfer-1"></script>
+    <script defer src="notifications.js?v=rule-timers-2"></script>
     <script defer src="cloud.js"></script>
-    <script defer src="app.js?v=shared-editor-1"></script>
-    <link rel="stylesheet" href="host.css?v=shared-editor-1">
+    <script defer src="app.js?v=home-editor-1"></script>
+    <link rel="stylesheet" href="host.css?v=home-editor-1">
   </head>
   <body class="zenro-tasks">
     <main>
       <div class="workspace" id="workspace">
         <section class="task-pane" aria-label="Task list">
           <div class="list-tools">
-            <div role="group" class="filters" aria-label="Filter tasks">
+            <h1>Tasks</h1>
+            <div role="group" class="filters" data-theme="view-switcher" aria-label="Filter tasks">
               <button
-                type="button"
-                class="filter active"
-                data-filter="all"
-                aria-pressed="true"
-              >
-                All
-              </button><button
                 type="button"
                 class="filter"
                 data-filter="active"
-                aria-pressed="false"
+                aria-pressed="true"
+                aria-label="Active"
+                aria-describedby="active-count"
               >
-                Active
-              </button><button
+                Active <span id="active-count"></span>
+              </button>
+              <button
                 type="button"
                 class="filter"
                 data-filter="completed"
                 aria-pressed="false"
+                aria-label="Completed"
+                aria-describedby="completed-count"
               >
-                Completed
+                Completed <span id="completed-count"></span>
               </button>
             </div>
             <div class="search-wrap" id="search-wrap" hidden>
@@ -106,6 +104,7 @@
               <button
                 type="button"
                 id="back-to-tasks"
+                data-mobile-back
                 class="task-tool"
                 aria-label="Back to tasks"
                 title="Back to tasks"
@@ -120,28 +119,28 @@
                 type="checkbox"
                 aria-label="Complete task"
               >
-              <textarea
+              <input
                 class="detail-title"
                 id="detail-title"
+                type="text"
                 aria-label="Task title"
                 placeholder="Task title"
-                rows="1"
                 maxlength="250"
                 enterkeyhint="done"
-              ></textarea>
+                autocomplete="off"
+              >
               <button
                 type="button"
-                id="add-to-notes"
+                id="edit-deadline"
                 class="task-tool"
-                aria-label="Add to notes"
-                title="Add to notes"
+                aria-haspopup="dialog"
+                aria-controls="deadline-dialog"
               >
                 <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path
-                    d="M13 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6v-4M15 21v-5a1 1 0 0 1 1-1h5M19 2v6m-3-3h6M7 9h4M7 13h4"
-                  />
+                  <rect x="3" y="5" width="18" height="16" rx="3" />
+                  <path d="M7 3v4m10-4v4M3 10h18" />
                 </svg>
-                <span>Add to notes</span>
+                <span id="deadline-label">Set due date</span>
               </button>
               <button
                 type="button"
@@ -156,19 +155,39 @@
               </button>
             </div>
             <div class="task-properties">
-              <button
-                type="button"
-                id="edit-deadline"
-                class="task-pill"
-                aria-haspopup="dialog"
-                aria-controls="deadline-dialog"
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <rect x="3" y="5" width="18" height="16" rx="3" />
-                  <path d="M7 3v4m10-4v4M3 10h18" />
-                </svg>
-                <span id="deadline-label">Set due date</span>
-              </button>
+              <div class="task-timing" role="group" aria-label="Task timing">
+                <span
+                  class="timing-field"
+                  id="countdown-field"
+                  title="Time left"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <circle cx="12" cy="14" r="8" />
+                    <path d="M10 2h4m-2 0v4m6 2 2-2M12 14l3-3" />
+                  </svg>
+                  <span
+                    id="deadline-countdown"
+                    role="timer"
+                    aria-label="Time left"
+                    >—</span
+                  >
+                </span>
+                <button
+                  type="button"
+                  class="timing-field task-tool"
+                  id="edit-estimate"
+                  title="Edit estimated work time"
+                  aria-haspopup="dialog"
+                  aria-controls="estimate-dialog"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                      d="M5 3h14M5 21h14M7 3v3a4 4 0 0 0 1.5 3.1l7 5.8A4 4 0 0 1 17 18v3M17 3v3a4 4 0 0 1-1.5 3.1l-7 5.8A4 4 0 0 0 7 18v3"
+                    />
+                  </svg>
+                  <span id="estimate-label">Set estimate</span>
+                </button>
+              </div>
               <label class="task-pill priority-picker">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d="M5 21V4c5-4 9 4 15 0v11c-6 4-10-4-15 0" />
@@ -182,25 +201,43 @@
                   <path d="m6 9 6 6 6-6" />
                 </svg>
               </label>
-              <span class="task-estimate" title="Estimated work time" hidden>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </svg>
-                <span id="estimate-label"></span>
-              </span>
-              <button type="button" id="update-ai" class="task-tool">
+            </div>
+            <div
+              class="notes-editor-actions"
+              id="task-editor-actions"
+              role="group"
+              aria-label="Task actions"
+            >
+              <button
+                type="button"
+                id="update-ai"
+                title="Update task details with context"
+                class="editor-transfer"
+                disabled
+              >
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path
                     d="M10 3c1.4 7 2.3 8 9 9.5C12.3 14 11.4 15 10 22c-1.4-7-2.3-8-9-9.5C7.7 11 8.6 10 10 3ZM19 2v6m-3-3h6"
                   />
                 </svg>
                 <span id="ai-result-status" aria-live="polite"
-                  >Set timing with AI</span
+                  >Update task</span
                 >
               </button>
-            </div>
-            <div class="notes-editor-actions" id="task-editor-actions">
+              <button
+                type="button"
+                id="add-to-notes"
+                class="editor-transfer"
+                aria-label="Add to notes"
+                title="Add to notes"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path
+                    d="M13 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6v-4M15 21v-5a1 1 0 0 1 1-1h5M19 2v6m-3-3h6M7 9h4M7 13h4"
+                  />
+                </svg>
+                <span>Add to notes</span>
+              </button>
               <button
                 type="button"
                 id="source-toggle"
@@ -243,6 +280,7 @@
     </div>
     <dialog
       id="deadline-dialog"
+      class="timing-dialog"
       closedby="any"
       aria-labelledby="deadline-heading"
     >
@@ -266,15 +304,65 @@
             >Time<input
               id="due-time"
               type="time"
-              step="1"
+              step="60"
               aria-label="Deadline time"
             ></label
           >
         </div>
         <span id="deadline-feedback" role="status"></span>
         <div class="deadline-actions">
-          <button type="button" id="deadline-clear">Clear deadline</button>
+          <button type="button" id="deadline-clear" class="clear-timing">
+            Clear deadline
+          </button>
           <button type="button" id="deadline-cancel">Cancel</button>
+          <button type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="estimate-dialog"
+      class="timing-dialog"
+      closedby="any"
+      aria-labelledby="estimate-heading"
+    >
+      <form id="estimate-form">
+        <h2 id="estimate-heading">Estimated work time</h2>
+        <div class="date-presets">
+          <button type="button" data-minutes="15">15m</button>
+          <button type="button" data-minutes="30">30m</button>
+          <button type="button" data-minutes="60">1h</button>
+          <button type="button" data-minutes="120">2h</button>
+          <button type="button" data-minutes="240">4h</button>
+        </div>
+        <div class="deadline-inputs">
+          <label
+            >Hours<input
+              id="estimate-hours"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="720"
+              step="1"
+              autofocus
+            ></label
+          >
+          <label
+            >Minutes<input
+              id="estimate-minutes"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="59"
+              step="1"
+            ></label
+          >
+        </div>
+        <span id="estimate-feedback" role="status"></span>
+        <div class="deadline-actions">
+          <button type="button" class="clear-timing" id="estimate-clear">
+            Clear estimate
+          </button>
+          <button type="button" id="estimate-cancel">Cancel</button>
           <button type="submit">Save</button>
         </div>
       </form>
@@ -294,8 +382,8 @@
       <p class="local-clock" id="local-clock"></p>
       <p>
         OpenRouter calculates deadlines, work estimates and calendar dates.
-        Configure interpretation rules, urgency and alert timing in Tools &gt;
-        Rules &gt; Tasks. Deadlines use the task reference time and your local
+        Configure task interpretation, urgency and alert timing in Tools &gt;
+        Automation &gt; Tasks. Deadlines use the task reference time and your local
         timezone; date-only calendar entries are all-day events.
       </p>
       <h3>OpenRouter</h3>
@@ -306,7 +394,7 @@
       </p>
       <p>
         AI runs only when a new task is confirmed, an edited task title is
-        confirmed, or Update AI is clicked in the notes editor. Confirm new
+        confirmed, or you choose Update task in the task editor. Confirm new
         tasks and title edits with Enter. Switching windows or leaving an input
         keeps the draft and never calls AI. Editing notes or connecting
         OpenRouter never calls AI automatically. Task text is sent to OpenRouter
@@ -319,7 +407,7 @@
         ><button type="button" id="openrouter-disconnect">Disconnect</button>
       </div>
       <p>
-        Automatic urgency and deadline alerts follow your task rules. Calendar
+        Automatic urgency and deadline alerts follow your task automations. Calendar
         entries use the default calendar selected below.
       </p>
       <h3>Notifications</h3>

@@ -126,7 +126,7 @@ function permissionLabel(scope: string) {
     case "mcp:read":
       return "Read and search mail (required)";
     case "mcp:write":
-      return "Create drafts, organize mail, and manage rules";
+      return "Create drafts, organize mail, and manage automations";
     case "mcp:send":
       return "Send email";
     case "offline_access":

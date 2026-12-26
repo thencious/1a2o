@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  taskTiming,
   calendarDayRange,
   possibleCalendarDuplicate,
   taskCalendarProposal,
@@ -35,6 +36,25 @@ it("converts task wall times in the sender timezone and scans the correct local 
     start: "2026-11-01T07:00:00.000Z",
     end: "2026-11-02T08:00:00.000Z",
   });
+});
+it("exposes the same timing to rule filters as the calendar, including event-only evidence", () => {
+  expect(taskTiming(task)).toBe("Timed");
+  const allDay = {
+    ...task,
+    aiEvidence: {
+      ...task.aiEvidence,
+      arguments: {
+        ...task.aiEvidence.arguments,
+        calendar_explicit_time: false,
+      },
+    },
+  };
+  expect(taskCalendarProposal(allDay)?.allDay).toBe(true);
+  expect(taskTiming(allDay)).toBe("All day");
+  expect(
+    taskTiming({ ...task, deadlineOverride: true, deadline: null }),
+  ).toBeUndefined();
+  expect(taskTiming({ ...task, aiEvidence: undefined })).toBeUndefined();
 });
 it("uses all-day dates and rejects completed, malformed or cleared deadlines", () => {
   expect(taskCalendarProposal({ ...task, completedAt: 2 })).toBeNull();
@@ -88,16 +108,13 @@ it("uses manually edited deadlines instead of stale AI evidence and respects cal
     deadlineOverride: true,
     deadline: { at: Date.parse("2026-11-05T18:00:00Z") },
   };
-  expect(
-    taskCalendarProposal(manual, undefined, "America/Los_Angeles"),
-  ).toMatchObject({
+  expect(taskCalendarProposal(manual, "America/Los_Angeles")).toMatchObject({
     start: "2026-11-05T18:00:00.000Z",
     end: "2026-11-05T18:15:00.000Z",
     title: task.title,
     kind: "deadline",
   });
   expect(taskCalendarProposal({ ...manual, deadline: null })).toBeNull();
-  expect(
-    taskCalendarProposal(manual, { calendarTimed: false } as any),
-  ).toBeNull();
+  // Matching is independent of whether a rule chooses to sync the result.
+  expect(taskCalendarProposal(manual)?.allDay).toBe(false);
 });

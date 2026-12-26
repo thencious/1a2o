@@ -87,25 +87,37 @@ export async function beeperStatus(userId: string): Promise<BeeperStatus> {
   const prefs = await nativePreferences();
   const backend = prefs?.owner === userId ? prefs.backend : "desktop";
   const useDirect = backend !== "desktop";
-  const useBeeper = backend !== "native" && (backend === "mixed" ||
-    Boolean(await beeperConnection(userId).catch(() => true)));
+  const useBeeper =
+    backend !== "native" &&
+    (backend === "mixed" ||
+      Boolean(await beeperConnection(userId).catch(() => true)));
   const [directRecovery, beeperRecovery, direct, beeperAccounts] =
     await Promise.all([
-      useDirect ? ensureBeeperSession(userId, false, "native").catch(() => null) : null,
-      useBeeper ? ensureBeeperSession(userId, false, "desktop").catch(() => null) : null,
+      useDirect
+        ? ensureBeeperSession(userId, false, "native").catch(() => null)
+        : null,
+      useBeeper
+        ? ensureBeeperSession(userId, false, "desktop").catch(() => null)
+        : null,
       useDirect ? localAccountHealth(true).catch(() => null) : null,
-      useBeeper ? legacySession(userId).then(({ client }) => client.accounts.list()).catch(() => null) : null,
+      useBeeper
+        ? legacySession(userId)
+            .then(({ client }) => client.accounts.list())
+            .catch(() => null)
+        : null,
     ]);
 
   const directReady = directRecovery?.phase === "ready";
-  const connectionWarnings: NonNullable<BeeperStatus["connectionWarnings"]> = [];
+  const connectionWarnings: NonNullable<BeeperStatus["connectionWarnings"]> =
+    [];
   if (useDirect && (!directReady || !direct)) {
     connectionWarnings.push({
       id: "direct-service",
       target: { source: "direct" },
-      message: !directReady && directRecovery?.message
-        ? directRecovery.message
-        : "The direct messaging service is unavailable. 1a2o will keep checking.",
+      message:
+        !directReady && directRecovery?.message
+          ? directRecovery.message
+          : "The direct messaging service is unavailable. 1a2o will keep checking.",
     });
   } else if (direct) {
     for (const network of direct.unavailableNetworks) {
@@ -135,15 +147,23 @@ export async function beeperStatus(userId: string): Promise<BeeperStatus> {
       connectionWarnings.push({
         id: "beeper-service:unavailable",
         target: { source: "beeper" },
-        message: beeperRecovery?.phase === "offline" ? beeperRecovery.message
-          : "Beeper is unavailable. Open Beeper Desktop and check its API connection.",
+        message:
+          beeperRecovery?.phase === "offline"
+            ? beeperRecovery.message
+            : "Beeper is unavailable. Open Beeper Desktop and check its API connection.",
       });
     }
   }
 
   const accounts = [
-    ...(direct?.accounts ?? []).map((item) => ({ item, source: "Direct" as const })),
-    ...(beeperAccounts ?? []).map((item) => ({ item, source: "Beeper" as const })),
+    ...(direct?.accounts ?? []).map((item) => ({
+      item,
+      source: "Direct" as const,
+    })),
+    ...(beeperAccounts ?? []).map((item) => ({
+      item,
+      source: "Beeper" as const,
+    })),
   ].map(({ item, source }) => ({
     id: item.accountID,
     name: item.user.fullName || item.user.username || item.network || "Account",
@@ -761,6 +781,7 @@ function messageRow(message: Message, chat?: Chat): ChatMessage {
         ? message.transactionId
         : undefined,
     chatId: message.chatID,
+    senderId: message.senderID,
     sender: messagingDisplayName(
       message.senderName || message.senderID,
       chat?.network,

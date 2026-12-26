@@ -1,9 +1,7 @@
 import { emailRequest } from "@/utils/automation/workspace";
 import { commandPrompt } from "./command-prompts";
-import { actionCompletion } from "@/utils/ai-routing/dispatch";
+import { ruleCompletion } from "@/utils/automation/rule-completion";
 import "server-only";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { z } from "zod";
 import { getConversationInviteContext } from "@/utils/beeper/service";
 import { contactDirectory } from "@/utils/contacts/directory";
@@ -17,28 +15,60 @@ import {
   meetingExtraction,
   validatedInvite,
   type MessageInviteResult,
+  type InviteLine,
 } from "./invite";
 
 export async function prepareConversationInvite(
   userId: string,
   chatId: string,
   timezone: string,
-  options: { limit?: number; text?: string; fallback?: string } = {},
+  options: {
+    limit?: number;
+    text?: string;
+    fallback?: string;
+    argument?: string;
+    extra?: unknown;
+    history?: InviteLine[];
+    sample?: { title: string; text: string; time: string };
+  } = {},
 ): Promise<MessageInviteResult> {
+  const { sample } = options;
   const [context, directory, defaults, tasks] = await Promise.all([
-    getConversationInviteContext(userId, chatId, options.limit ?? 50),
-    contactDirectory(userId),
+    sample
+      ? {
+          title: sample.title,
+          accountId: "sample",
+          participants: [],
+          messages: [
+            {
+              id: "sample",
+              senderId: "sample",
+              sender: sample.title,
+              text: sample.text,
+              time: sample.time,
+              outgoing: false,
+            },
+          ],
+        }
+      : getConversationInviteContext(
+          userId,
+          chatId,
+          options.history ? 0 : (options.limit ?? 50),
+        ),
+    sample ? { accounts: [] } : contactDirectory(userId),
     getCalendarDefaults(userId),
     getTodoIntegration(userId),
   ]);
-  const lines = lastConversationLines(context.messages, options.limit ?? 50);
+  const lines = options.history
+    ? lastConversationLines(options.history, Number.POSITIVE_INFINITY)
+    : lastConversationLines(context.messages, options.limit ?? 50);
   if (!lines.length)
     throw new SafeError(
       "There are no recent conversation lines to use for an invitation.",
     );
   if (lines.reduce((length, line) => length + line.text.length, 0) > 100_000)
     throw new SafeError(
-      `The last ${options.limit ?? 50} lines are too long to analyze in one request. No invitation was sent.`,
+      "The selected context is too long to analyze in one request. No invitation was sent.",
     );
   const people = mergeContacts(directory.accounts);
   const normalize = (name: string) =>
@@ -70,79 +100,39 @@ export async function prepareConversationInvite(
       ].filter((email) => z.email().safeParse(email).success);
       return { id: person.id, name: person.name, emails };
     });
-  const policy = taskPolicy(tasks.taskRules);
-  const timeInstructions = (
-    await readFile(
-      resolve(process.cwd(), "public/open-todo-zero/TIME-PICKING.md"),
-      "utf8",
-    )
-  ).replaceAll(
-    "{{LATE_NIGHT_CUTOFF}}",
-    `${String(policy.lateNightHour).padStart(2, "0")}:00`,
-  );
-  const response = await actionCompletion(
-    userId,
-    "http://127.0.0.1:3010/api/v1/chat/completions",
-    {
-      method: "POST",
-      signal: AbortSignal.timeout(180_000),
-      headers: {
-        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "x-inbox-zero-feature": "Messages /invite meeting extraction",
-        "x-inbox-zero-items": "1",
-      },
-      body: JSON.stringify({
-        model: "nvidia/nemotron-3.5-super-vl:free",
-        max_tokens: 4096,
-        temperature: 0,
-        response_format: {
-          type: "json_schema",
-          json_schema: {
-            name: "meeting_invitation",
-            strict: true,
-            schema: z.toJSONSchema(meetingExtraction),
-          },
-        },
-        messages: [
-          {
-            role: "system",
-            content:
-              commandPrompt("calendars.invite", options.text) +
-              "\n\n" +
-              timeInstructions,
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              timezone,
-              conversation: context.title,
-              participants,
-              lines,
-            }),
-          },
-        ],
-      }),
+  const timeInstructions = taskPolicy(
+    (tasks.taskRules ?? []).filter((rule) => rule.action === "tomorrow"),
+  ).aiInstructions;
+  const result = await ruleCompletion(userId, {
+    feature: "Messages /invite meeting extraction",
+    maxTokens: 4096,
+    schema: {
+      name: "meeting_invitation",
+      schema: z.toJSONSchema(meetingExtraction),
     },
-  );
-  if (!response.ok)
-    throw new SafeError(
-      `Meeting extraction failed (HTTP ${response.status}). No invitation was sent. Please try again later.`,
-    );
-  const data = await response.json();
-  let extraction: z.infer<typeof meetingExtraction>;
-  try {
-    extraction = meetingExtraction.parse(
-      JSON.parse(data.choices?.[0]?.message?.content ?? ""),
-    );
-  } catch {
+    system:
+      commandPrompt("calendars.invite", options.text) +
+      "\n\n" +
+      timeInstructions +
+      "\nFor a time with an explicit timezone, cite the message agreeing that time. Keep its clock and include its offset once. Resolve relative dates from that message in the stated zone. Use the supplied local timezone only when none is stated. Limit warnings to unresolved decisions the organizer needs to make.",
+    input: {
+      timezone,
+      conversation: context.title,
+      userGuidance: options.argument,
+      participants,
+      lines,
+      context: options.extra,
+    },
+  });
+  const parsed = meetingExtraction.safeParse(result);
+  if (!parsed.success)
     throw new SafeError(
       "The AI did not return a usable meeting proposal. No invitation was sent.",
     );
-  }
+  const extraction = parsed.data;
   if (!extraction.found)
     throw new SafeError(
-      `No meeting-organizing discussion was found in the last ${options.limit ?? 50} conversation lines.`,
+      "No meeting-organizing discussion was found in the selected context.",
     );
   if (
     !extraction.participant_ids.length &&
@@ -165,16 +155,11 @@ export async function prepareConversationInvite(
         .flatMap((person) => person.emails),
     ),
   ];
-  if (!proposal.guests.length && !candidateEmails.length)
-    return {
-      kind: "email_request",
-      text: options.fallback || emailRequest,
-    };
   const conference: "none" | "google_meet" | "zoom" =
     proposal.mode === "online" && !proposal.hasMeetingUrl
       ? defaults.meetingProvider
       : "none";
-  if (proposal.mode === "unspecified")
+  if (proposal.mode === "unspecified" && !proposal.location)
     proposal.warnings.push(
       "Choose an online meeting service or enter the physical meeting location.",
     );
@@ -182,8 +167,12 @@ export async function prepareConversationInvite(
     proposal.warnings.push(
       "Add a Zoom personal meeting link in Settings → Calendars, or choose Google Meet.",
     );
-  return {
-    kind: "invitation",
-    proposal: { ...proposal, conference, candidateEmails },
-  };
+  const prepared = { ...proposal, conference, candidateEmails };
+  if (!proposal.guests.length && !candidateEmails.length)
+    return {
+      kind: "email_request",
+      text: options.fallback || emailRequest,
+      proposal: prepared,
+    };
+  return { kind: "invitation", proposal: prepared };
 }

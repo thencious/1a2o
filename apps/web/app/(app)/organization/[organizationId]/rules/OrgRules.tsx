@@ -61,7 +61,7 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
 
   if (!isAdmin) {
     return (
-      <AccessDenied message="You don't have permission to manage organization rules. Only administrators can access this page." />
+      <AccessDenied message="You don't have permission to manage organization automations. Only administrators can access this page." />
     );
   }
 
@@ -87,7 +87,7 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
       });
       if (result?.serverError) {
         toastError({
-          description: `There was an error ${enabled ? "enabling" : "disabling"} the rule. ${result.serverError}`,
+          description: `There was an error ${enabled ? "enabling" : "disabling"} the automation. ${result.serverError}`,
         });
       }
     } finally {
@@ -97,7 +97,7 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
 
   const onDelete = async (rule: OrgRule) => {
     const confirmed = confirm(
-      `Delete "${rule.name}"? This removes the rule for all organization members.`,
+      `Delete "${rule.name}"? This removes the automation for all organization members.`,
     );
     if (!confirmed) return;
 
@@ -109,7 +109,7 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
       toastError({ description: result.serverError });
       return;
     }
-    toastSuccess({ description: "Rule deleted" });
+    toastSuccess({ description: "Automation deleted" });
     mutate();
   };
 
@@ -117,15 +117,15 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <TypographyH3>Organization rules</TypographyH3>
+          <TypographyH3>Organization automations</TypographyH3>
           <MutedText className="mt-1">
-            Rules you create here are applied to every member of your
+            Automations you create here are applied to every member of your
             organization.
           </MutedText>
         </div>
         <Button size="sm" onClick={() => ruleDialog.onOpen({})}>
           <PlusIcon className="mr-2 size-4" />
-          New rule
+          New automation
         </Button>
       </div>
 
@@ -204,10 +204,12 @@ export function OrgRules({ organizationId }: { organizationId: string }) {
             </Table>
           ) : (
             <Empty>
-              <EmptyDescription>No organization rules yet.</EmptyDescription>
+              <EmptyDescription>
+                No organization automations yet.
+              </EmptyDescription>
               <Button size="sm" onClick={() => ruleDialog.onOpen({})}>
                 <PlusIcon className="mr-2 size-4" />
-                Create your first rule
+                Create your first automation
               </Button>
             </Empty>
           )}

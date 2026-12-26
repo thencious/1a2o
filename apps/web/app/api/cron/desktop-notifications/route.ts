@@ -1,9 +1,8 @@
-import {
-  activeConfigs,
-  mailEvent,
-  processObserved,
-  type Observed,
-} from "@/utils/automation/observe";
+import { activeConfigs, processObserved } from "@/utils/automation/observe";
+import { mailObservations, sentMailSince } from "@/utils/automation/mail-event";
+import { persistObservations } from "@/utils/automation/event-queue";
+import { checkRulePrompts } from "@/utils/automation/infer-prompt";
+import type { Observed } from "@/utils/automation/events";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { withError } from "@/utils/middleware";
@@ -22,7 +21,9 @@ export const GET = withError("cron/desktop-notifications", async (request) => {
   const owner = attentionOwner();
   if (!owner)
     return NextResponse.json({ enabled: false, counts: {}, events: [] });
-  const configs = await activeConfigs(owner, request.logger).catch(() => {
+  const configs = await activeConfigs(owner, request.logger, (domain) =>
+    after(() => checkRulePrompts(owner, domain, request.logger)),
+  ).catch(() => {
     request.logger.warn("Could not load workspace rules");
     return null;
   });
@@ -31,11 +32,19 @@ export const GET = withError("cron/desktop-notifications", async (request) => {
     owner,
     request.logger,
     configs?.size
-      ? { sources: new Set(configs.keys()), events, mail: mailEvent }
+      ? {
+          sources: new Set(configs.keys()),
+          events,
+          mail: mailObservations,
+          mailRules: configs.get("mail")?.rules,
+          sentSince: (email, id) =>
+            sentMailSince(configs.get("mail"), email, id),
+          persist: (items) => persistObservations(owner, configs, items),
+        }
       : undefined,
   );
   if (configs?.size)
-    after(() => processObserved(owner, configs, events, request.logger));
+    after(() => processObserved(owner, configs, [], request.logger));
   return NextResponse.json(result, {
     headers: { "Cache-Control": "private, no-store" },
   });

@@ -1,20 +1,70 @@
 import "server-only";
-import { taskPolicy } from "./task-rules";
-import { taskReminderTime } from "./reminder-time";
+import { createScopedLogger } from "@/utils/logger";
+import {
+  getWorkflows,
+  ownsWorkspace,
+  hashId,
+} from "@/utils/automation/workspace-store";
+import { processObserved } from "@/utils/automation/observe";
+import { taskSignals } from "./task-signals";
 import { createHash } from "node:crypto";
 import { safePublicFetch } from "@/utils/mcp/safe-fetch";
 import { getTodoState } from "./storage";
 import { updateTodoIntegration } from "./integration-store";
 
 export async function runTodoReminders(userId: string, now = Date.now()) {
+  // The phone worker can run before the desktop poll, especially at startup.
+  // Reconcile the same durable timers before diffing reservations at ntfy.
+  if (ownsWorkspace(userId)) {
+    const config = await getWorkflows(userId, "tasks");
+    if (config.enabled)
+      await processObserved(
+        userId,
+        new Map([["tasks", config]]),
+        [],
+        createScopedLogger("task-timers"),
+        true,
+      );
+  }
   return updateTodoIntegration(userId, async (state, checkpoint) => {
     const { tasks } = await getTodoState(userId);
-    const policy = taskPolicy(state.taskRules);
+    const signals = await taskSignals(userId, tasks, now, true);
+    const jobs = new Map<
+      string,
+      {
+        task: (typeof tasks)[number];
+        time: (typeof signals)[number];
+        signature: string;
+      }
+    >();
+    for (const time of signals) {
+      if (time.kind !== "remind") continue;
+      const task = tasks.find((t) => t.id === time.taskId);
+      if (!task) continue;
+      const signature = createHash("sha256")
+        .update(
+          JSON.stringify([
+            task.title,
+            time.at,
+            time.due,
+            task.estimatedSeconds,
+            state.ntfyTopic,
+          ]),
+        )
+        .digest("hex");
+      // Preserve an existing ntfy reservation through the upgrade. Different
+      // alerts for one task need distinct delivery and cancellation keys.
+      const id =
+        state.reminders[task.id]?.signature === signature
+          ? task.id
+          : time.timerId
+            ? hashId(time.alarmId ?? time.timerId, time.listener, task.id)
+            : time.id;
+      jobs.set(id, { task, time, signature });
+    }
     let queued = 0,
       waiting = 0;
     const errors: string[] = [];
-    const atFor = (task: (typeof tasks)[number]) =>
-      taskReminderTime(task, policy);
     async function send(
       topic: string,
       id: string,
@@ -50,22 +100,10 @@ export async function runTodoReminders(userId: string, now = Date.now()) {
       await response.body?.cancel();
     }
     for (const [id, job] of Object.entries(state.reminders)) {
-      const task = tasks.find((item) => item.id === id),
-        time = task && atFor(task);
-      const signature =
-        task && time
-          ? createHash("sha256")
-              .update(
-                JSON.stringify([
-                  task.title,
-                  time.at,
-                  time.due,
-                  task.estimatedSeconds,
-                  state.ntfyTopic,
-                ]),
-              )
-              .digest("hex")
-          : null;
+      const signature = jobs.get(id)?.signature;
+      // An elapsed reservation already notified the phone, even if the title
+      // or estimate changed while the worker was asleep.
+      if (job.state === "queued" && job.at <= now) job.state = "delivered";
       if (
         job.state === "queued" &&
         (job.signature !== signature || job.topic !== state.ntfyTopic)
@@ -89,26 +127,20 @@ export async function runTodoReminders(userId: string, now = Date.now()) {
               : "Could not cancel a task reminder.",
           );
         }
-      } else if (job.state === "queued" && job.at <= now)
-        job.state = "delivered";
+      } else if (
+        job.state === "delivered" &&
+        !signature &&
+        job.at < now - 86_400_000
+      )
+        delete state.reminders[id];
     }
     if (state.ntfyTopic)
-      for (const task of tasks) {
-        const time = atFor(task);
-        if (!time || time.due <= now) continue;
-        const signature = createHash("sha256")
-          .update(
-            JSON.stringify([
-              task.title,
-              time.at,
-              time.due,
-              task.estimatedSeconds,
-              state.ntfyTopic,
-            ]),
-          )
-          .digest("hex");
-        const existing = state.reminders[task.id];
-        if (existing?.signature === signature) {
+      for (const [id, { task, time, signature }] of jobs) {
+        const existing = state.reminders[id];
+        if (
+          existing?.signature === signature ||
+          (existing?.state === "delivered" && existing.at === time.at)
+        ) {
           queued++;
           continue;
         }
@@ -123,12 +155,20 @@ export async function runTodoReminders(userId: string, now = Date.now()) {
         try {
           await send(
             state.ntfyTopic,
-            task.id,
+            id,
             "POST",
             time.at,
-            `${task.title}\nEstimated work: ${Math.ceil(Number(task.estimatedSeconds) / 60)} min. Due ${new Date(time.due).toLocaleString("en-US", { timeZone: state.timezone })} (${state.timezone}).`,
+            [
+              task.title,
+              Number(task.estimatedSeconds) > 0 &&
+                `Estimated work: ${Math.ceil(Number(task.estimatedSeconds) / 60)} min.`,
+              time.due &&
+                `Due ${new Date(time.due).toLocaleString("en-US", { timeZone: state.timezone })} (${state.timezone}).`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
           );
-          state.reminders[task.id] = {
+          state.reminders[id] = {
             topic: state.ntfyTopic,
             token: state.ntfyToken,
             at: time.at,
@@ -146,6 +186,10 @@ export async function runTodoReminders(userId: string, now = Date.now()) {
         }
       }
     state.ntfyStatus = { checkedAt: now, queued, waiting, errors };
-    return { ...state.ntfyStatus, configured: Boolean(state.ntfyTopic) };
+    return {
+      ...state.ntfyStatus,
+      configured: Boolean(state.ntfyTopic),
+      signals: signals.filter((s) => s.at <= now),
+    };
   });
 }

@@ -4,16 +4,18 @@
     <base href="/open-todo-zero/">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#171717">
+    <meta name="color-scheme" content="light dark">
     <title>1a2o - Tasks &amp; Notes</title>
+    <script src="workspace-theme.js"></script>
+    <link rel="stylesheet" href="workspace-colors.css">
     <style>
     html,
     body {
       height: 100%;
       margin: 0;
-      font: 14px system-ui;
-      color: #ddd;
-      background: #171717;
+      font: var(--ui-body) var(--font-inter);
+      color: var(--ui-text);
+      background: var(--ui-canvas);
     }
     body {
       display: flex;
@@ -24,7 +26,7 @@
       gap: 8px;
       align-items: center;
       padding: 10px 14px;
-      border-bottom: 1px solid #333;
+      border-bottom: 1px solid var(--ui-divider);
     }
     strong {
       margin-right: 12px;
@@ -33,21 +35,21 @@
     a {
       padding: 7px 12px;
       font: inherit;
-      color: #bbb;
+      color: var(--ui-muted);
       text-decoration: none;
       cursor: pointer;
       background: transparent;
       border: 0;
-      border-radius: 6px;
+      border-radius: var(--ui-pill);
     }
     button[aria-pressed="true"] {
-      color: white;
-      background: #363636;
+      color: var(--ui-text);
+      background: var(--ui-selected);
     }
     small {
       margin-left: auto;
-      font-size: 11px;
-      color: #999;
+      font-size: var(--ui-caption);
+      color: var(--ui-muted);
     }
     iframe {
       flex: 1;
@@ -57,11 +59,23 @@
     }
     button:focus-visible,
     a:focus-visible {
-      outline: 2px solid #aaa;
+      outline: 2px solid var(--ui-focus);
     }
     @media (max-width: 520px) {
+      strong,
       small {
         display: none;
+      }
+      header {
+        gap: 4px;
+        padding: 4px 8px;
+      }
+      button,
+      a {
+        padding: 12px;
+      }
+      a {
+        margin-left: auto;
       }
     }
     </style>
@@ -72,11 +86,11 @@
       ><button type="button" id="tasks" aria-pressed="true">Tasks</button
       ><button type="button" id="notes" aria-pressed="false">Notes</button
       ><small>Local copies - changes sync after reconnecting</small
-      ><a href="/mail">Reconnect</a>
+      ><a href="/mail?accountScope=all&amp;split=all">Reconnect</a>
     </header>
-    <iframe id="workspace" title="Tasks"></iframe>
-    <script src="workspace-runtime.js"></script>
-    <script src="browser-cloud-client.js?v=workspace-runtime-1"></script>
-    <script src="offline-shell.js"></script>
+    <iframe data-workspace-editor id="workspace" title="Tasks"></iframe>
+    <script src="workspace-runtime.js?v=phone-4"></script>
+    <script src="browser-cloud-client.js?v=phone-3"></script>
+    <script src="offline-shell.js?v=phone-3"></script>
   </body>
 </html>

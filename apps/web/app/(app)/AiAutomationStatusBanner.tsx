@@ -1,6 +1,6 @@
 "use client";
 
-import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { EndTrialButton } from "@/components/EndTrialButton";
 import { useAiAutomationStatus } from "@/hooks/useAiAutomationStatus";
 
@@ -10,7 +10,7 @@ export function AiAutomationStatusBanner() {
   if (status?.status !== "trial_ai_limit_reached") return null;
 
   return (
-    <AppAlertBanner
+    <WorkspaceAlert
       id="ai-trial-limit"
       title="Action Required"
       description={status.message}

@@ -19,6 +19,7 @@ import {
   ColumnsIcon,
   MailIcon,
   MailOpenIcon,
+  MoreHorizontalIcon,
   PanelLeftIcon,
   RowsIcon,
   RefreshCwIcon,
@@ -31,6 +32,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { MailAccountSwitcher } from "@/app/(app)/[emailAccountId]/mail/MailAccountSwitcher";
 import { MailSearchFiltersForm } from "@/app/(app)/[emailAccountId]/mail/MailSearchFilters";
 import { OutlookSearchFiltersForm } from "@/app/(app)/[emailAccountId]/mail/OutlookSearchFilters";
 import {
@@ -49,15 +51,27 @@ import type { MailLayoutMode } from "@/app/(app)/[emailAccountId]/mail/types";
 import { Tooltip } from "@/components/Tooltip";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Popover,
   PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAccount } from "@/providers/EmailAccountProvider";
+import { NavigationAlertDot } from "@/components/workspace/WorkspaceAlerts";
 import { cn } from "@/utils";
+import styles from "./mail-toolbar.module.css";
 
 export type ListToolbarProps = {
+  isAllAccounts: boolean;
+  isDesktopApp: boolean;
+  onSelectAccount: (accountId: string) => void;
+  onSelectAllAccounts: () => void;
   layout: MailLayoutMode;
   expandedPreview: boolean;
   /** Committed search query. */
@@ -97,6 +111,10 @@ export type ListToolbarProps = {
 };
 
 export const ListToolbar = memo(function ListToolbar({
+  isAllAccounts,
+  isDesktopApp,
+  onSelectAccount,
+  onSelectAllAccounts,
   layout,
   expandedPreview,
   searchQuery = "",
@@ -133,6 +151,8 @@ export const ListToolbar = memo(function ListToolbar({
   return (
     <MailListToolbarSurface
       className={cn(
+        selectedCount === 0 && styles.toolbar,
+        selectedCount > 0 && "overflow-x-auto max-sm:gap-0.5",
         // The collapsed rail is narrower than the mac traffic lights, so the
         // toolbar starts after them.
         isSidebarCollapsed &&
@@ -143,9 +163,14 @@ export const ListToolbar = memo(function ListToolbar({
         type="button"
         onClick={onOpenMailNav}
         aria-label="Open navigation"
-        className={cn(toolbarButton, "w-8 justify-center px-0 lg:hidden")}
+        className={cn(
+          toolbarButton,
+          "relative w-8 justify-center px-0 lg:hidden",
+          selectedCount > 0 && "max-sm:hidden",
+        )}
       >
         <PanelLeftIcon className="size-3.5" />
+        <NavigationAlertDot />
       </button>
       {selectAll}
 
@@ -155,8 +180,11 @@ export const ListToolbar = memo(function ListToolbar({
         <>
           <span
             aria-live="polite"
-            className="min-w-0 flex-1 truncate font-medium text-sm"
-          >{`${selectedCount} selected`}</span>
+            className="min-w-fit flex-1 truncate font-medium text-sm max-sm:px-1"
+          >
+            {selectedCount}
+            <span className="max-sm:sr-only"> selected</span>
+          </span>
 
           {onMoveToInboxSelected ? (
             <Tooltip content="Move to inbox">
@@ -248,26 +276,38 @@ export const ListToolbar = memo(function ListToolbar({
             <button
               type="button"
               onClick={onClearSelection}
+              data-mobile-back
               aria-label="Clear selection"
-              className={cn(toolbarButton, "w-8 justify-center px-0")}
+              className={cn(
+                toolbarButton,
+                "w-8 justify-center px-0 max-sm:order-first",
+              )}
             >
               <XIcon className="size-3.5" />
             </button>
           </Tooltip>
         </>
       ) : (
-        <MailSearchInput
-          // Reset the advanced-search form when the committed query changes.
-          key={searchQuery}
-          searchQuery={searchQuery}
-          onSearch={onSearch}
-          onSearchChange={onSearchChange}
-          searchValue={searchValue}
-          inputRef={searchInputRef}
-          searchLabels={searchLabels}
-          searchFolders={searchFolders}
-          searchVariant={searchVariant}
-        />
+        <div className={styles.searchGroup}>
+          <MailAccountSwitcher
+            isAllAccounts={isAllAccounts}
+            isDesktopApp={isDesktopApp}
+            onSelectAccount={onSelectAccount}
+            onSelectAll={onSelectAllAccounts}
+          />
+          <MailSearchInput
+            // Reset the advanced-search form when the committed query changes.
+            key={searchQuery}
+            searchQuery={searchQuery}
+            onSearch={onSearch}
+            onSearchChange={onSearchChange}
+            searchValue={searchValue}
+            inputRef={searchInputRef}
+            searchLabels={searchLabels}
+            searchFolders={searchFolders}
+            searchVariant={searchVariant}
+          />
+        </div>
       )}
 
       {selectedCount === 0 && onRefresh ? (
@@ -279,6 +319,7 @@ export const ListToolbar = memo(function ListToolbar({
             aria-label="Refresh mail"
             className={cn(
               toolbarButton,
+              styles.extra,
               "w-8 justify-center px-0 disabled:opacity-50",
             )}
           >
@@ -307,6 +348,7 @@ export const ListToolbar = memo(function ListToolbar({
             aria-pressed={expandedPreview}
             className={cn(
               toolbarButton,
+              styles.extra,
               "w-8 justify-center px-0",
               expandedPreview && "bg-muted text-foreground",
             )}
@@ -326,12 +368,51 @@ export const ListToolbar = memo(function ListToolbar({
             type="button"
             onClick={onToggleLayout}
             aria-label="Switch list or split view"
-            className={cn(toolbarButton, "w-8 justify-center px-0")}
+            className={cn(
+              toolbarButton,
+              styles.extra,
+              "hidden w-8 justify-center px-0 md:flex",
+            )}
           >
             <LayoutIcon className="size-3.5" />
           </button>
         </Tooltip>
       ) : null}
+
+      {selectedCount === 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="More mail options"
+              className={cn(
+                toolbarButton,
+                styles.more,
+                "w-8 justify-center px-0",
+              )}
+            >
+              <MoreHorizontalIcon className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" collisionPadding={8}>
+            {onRefresh && (
+              <DropdownMenuItem onSelect={onRefresh} disabled={isRefreshing}>
+                <RefreshCwIcon /> Refresh mail
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onTogglePreview}>
+              <TextIcon />{" "}
+              {expandedPreview ? "Shorten preview text" : "Expand preview text"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={onToggleLayout}
+              className="max-md:hidden"
+            >
+              <LayoutIcon /> Switch list or split view
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       {selectedCount === 0 ? (
         <Tooltip content="Compose">
@@ -341,7 +422,7 @@ export const ListToolbar = memo(function ListToolbar({
             aria-label="Compose"
             className={cn(
               toolbarButton,
-              "mail-assistant-toggle w-8 justify-center border-blue-600 bg-blue-600 px-0 text-white hover:border-blue-700 hover:bg-blue-700 hover:text-white dark:border-blue-700 dark:bg-blue-700 dark:hover:border-blue-800 dark:hover:bg-blue-800",
+              "w-8 justify-center border-transparent bg-action px-0 text-action-foreground hover:bg-action-hover hover:text-action-foreground",
             )}
           >
             <PenLineIcon className="size-3.5" />
@@ -415,6 +496,7 @@ function MailSearchInput({
     >
       <PopoverAnchor asChild>
         <MailSearchSurface
+          className={styles.search}
           active={filtersOpen}
           searchIcon={<SearchIcon className="size-3.5 shrink-0" />}
           onSubmit={(event) => {

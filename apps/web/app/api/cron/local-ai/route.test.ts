@@ -208,6 +208,37 @@ describe("local AI processing", () => {
     expect(provider.getMessage).not.toHaveBeenCalled();
     expect(runRulesMock).not.toHaveBeenCalled();
   });
+  it.each([
+    ["new", "2026-11-03T10:00:00Z", true],
+    ["before archive", "2026-11-01T10:00:00Z", false],
+    ["before re-enabling", "2026-11-02T11:00:00Z", false],
+    ["unknown", null, false],
+  ] as const)("allows archiving only new cold matches (%s)", async (_, internalDate, archive) => {
+    provider.getMessage.mockResolvedValue({
+      id: "message",
+      threadId: "thread",
+      headers: { from: "sender@example.com" },
+      internalDate,
+    });
+    const actions = [
+      { type: "LABEL" },
+      { type: "ARCHIVE", createdAt: new Date("2026-11-02T10:00:00Z") },
+      { type: "NOTIFY_SENDER" },
+    ];
+    const updatedAt = new Date("2026-11-02T12:00:00Z");
+    prisma.rule.findMany.mockResolvedValue([
+      { id: "cold", systemType: "COLD_EMAIL", updatedAt, actions },
+      { id: "other", systemType: "MARKETING", updatedAt, actions },
+    ] as never);
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    const options = runRulesMock.mock.calls[0][0];
+    expect(options.rules[0].actions).toEqual(
+      archive ? actions.slice(0, 2) : [actions[0]],
+    );
+    expect(options.rules[1].actions).toEqual([actions[0]]);
+  });
+
   it("runs only label and draft actions and disables drafts for old catch-up mail", async () => {
     provider.getMessage.mockResolvedValue({
       id: "message",
@@ -232,7 +263,6 @@ describe("local AI processing", () => {
     expect(runRulesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         isTest: false,
-        skipArchive: true,
         skipDraftReplies: true,
         rules: [
           expect.objectContaining({

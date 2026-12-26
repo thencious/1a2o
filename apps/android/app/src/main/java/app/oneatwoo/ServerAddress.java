@@ -22,6 +22,9 @@ public final class ServerAddress {
             throw new IllegalArgumentException("Enter an HTTPS server address, or an http:// private network address. Do not include a page path.");
         }
     }
+    public static boolean validPairingCode(String code) {
+        return code != null && code.matches("[A-Za-z0-9_-]{43}");
+    }
     public static boolean sameOrigin(URI server, URI target) {
         return server.getScheme().equalsIgnoreCase(target.getScheme()) && server.getHost().equalsIgnoreCase(target.getHost() == null ? "" : target.getHost()) && port(server) == port(target);
     }

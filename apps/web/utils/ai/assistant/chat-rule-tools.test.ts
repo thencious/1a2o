@@ -782,7 +782,7 @@ describe("deleteRuleTool", () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("Default rules cannot be deleted");
+    expect(result.error).toContain("Default automations cannot be deleted");
     expect(mockSetRuleEnabled).not.toHaveBeenCalled();
   });
 });

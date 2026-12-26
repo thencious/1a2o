@@ -1,0 +1,714 @@
+.home {
+  --line: var(--ui-divider);
+  --dim: var(--ui-muted);
+  --soft: hsl(var(--foreground) / 0.73);
+  --hover: hsl(var(--foreground) / 0.055);
+  --emphasis: var(--todo-urgent);
+  --space: clamp(8px, 1vw, 14px);
+  --home-header-height: 41px;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  container: home / inline-size;
+  font-size: var(--ui-label);
+  line-height: var(--ui-leading);
+  color: var(--ui-text);
+  background: var(--ui-canvas);
+}
+.top,
+.sectionHeader,
+.sectionLink,
+.dateControls,
+.chat,
+.top a,
+.row,
+.line,
+.task > div,
+.task a,
+.empty,
+.sectionHeader button {
+  display: flex;
+  align-items: center;
+}
+.top {
+  flex: none;
+  gap: 13px;
+  height: 55px;
+  padding: 0 calc(var(--space) + 4px);
+}
+.top h1 {
+  font-size: var(--ui-title);
+  font-weight: var(--ui-semibold);
+  letter-spacing: -0.02em;
+}
+.top time {
+  font-size: var(--ui-small);
+  color: var(--dim);
+}
+.chat {
+  gap: 7px;
+  padding: 6px 13px;
+  margin-left: -6px;
+  font-size: var(--ui-small);
+  font-weight: var(--ui-weight);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-pill);
+}
+.viewport {
+  --home-mode: wide;
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space) var(--space);
+  overflow: auto;
+}
+.grid {
+  position: relative;
+  display: grid;
+  height: 100%;
+}
+.divider {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: row-resize;
+  user-select: none;
+  outline: none;
+}
+.divider[aria-orientation="vertical"] {
+  cursor: col-resize;
+}
+.divider::before {
+  position: absolute;
+  inset: -2px 0;
+  content: "";
+}
+.divider[aria-orientation="vertical"]::before {
+  inset: 0 -2px;
+}
+@media (pointer: coarse) {
+  .divider::before {
+    inset: -6px 0;
+  }
+  .divider[aria-orientation="vertical"]::before {
+    inset: 0 -6px;
+  }
+}
+.divider::after {
+  width: 26px;
+  height: 2px;
+  content: "";
+  background-color: hsl(var(--foreground) / 0.17);
+  border-radius: 2px;
+  transition: background-color 100ms;
+}
+.divider[aria-orientation="vertical"]::after {
+  width: 2px;
+  height: 26px;
+}
+.divider:is(:hover, :focus-visible, [data-active])::after {
+  width: 96%;
+  background-color: var(--dim);
+}
+.divider[aria-orientation="vertical"]:is(
+  :hover,
+  :focus-visible,
+  [data-active]
+)::after {
+  width: 2px;
+  height: 96%;
+}
+.panel[hidden],
+.ghost[hidden] {
+  display: none;
+}
+.panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ui-canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius-panel);
+}
+.sectionHeader {
+  flex: none;
+  gap: 6px;
+  height: var(--home-header-height);
+  padding: 0 29px 0 23px;
+  container: home-header / inline-size;
+  border-bottom: 1px solid var(--line);
+}
+.sectionHeader h2 {
+  min-width: 0;
+  margin-right: auto;
+  font-size: var(--ui-label);
+  font-weight: 580;
+}
+.sectionLink {
+  gap: var(--ui-space-2);
+  padding: 6px 0;
+  white-space: nowrap;
+}
+.sectionLink svg:first-child {
+  flex: none;
+  color: var(--soft);
+}
+@container home-header (width < 270px) {
+  .sectionLink {
+    gap: 5px;
+  }
+  .sectionLink .arrow {
+    display: none;
+  }
+  .dateControls button,
+  .dateControls .jumpDate {
+    max-width: 22px;
+  }
+  .dateControls button:nth-child(2) {
+    max-width: 46px;
+  }
+}
+@container home-header (width < 240px) {
+  .sectionLink svg:first-child {
+    display: none;
+  }
+}
+.arrow {
+  margin-left: -4px;
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+.sectionLink:is(:hover, :focus-visible) .arrow {
+  opacity: 0.7;
+}
+.sectionHeader button,
+.chat {
+  flex-shrink: 0;
+  gap: 5px;
+  justify-content: center;
+  min-height: 26px;
+  font-size: var(--ui-small);
+  font-weight: var(--ui-weight);
+}
+.sectionHeader button {
+  border-radius: var(--ui-radius-sm);
+}
+.sectionHeader button:disabled {
+  opacity: 0.46;
+}
+.sectionHeader button:enabled:hover,
+.chat:hover,
+.task > div:hover {
+  background-color: var(--hover);
+}
+.sectionHeader button:is(.filter, .save),
+.meta {
+  padding: 0 7px;
+}
+.meta,
+.warning,
+.sectionHeader button.filter {
+  font-size: var(--ui-small);
+  color: var(--dim);
+}
+.warning,
+.sectionHeader button.warning {
+  color: var(--emphasis);
+}
+.filter[aria-pressed="true"],
+.save:enabled {
+  color: var(--ui-text);
+  background: hsl(var(--foreground) / 0.09);
+}
+.sectionHeader .filter[aria-pressed="true"] {
+  color: var(--ui-text);
+}
+.sectionHeader .save:enabled:hover {
+  background: hsl(var(--foreground) / 0.16);
+}
+.dateControls {
+  color: var(--soft);
+}
+.dateControls button {
+  width: 25px;
+}
+.jumpDate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 26px;
+  border-radius: var(--ui-radius-sm);
+}
+.jumpDate:is(:hover, :focus-within) {
+  color: inherit;
+  background: var(--hover);
+}
+.jumpDate input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.dateControls button:nth-child(2) {
+  width: 52px;
+  border-radius: var(--ui-pill);
+}
+.dateControls button:last-child {
+  margin-left: 3px;
+  color: var(--ui-text);
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.panel :is(a, button, textarea, input):focus-visible,
+.chat:focus-visible {
+  outline: 1px solid hsl(var(--foreground) / 0.6);
+  outline-offset: -2px;
+}
+.row {
+  --dim: var(--ui-muted);
+  gap: 10px;
+  padding: 9px 13px;
+}
+.preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.line {
+  gap: 7px;
+}
+.line strong,
+.line small,
+.text,
+.task a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mailLabels {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  max-width: 43%;
+}
+.mailLabels + strong {
+  flex-shrink: 1;
+}
+.mailLabels ~ small {
+  flex-shrink: 4;
+}
+.line strong {
+  font-size: var(--ui-label);
+  font-weight: var(--ui-weight);
+  color: inherit;
+}
+.line small {
+  flex-shrink: 2;
+  max-width: 44%;
+  font-size: var(--ui-caption);
+  color: var(--dim);
+}
+.line time,
+.task time {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--ui-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.text {
+  display: block;
+  font-size: var(--ui-small);
+  color: var(--dim);
+}
+.row .text {
+  color: inherit;
+}
+.row[data-unread] strong,
+.row[data-unread] .text {
+  font-weight: var(--ui-semibold);
+}
+.panel:is([data-home-section="todo"], [data-home-section="notes"]) {
+  --line: var(--todo-divider);
+  --dim: var(--todo-muted);
+  --soft: var(--todo-muted);
+  --hover: var(--todo-hover);
+  color: var(--todo-text);
+  background: var(--todo-background);
+}
+.panel[data-home-section="notes"]:has(.note) .sectionHeader {
+  background: var(--todo-surface);
+}
+.task h3 {
+  padding: 6px 13px 4px;
+  font-size: var(--ui-caption);
+  font-weight: 560;
+  color: var(--todo-secondary);
+}
+.task[data-priority="Urgent"] :is(h3, a span) {
+  color: var(--todo-urgent);
+}
+.task[data-priority="Important"] h3 {
+  color: var(--todo-important-heading);
+}
+.task time {
+  color: var(--todo-secondary);
+}
+.task[data-priority="Unimportant"] h3 {
+  color: var(--todo-low-heading);
+}
+.task[data-priority="Unimportant"] a span {
+  color: var(--todo-low);
+}
+.task:is([data-priority="Unimportant"], [data-completed]) time {
+  color: var(--todo-low-date);
+}
+.task a:has(.late) :is(span, time.late) {
+  color: var(--todo-overdue);
+}
+.task > div {
+  gap: 10px;
+  padding: 0 14px;
+}
+.task input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--todo-checkbox);
+  border-radius: 4px;
+}
+.task input:hover {
+  background: var(--hover);
+  border-color: currentColor;
+}
+.task[data-completed] input {
+  appearance: auto;
+  accent-color: var(--todo-checked);
+}
+.task[data-completed] a span {
+  color: var(--todo-completed);
+  text-decoration: line-through;
+}
+.task a {
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 0;
+  font-size: var(--ui-label);
+}
+.note {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 12px 14px;
+  font-size: var(--ui-body);
+  line-height: 1.65;
+  color: inherit;
+  caret-color: currentColor;
+  resize: none;
+  background: var(--note-editor);
+  border: 0;
+}
+.panel .note:focus-visible {
+  outline: none;
+}
+.note::placeholder {
+  color: var(--note-placeholder);
+}
+.empty {
+  flex: 1;
+  gap: 6px;
+  justify-content: center;
+  padding: var(--ui-space-3);
+  font-size: var(--ui-small);
+  color: var(--dim);
+}
+.empty a:hover {
+  text-decoration: underline;
+}
+.sectionHeader .iconButton {
+  width: 26px;
+  color: var(--soft);
+}
+.threadTitle {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+}
+.threadTitle > span:last-child,
+.threadNetwork {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.threadNetwork {
+  max-width: 30%;
+  font-size: var(--ui-caption);
+  color: var(--dim);
+}
+.expandThread {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--soft);
+  border-radius: var(--ui-radius-sm);
+}
+.expandThread:hover {
+  color: inherit;
+  background: var(--hover);
+}
+.mailReader {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  container: home-mail / inline-size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  container: home-thread / size;
+}
+.thread [role="log"] {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.thread .sectionHeader {
+  border-color: var(--ui-divider);
+}
+.thread [data-message-id] {
+  font-size: var(--ui-label);
+  line-height: 1.35;
+}
+.thread [data-message-composer] {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+.thread [data-message-extras] {
+  display: block;
+  max-height: max(30px, calc(100cqh - var(--home-header-height) - 66px));
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.thread [data-message-input-row] {
+  flex: none;
+  min-height: 34px;
+}
+.thread [data-message-input-row] > :is(label, button, textarea, select) {
+  height: auto;
+  min-height: 34px;
+}
+.thread [data-message-input-row] > :is(label, button) {
+  width: 31px;
+}
+.thread [data-message-input-row] > textarea {
+  field-sizing: content;
+  max-height: clamp(34px, 32cqh, 74px);
+  padding: 6px 8px;
+  font-size: var(--ui-label);
+  scrollbar-width: thin;
+}
+.thread [data-message-input-row] > select {
+  width: min(26%, 96px);
+  padding-inline: var(--ui-space-1);
+}
+.thread [data-message-input-row] > :is([role="listbox"], [role="status"]) {
+  inset-inline: 0;
+  max-height: min(16rem, 100cqh - var(--home-header-height) - 51px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.thread [role="option"] {
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: var(--ui-label);
+}
+.search {
+  display: flex;
+  flex: 1;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  color: var(--dim);
+  touch-action: auto;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: var(--ui-label);
+  color: var(--ui-text);
+  outline: none;
+  background: transparent;
+  border: 0;
+}
+.historyItem {
+  display: block;
+  padding: 8px 13px;
+  color: var(--note-title);
+  border-bottom: 1px solid var(--line);
+}
+.historyItem:hover {
+  background: var(--hover);
+}
+.historyItem svg {
+  flex: none;
+  color: var(--dim);
+}
+.historyItem .text {
+  padding-left: 20px;
+}
+.loading {
+  width: 70%;
+  height: 102px;
+  max-height: 70%;
+  margin: 16px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--hover) 0 12px,
+    transparent 12px 27px
+  );
+  border-radius: 4px;
+}
+.add {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  margin-left: auto;
+  color: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+}
+.add:hover,
+.menuItem:hover,
+.restore:hover {
+  background: var(--hover, var(--ui-hover));
+}
+.menuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 9px;
+  font-size: var(--ui-label);
+  border-radius: var(--ui-radius-sm);
+}
+.restore {
+  place-self: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius-sm);
+}
+.grip,
+.close {
+  position: absolute;
+  top: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 25px;
+  color: var(--dim);
+  border-radius: var(--ui-radius-sm);
+}
+.grip {
+  left: 1px;
+  touch-action: none;
+  cursor: grab;
+}
+.close {
+  right: 4px;
+}
+.close:hover,
+.grip:hover {
+  color: currentColor;
+  background: var(--hover);
+}
+.panel [data-agent-panel] > header {
+  padding-inline: 24px 29px;
+}
+.panel [data-agent-panel] > header,
+.sectionHeader {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+@media (hover: hover) {
+  .panel:not(:hover, :focus-within) .grip {
+    opacity: 0.33;
+  }
+  .panel:not(:hover, :focus-within) .close {
+    opacity: 0.48;
+  }
+}
+.panel[data-moving] {
+  cursor: grabbing;
+  opacity: 0.52;
+}
+.panel[data-drop] {
+  outline: 2px solid hsl(var(--foreground) / 0.6);
+  outline-offset: -2px;
+}
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: 6px 11px;
+  pointer-events: none;
+  background: var(--ui-card);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow);
+}
+@container home (width < 950px) {
+  .viewport {
+    --home-mode: medium;
+  }
+}
+@container home (width < 630px) {
+  .viewport {
+    --home-mode: stack;
+  }
+  .top {
+    gap: 9px;
+    height: 48px;
+  }
+  .top time {
+    font-size: var(--ui-caption);
+  }
+  .list {
+    overscroll-behavior: auto;
+  }
+  .dateControls button {
+    width: 28px;
+  }
+}

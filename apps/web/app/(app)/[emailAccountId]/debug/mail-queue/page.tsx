@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
@@ -253,11 +254,10 @@ function MailQueue({ emailAccountId }: { emailAccountId: string }) {
                 </TableBody>
               </Table>
             )}
-            {data.matchingCount > limit && (
-              <Button variant="outline" onClick={() => setLimit(limit + 50)}>
-                Show more
-              </Button>
-            )}
+            <ScrollPreload
+              next={data.matchingCount > limit && limit}
+              onLoad={() => setLimit(limit + 50)}
+            />
           </>
         )}
       </LoadingContent>

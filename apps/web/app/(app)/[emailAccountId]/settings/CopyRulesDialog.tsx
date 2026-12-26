@@ -33,6 +33,7 @@ import {
 import { LoadingContent } from "@/components/LoadingContent";
 import { toastError } from "@/components/Toast";
 import { copyRulesFromAccountAction } from "@/utils/actions/rule";
+import { isAutomationRule } from "@/utils/rule/scope";
 import type { RulesResponse } from "@/app/api/user/rules/route";
 import { EMAIL_ACCOUNT_HEADER } from "@/utils/config";
 import { prefixPath } from "@/utils/path";
@@ -68,24 +69,30 @@ export function CopyRulesDialog({
 
   // Fetch rules from the selected source account
   const {
-    data: rules,
+    data: records,
     isLoading,
     error,
   } = useSWR<RulesResponse>(
-    selectedSourceId ? "/api/user/rules" : null,
-    (url: string) =>
+    selectedSourceId ? ["/api/user/rules", selectedSourceId] : null,
+    ([url, accountId]: [string, string]) =>
       fetch(url, {
-        headers: { [EMAIL_ACCOUNT_HEADER]: selectedSourceId },
-      }).then((res) => res.json()),
+        headers: { [EMAIL_ACCOUNT_HEADER]: accountId },
+      }).then((res) => {
+        if (!res.ok)
+          throw new Error("Could not load the automations for this account.");
+        return res.json();
+      }),
   );
+
+  const rules = useMemo(() => records?.filter(isAutomationRule), [records]);
 
   const { execute, isExecuting } = useAction(copyRulesFromAccountAction, {
     onSuccess: (result) => {
       const { copiedCount, replacedCount } = result.data || {};
-      toast.success("Rules transferred successfully", {
-        description: `${copiedCount || 0} rules transferred, ${replacedCount || 0} rules updated.`,
+      toast.success("Automations transferred successfully", {
+        description: `${copiedCount || 0} automations transferred, ${replacedCount || 0} automations updated.`,
         action: {
-          label: "View rules",
+          label: "View automations",
           onClick: () => {
             router.push(prefixPath(targetAccountId, "/automation"));
           },
@@ -96,7 +103,7 @@ export function CopyRulesDialog({
     },
     onError: (error) => {
       toastError({
-        title: "Error transferring rules",
+        title: "Error transferring automations",
         description: getActionErrorMessage(error.error),
       });
     },
@@ -164,11 +171,11 @@ export function CopyRulesDialog({
       <DialogContent className="max-w-md">
         <DialogHeader className="pr-6">
           <DialogTitle className="break-words">
-            Transfer rules to {targetAccountEmail}
+            Transfer automations to {targetAccountEmail}
           </DialogTitle>
           <DialogDescription>
-            Select an account to transfer rules from. Rules with matching names
-            will be replaced.
+            Select an account to transfer automations from. Automations with
+            matching names will be replaced.
           </DialogDescription>
         </DialogHeader>
 
@@ -218,7 +225,7 @@ export function CopyRulesDialog({
                             />
                           </div>
                         </TableHead>
-                        <TableHead>Rule</TableHead>
+                        <TableHead>Automation</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -248,7 +255,7 @@ export function CopyRulesDialog({
                 </div>
               ) : (
                 <MutedText className="py-4 text-center">
-                  No rules found in {selectedSource?.email}
+                  No automations found in {selectedSource?.email}
                 </MutedText>
               )}
             </LoadingContent>
@@ -266,7 +273,7 @@ export function CopyRulesDialog({
           >
             Transfer{" "}
             {selectedRuleIds.size > 0 ? `${selectedRuleIds.size} ` : ""}
-            rule{selectedRuleIds.size !== 1 ? "s" : ""}
+            automation{selectedRuleIds.size !== 1 ? "s" : ""}
           </Button>
         </DialogFooter>
       </DialogContent>

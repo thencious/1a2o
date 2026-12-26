@@ -20,10 +20,10 @@ const tabSelectButtonVariants = cva("p-4 transition-colors duration-75", {
   variants: {
     variant: {
       default:
-        "text-content-subtle data-[selected=true]:text-content-emphasis data-[selected=false]:hover:text-content-default",
+        "text-muted-foreground data-[selected=true]:text-foreground data-[selected=false]:hover:text-foreground",
       pill: "rounded-md px-3 py-2 data-[selected=true]:bg-card data-[selected=true]:font-medium data-[selected=true]:text-foreground data-[selected=false]:hover:bg-muted",
       accent:
-        "text-content-subtle transition-[color,font-weight] data-[selected=true]:text-blue-600 data-[selected=false]:hover:text-content-default data-[selected=true]:font-medium",
+        "text-muted-foreground transition-[color,font-weight] data-[selected=true]:text-primary data-[selected=false]:hover:text-foreground data-[selected=true]:font-medium",
     },
   },
   defaultVariants: {
@@ -34,8 +34,8 @@ const tabSelectButtonVariants = cva("p-4 transition-colors duration-75", {
 const tabSelectIndicatorVariants = cva("absolute bottom-0 w-full", {
   variants: {
     variant: {
-      default: "text-bg-inverted",
-      accent: "text-blue-600",
+      default: "text-foreground",
+      accent: "text-primary",
       pill: "",
     },
   },
@@ -43,6 +43,35 @@ const tabSelectIndicatorVariants = cva("absolute bottom-0 w-full", {
     variant: "default",
   },
 });
+
+// A long strip of tabs can hide entire sections on a phone. Use the native
+// picker at the small breakpoint with the same choices and selection callback.
+export function PhoneSectionSelect<T extends string>({
+  label,
+  options,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  selected: T;
+  onSelect: (id: T) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={selected}
+      className="ui-field min-h-10 max-w-[65%] sm:hidden"
+      onChange={(event) => onSelect(event.currentTarget.value as T)}
+    >
+      {options.map((item) => (
+        <option key={item.id} value={item.id}>
+          {item.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export function TabSelect<T extends string>({
   variant,
@@ -83,7 +112,7 @@ export function TabSelect<T extends string>({
                   target === "_blank" && "group flex items-center gap-1.5",
                   isSelected
                     ? ""
-                    : "text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:dark:text-gray-300",
+                    : "text-muted-foreground hover:text-foreground",
                 )}
                 aria-pressed={href ? undefined : isSelected}
                 data-selected={isSelected}

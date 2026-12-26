@@ -1,5 +1,8 @@
 import { after } from "next/server";
 import prisma from "@/utils/prisma";
+import { hasPendingDelivery } from "@/utils/automation/mail-delivery";
+import { hasIncomingWorkflows } from "@/utils/automation/workspace-store";
+import { incomingMailRules } from "@/utils/rule/incoming";
 import { runRules } from "@/utils/ai/choose-rule/run-rules";
 import { categorizeSender } from "@/utils/categorize/senders/categorize";
 import {
@@ -100,10 +103,6 @@ export async function processHistoryItem(
           select: { id: true },
         })
       : null;
-
-    if (hasExistingRule) {
-      logger.info("Skipping rules. Rule already exists.");
-    }
 
     const isForFilebot = isFilebotEmail({
       userEmail,
@@ -233,13 +232,23 @@ export async function processHistoryItem(
 
     logger.info("Pre-rules check", { hasAutomationRules, hasAiAccess });
 
-    if (!hasExistingRule && hasAutomationRules && hasAiAccess) {
+    const pending =
+      hasExistingRule && (await hasPendingDelivery(emailAccount, messageId));
+    if (hasExistingRule && !pending)
+      logger.info("Skipping completed delivery.");
+    if (
+      (!hasExistingRule || pending) &&
+      (pending ||
+        hasAutomationRules ||
+        (await hasIncomingWorkflows(emailAccount.userId, emailAccountId)))
+    ) {
       logger.info("Running rules...");
 
       const results = await runRules({
+        ...(pending && { resumeOnly: true }),
         provider,
         message: parsedMessage,
-        rules,
+        rules: incomingMailRules(rules, parsedMessage.internalDate, "webhook"),
         emailAccount,
         isTest: false,
         modelType: "default",

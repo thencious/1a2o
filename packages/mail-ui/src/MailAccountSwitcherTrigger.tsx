@@ -5,7 +5,6 @@ export function MailAccountSwitcherTrigger({
   indicator,
   label,
   email,
-  collapsed = false,
   className = "",
   ...buttonProps
 }: Omit<ComponentProps<"button">, "children"> & {
@@ -13,29 +12,22 @@ export function MailAccountSwitcherTrigger({
   indicator: ReactNode;
   label: string;
   email?: string | null;
-  collapsed?: boolean;
 }) {
   return (
     <button
       type="button"
       {...buttonProps}
-      aria-label={buttonProps["aria-label"] ?? (collapsed ? label : undefined)}
-      className={`flex w-full items-center rounded-xl text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 ${collapsed ? "justify-center" : "gap-3 px-2"} h-10 ${className}`}
+      title={buttonProps.title ?? (email || label)}
+      aria-label={
+        buttonProps["aria-label"] ?? (email ? `${label} ${email}` : label)
+      }
+      className={`flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-background px-2 font-medium text-foreground text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 max-md:h-10 ${className}`}
     >
       {icon}
-      {collapsed ? null : (
-        <>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate font-medium text-sm">{label}</span>
-            {email ? (
-              <span className="block truncate text-muted-foreground text-xs">
-                {email}
-              </span>
-            ) : null}
-          </span>
-          {indicator}
-        </>
-      )}
+      <span data-account-label="" className="truncate">
+        {label}
+      </span>
+      {indicator}
     </button>
   );
 }

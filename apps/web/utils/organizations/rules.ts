@@ -16,7 +16,7 @@ import {
 } from "@/utils/organizations/rule-action-types";
 
 export const RULE_MANAGED_BY_ORGANIZATION_ERROR =
-  "This rule is managed by your organization and can't be edited here. Ask an organization admin to change it.";
+  "This automation is managed by your organization and can't be edited here. Ask an organization admin to change it.";
 
 // Only fields safe to materialize for every member; account-specific ids are resolved at execution.
 export const ORGANIZATION_RULE_ACTION_COPY_FIELDS = [
@@ -77,7 +77,7 @@ export function assertOrganizationRuleActionsSupported(
   );
   if (messagingAction) {
     throw new SafeError(
-      "Messaging channel actions can't be used in organization rules because each member needs their own channel.",
+      "Messaging channel actions can't be used in organization automations because each member needs their own channel.",
     );
   }
 
@@ -88,13 +88,15 @@ export function assertOrganizationRuleActionsSupported(
   );
   if (unsupportedAction) {
     throw new SafeError(
-      "This action type can't be used in organization rules.",
+      "This action type can't be used in organization automations.",
     );
   }
 
   const actionIds = actions.flatMap((action) => (action.id ? [action.id] : []));
   if (new Set(actionIds).size !== actionIds.length) {
-    throw new SafeError("Organization rule action specified more than once.");
+    throw new SafeError(
+      "Organization automation action specified more than once.",
+    );
   }
 
   const unknownAction = actions.find(
@@ -103,7 +105,7 @@ export function assertOrganizationRuleActionsSupported(
       !existingActions.some((existing) => existing.id === action.id),
   );
   if (unknownAction) {
-    throw new SafeError("Organization rule action not found.");
+    throw new SafeError("Organization automation action not found.");
   }
 
   const disabledAction = actions.find(
@@ -191,7 +193,7 @@ export async function updateOrganizationRule({
     where: { id: organizationRuleId, organizationId },
     select: { id: true, actions: { select: { id: true, type: true } } },
   });
-  if (!existing) throw new SafeError("Organization rule not found");
+  if (!existing) throw new SafeError("Organization automation not found");
 
   assertOrganizationRuleActionsSupported(actions, existing.actions);
   const actionsCreateData = actions.map(withoutOrganizationRuleActionId);
@@ -257,7 +259,8 @@ export async function setOrganizationRuleEnabled({
     where: { id: organizationRuleId, organizationId },
     data: { enabled },
   });
-  if (updated.count === 0) throw new SafeError("Organization rule not found");
+  if (updated.count === 0)
+    throw new SafeError("Organization automation not found");
 
   // Re-derive each copy's enabled from the new org state and the member's opt-in.
   if (enabled) {
@@ -298,7 +301,7 @@ export async function setMemberOrganizationRuleEnabled({
   });
 
   if (!rule?.organizationRuleId || !rule.organizationRule) {
-    throw new SafeError("This rule is not managed by your organization.");
+    throw new SafeError("This automation is not managed by your organization.");
   }
 
   await prisma.rule.update({
@@ -324,7 +327,8 @@ export async function syncOrganizationRuleToMembers({
     where: { id: organizationRuleId },
     include: { actions: true },
   });
-  if (!organizationRule) throw new SafeError("Organization rule not found");
+  if (!organizationRule)
+    throw new SafeError("Organization automation not found");
 
   const members = await prisma.member.findMany({
     where: { organizationId: organizationRule.organizationId },
@@ -371,7 +375,9 @@ export async function syncOrganizationRulesForNewMember({
 
 function rethrowDuplicateNameError(error: unknown): never {
   if (isDuplicateError(error, "name")) {
-    throw new SafeError("An organization rule with this name already exists.");
+    throw new SafeError(
+      "An organization automation with this name already exists.",
+    );
   }
   throw error;
 }

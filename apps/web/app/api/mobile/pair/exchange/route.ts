@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withError } from "@/utils/middleware";
 import { betterAuthConfig } from "@/utils/auth";
 import { buildMobileSessionCookie } from "@/utils/mobile-auth/session-cookie";
-import { consumePairingCode } from "@/utils/mobile-pairing/tokens";
+import {
+  consumePairingCode,
+  pairingDeviceId,
+} from "@/utils/mobile-pairing/tokens";
 import prisma from "@/utils/prisma";
 import {
   checkRateLimit,
@@ -17,7 +19,7 @@ import { SafeError } from "@/utils/error";
 export const POST = withError("mobile/pair/exchange", async (request) => {
   const body = z
     .object({
-      code: z.string().trim().length(43),
+      code: z.string().trim().max(128),
       deviceName: z.string().trim().min(1).max(80).default("Android device"),
     })
     .parse(await request.json());
@@ -67,7 +69,7 @@ export const POST = withError("mobile/pair/exchange", async (request) => {
   });
   await prisma.verificationToken.create({
     data: {
-      token: `android-device:${randomUUID()}`,
+      token: pairingDeviceId(body.code),
       identifier: `android-device:${userId}:${JSON.stringify({ sessionId: session.id, name: body.deviceName, createdAt: new Date().toISOString() })}`,
       expires: session.expiresAt,
     },

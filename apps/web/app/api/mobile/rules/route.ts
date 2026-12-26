@@ -45,7 +45,7 @@ export const POST = withEmailAccount("mobile/rules/create", async (request) => {
     });
     if (generatedRules.length !== 1) {
       return NextResponse.json(
-        { error: "Describe one rule at a time." },
+        { error: "Describe one automation at a time." },
         { status: 422 },
       );
     }
@@ -59,7 +59,7 @@ export const POST = withEmailAccount("mobile/rules/create", async (request) => {
   }
   if (!result?.data?.rule) {
     return NextResponse.json(
-      { error: "Could not create rule" },
+      { error: "Could not create automation" },
       { status: 500 },
     );
   }

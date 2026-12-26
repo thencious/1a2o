@@ -21,7 +21,7 @@ export const upsertRuleAttachmentSourcesAction = actionClient
         select: { id: true },
       });
 
-      if (!rule) throw new SafeError("Rule not found");
+      if (!rule) throw new SafeError("Automation not found");
 
       if (sources.length > 0) {
         const hasAccess = await checkHasAccess({

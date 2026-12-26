@@ -1,7 +1,9 @@
 import "server-only";
-import type { Domain } from "@/utils/automation/workspace";
-import type { Observed } from "@/utils/automation/observe";
-import type { EmailForAction } from "@/utils/ai/types";
+import { mailLabelReader } from "@/utils/automation/mail-labels";
+import type { Domain, Workflow } from "@/utils/automation/workspace";
+import type { Observed } from "@/utils/automation/events";
+import type { mailObservations } from "@/utils/automation/mail-event";
+import type { EmailProvider } from "@/utils/email/types";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import { createEmailProvider } from "@/utils/email/provider";
@@ -11,9 +13,7 @@ import { networkName } from "@/utils/beeper/network";
 import { messagingDisplayName } from "@/utils/contacts/conversation-names";
 import { loadConversationNames } from "@/utils/contacts/load-conversation-names";
 import { getTodoState } from "@/utils/todo/storage";
-import { getTodoIntegration } from "@/utils/todo/integration-store";
-import { taskPolicy } from "@/utils/todo/task-rules";
-import { taskReminderTime } from "@/utils/todo/reminder-time";
+import { taskSignals } from "@/utils/todo/task-signals";
 import { readAgentAttention } from "./agents";
 import { convert } from "html-to-text";
 import {
@@ -29,7 +29,10 @@ import type { AttentionEvent, AttentionState } from "./types";
 type RuleCollector = {
   sources: ReadonlySet<Domain>;
   events: Observed[];
-  mail: (mail: EmailForAction, account: string) => Observed["item"];
+  persist?: (events: Observed[]) => Promise<void>;
+  mail: typeof mailObservations;
+  mailRules?: Workflow[];
+  sentSince?: (email: string, mailboxId: string) => number | undefined;
 };
 const running = new Map<string, Promise<Awaited<ReturnType<typeof collect>>>>();
 const messageTitleSeparator = " \u00b7 ";
@@ -72,7 +75,13 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
           provider: account.account.provider,
           logger,
         });
+        const readLabels = mailLabelReader(
+          provider,
+          rules?.mailRules,
+          account.id,
+        );
         let pageToken: string | undefined;
+        let retryLabels = false;
         const cursors = new Set<string>();
         do {
           const page = await provider.getMessagesWithPagination({
@@ -96,14 +105,22 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
             )
               continue;
             if (rules?.sources.has("mail")) {
-              rules.events.push({
-                trigger: "mail.received",
-                item: {
-                  ...rules.mail(mail, account.email),
-                  mailboxId: account.id,
-                  time: at,
-                },
+              // A missing label directory must not block unrelated unread alerts
+              // or let an exclusion run against a falsely empty list.
+              const labels = await readLabels(mail).catch(() => {
+                retryLabels = true;
+                return null;
               });
+              if (labels !== null)
+                rules.events.push(
+                  ...rules.mail(
+                    mail,
+                    account,
+                    provider.isSentMessage(mail) ? "Outgoing" : "Incoming",
+                    at,
+                    labels,
+                  ),
+                );
               if (!mail.labelIds?.includes("UNREAD")) continue;
             }
             const path = `/${account.id}/mail?accountScope=all&thread-account-id=${encodeURIComponent(account.id)}&thread-id=${encodeURIComponent(mail.threadId || mail.id)}`;
@@ -124,7 +141,24 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
             throw new Error("Mail pagination did not advance");
           if (pageToken) cursors.add(pageToken);
         } while (pageToken);
-        state.checkpoints[source] = now;
+        if (retryLabels)
+          errors.push(
+            "Mail labels are temporarily unavailable. Automations will retry.",
+          );
+        else state.checkpoints[source] = now;
+        const since = rules?.sentSince?.(account.email, account.id);
+        if (rules && since !== undefined)
+          await guard("Sent mail", () =>
+            collectSent(
+              account,
+              provider,
+              rules,
+              state,
+              since,
+              now,
+              readLabels,
+            ),
+          );
       }),
     ),
     guard("Messages", () =>
@@ -132,17 +166,16 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
     ),
     guard("Tasks", async () => {
       if (!primary) return;
-      const [{ tasks }, settings] = await Promise.all([
-        getTodoState(userId),
-        getTodoIntegration(userId),
-      ]);
-      const policy = taskPolicy(settings.taskRules);
-      for (const task of tasks) {
-        const time = taskReminderTime(task, policy);
+      const { tasks } = await getTodoState(userId);
+      const signals = await taskSignals(userId, tasks, now);
+      for (const time of signals) {
+        if (time.kind !== "remind") continue;
+        const task = tasks.find((t) => t.id === time.taskId);
+        const deliveredAt = Math.max(time.at, time.recordedAt ?? 0);
         if (
-          !time ||
+          !task ||
           time.at > now ||
-          Math.max(time.at, Number(task.createdAt) || 0) < state.startedAt
+          Math.max(deliveredAt, Number(task.createdAt) || 0) < state.startedAt
         )
           continue;
         enqueueAttention(state, {
@@ -151,7 +184,7 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
           title: "Time to start your task",
           body: clean(task.title, 400),
           path: `/${primary}/todo`,
-          at: time.at,
+          at: deliveredAt,
         });
       }
     }),
@@ -172,6 +205,7 @@ async function collect(userId: string, logger: Logger, rules?: RuleCollector) {
       }
     }),
   ]);
+  if (rules?.events.length) await rules.persist?.(rules.events);
   return updateAttention(userId, (current) => {
     current.startedAt = Math.min(current.startedAt, state.startedAt);
     for (const [source, at] of Object.entries(state.checkpoints))
@@ -270,6 +304,7 @@ async function collectMessages(
               item: {
                 id: eventId(chat.id, message.id),
                 chatId: chat.id,
+                messageId: message.id,
                 title: name,
                 text: (message.text ?? "").slice(0, 8000),
                 sender: message.senderName || name,
@@ -338,4 +373,59 @@ function clean(value: string, limit: number) {
     )
     .trim()
     .slice(0, limit);
+}
+
+async function collectSent(
+  account: { id: string; email: string },
+  provider: EmailProvider,
+  rules: RuleCollector,
+  state: AttentionState,
+  since: number,
+  now: number,
+  readLabels: ReturnType<typeof mailLabelReader>,
+) {
+  const key = `sent:${account.id}`;
+  const from = Math.max(
+    state.startedAt,
+    since,
+    now - 86_400_000,
+    (state.checkpoints[key] ?? 0) - 15_000,
+  );
+  if (from >= now || (state.checkpoints[key] ?? 0) > now - 30_000) return;
+  const seen = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const page = await provider.getSentMessageIds({
+      after: new Date(from),
+      before: new Date(now),
+      // Outlook's batch method starts one request per ID.
+      maxResults: provider.name === "google" ? 20 : 4,
+      pageToken,
+    });
+    const ids = page.messages.map((message) => message.id);
+    const batch = ids.length > 1 ? await provider.getMessagesBatch(ids) : [];
+    const byId = new Map(batch.map((message) => [message.id, message]));
+    for (const id of ids) {
+      // A partial batch is not a complete page. Re-fetch just the missing
+      // items before moving the cursor past them.
+      const sent = byId.get(id) ?? (await provider.getMessage(id));
+      const at = Number(sent.internalDate) || Date.parse(sent.date);
+      if (
+        !Number.isFinite(at) ||
+        at < from ||
+        at > now ||
+        !provider.isSentMessage(sent) ||
+        sent.labelIds?.some((x) => ["SPAM", "TRASH", "DRAFT"].includes(x))
+      )
+        continue;
+      rules.events.push(
+        ...rules.mail(sent, account, "Outgoing", at, await readLabels(sent)),
+      );
+    }
+    pageToken = page.nextPageToken;
+    if (pageToken && seen.has(pageToken))
+      throw new Error("Sent pagination did not advance");
+    if (pageToken) seen.add(pageToken);
+  } while (pageToken);
+  state.checkpoints[key] = now;
 }

@@ -348,6 +348,24 @@ export const toggleRuleBody = z
     message: "Either ruleId or systemType must be provided",
   });
 
+export const coldEmailSettingBody = z
+  .object({
+    ruleId: z.string().min(1),
+    updatedAt: z.coerce.date(),
+    setting: z.enum(["label", "archive"]),
+    enabled: z.boolean(),
+  })
+  .strict()
+  .or(
+    z
+      .object({
+        create: z.literal(true),
+        setting: z.literal("label"),
+        enabled: z.literal(true),
+      })
+      .strict(),
+  );
+
 export const toggleAllRulesBody = z.object({
   enabled: z.boolean(),
 });
@@ -356,7 +374,7 @@ export type ToggleAllRulesBody = z.infer<typeof toggleAllRulesBody>;
 export const copyRulesFromAccountBody = z.object({
   sourceEmailAccountId: z.string().min(1, "Source account is required"),
   targetEmailAccountId: z.string().min(1, "Target account is required"),
-  ruleIds: z.array(z.string()).min(1, "Select at least one rule to copy"),
+  ruleIds: z.array(z.string()).min(1, "Select at least one automation to copy"),
 });
 export type CopyRulesFromAccountBody = z.infer<typeof copyRulesFromAccountBody>;
 
@@ -431,7 +449,7 @@ const importedAction = z
     if (data.integrationName === workspaceIntegration) {
       ctx.addIssue({
         code: "custom",
-        message: "Set up local destinations in Rules after importing.",
+        message: "Set up local destinations in Automation after importing.",
         path: ["integrationName"],
       });
       return;
@@ -482,7 +500,7 @@ const importedRule = z
   );
 
 export const importRulesBody = z.object({
-  rules: z.array(importedRule).min(1, "No rules to import"),
+  rules: z.array(importedRule).min(1, "No automations to import"),
 });
 export type ImportRulesBody = z.infer<typeof importRulesBody>;
 export type ImportedRule = z.infer<typeof importedRule>;

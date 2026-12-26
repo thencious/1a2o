@@ -73,7 +73,7 @@ test("shows matched reasons only for the selected message", async ({
       ).toBeVisible();
       await expect(
         page.getByText(
-          id === EARLIER_MESSAGE_ID ? "Actions applied" : "Rule actions",
+          id === EARLIER_MESSAGE_ID ? "Actions applied" : "Automation actions",
           { exact: true },
         ),
       ).toBeVisible();

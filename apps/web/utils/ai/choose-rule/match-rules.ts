@@ -1,3 +1,7 @@
+import {
+  senderLearningEnabled,
+  shouldApplySenderPattern,
+} from "@/utils/rule/pattern-preference";
 import { getConditionTypes, isAIRule } from "@/utils/condition";
 import {
   findMatchingGroup,
@@ -38,10 +42,7 @@ import {
 } from "@/utils/rule/email-from-pattern";
 import type { EmailProvider } from "@/utils/email/types";
 import type { ModelType } from "@/utils/llms/model";
-import {
-  getColdEmailRule,
-  isColdEmailRuleEnabled,
-} from "@/utils/cold-email/cold-email-rule";
+import { isColdEmailRuleEnabled } from "@/utils/cold-email/cold-email-rule";
 import {
   type ColdEmailPatternMatch,
   isColdEmail,
@@ -81,6 +82,7 @@ type MatchingRulesResult = {
 };
 
 export async function findMatchingRules({
+  learning,
   rules,
   message,
   emailAccount,
@@ -88,6 +90,7 @@ export async function findMatchingRules({
   modelType,
   logger: log,
 }: {
+  learning?: boolean;
   rules: RuleWithActions[];
   message: ParsedMessage;
   emailAccount: EmailAccountWithAI;
@@ -98,7 +101,11 @@ export async function findMatchingRules({
   const logger = log.with({ module: MODULE });
   const isThread = provider.isReplyInThread(message);
   const email = getEmailForLLM(message);
-  const coldEmailRule = await getColdEmailRule(emailAccount.id);
+  // Use the caller's authorized snapshot, including its action restrictions.
+  // Reloading here used to resurrect omitted rules and stripped actions.
+  const coldEmailRule = rules.find(
+    (r) => r.systemType === SystemType.COLD_EMAIL,
+  );
 
   // Decided on its own, before rule selection, so the model that chooses rules
   // is not also the one deciding cold email (see isColdEmail).
@@ -113,12 +120,16 @@ export async function findMatchingRules({
     });
 
     if (coldEmailResult.isColdEmail) {
-      return buildColdEmailMatch({
-        coldEmailRuleId: coldEmailRule.id,
-        matchReasons: getColdEmailMatchReasons(coldEmailResult),
+      return {
+        matches: [
+          {
+            rule: coldEmailRule,
+            matchReasons: getColdEmailMatchReasons(coldEmailResult),
+          },
+        ],
         reasoning: getColdEmailReasoning(coldEmailResult),
         selectionMetadata: createRuleSelectionMetadata({ isThread }),
-      });
+      };
     }
   }
 
@@ -127,6 +138,13 @@ export async function findMatchingRules({
     (rule) => rule.systemType !== SystemType.COLD_EMAIL,
   );
 
+  if (!rulesWithoutColdEmail.length)
+    return {
+      matches: [],
+      reasoning: "No automations matched",
+      selectionMetadata: createRuleSelectionMetadata({ isThread }),
+    };
+
   const { matches, potentialAiMatches, selectionMetadata } =
     await findPotentialMatchingRules({
       rules: rulesWithoutColdEmail,
@@ -134,6 +152,7 @@ export async function findMatchingRules({
       isThread,
       provider,
       emailAccountId: emailAccount.id,
+      learning: learning ?? (await senderLearningEnabled(emailAccount.userId)),
       logger,
     });
 
@@ -229,33 +248,8 @@ function getColdEmailReasoning(result: {
 }) {
   if (result.aiReason) return result.aiReason;
   if (result.reason === "ai-already-labeled")
-    return "The sender matches a learned pattern for this rule.";
+    return "The sender matches a learned pattern for this automation.";
   return "";
-}
-
-async function buildColdEmailMatch({
-  coldEmailRuleId,
-  matchReasons,
-  reasoning,
-  selectionMetadata,
-}: {
-  coldEmailRuleId: string;
-  matchReasons: MatchReason[];
-  reasoning: string;
-  selectionMetadata: RuleSelectionMetadata;
-}): Promise<MatchingRulesResult> {
-  const coldRule = await prisma.rule.findUniqueOrThrow({
-    where: { id: coldEmailRuleId },
-    include: {
-      actions: true,
-    },
-  });
-
-  return {
-    matches: [{ rule: coldRule, matchReasons }],
-    reasoning,
-    selectionMetadata,
-  };
 }
 
 /**
@@ -279,6 +273,7 @@ async function buildColdEmailMatch({
  *    - Multiple learned pattern matches can be returned
  */
 async function findPotentialMatchingRules({
+  learning,
   rules,
   message,
   isThread,
@@ -288,6 +283,7 @@ async function findPotentialMatchingRules({
 }: {
   rules: RuleWithActions[];
   message: ParsedMessage;
+  learning: boolean;
   isThread: boolean;
   provider: EmailProvider;
   emailAccountId: string;
@@ -303,7 +299,7 @@ async function findPotentialMatchingRules({
   const learnedPatternExcludedRules: RuleSelectionMetadata["learnedPatternExcludedRules"] =
     [];
 
-  const learnedPatternsLoader = new LearnedPatternsLoader();
+  const learnedPatternsLoader = new LearnedPatternsLoader(learning);
   const previousRulesLoader = new PreviousThreadRulesLoader({
     emailAccountId,
     threadId: message.threadId,
@@ -537,12 +533,25 @@ export function evaluateRuleConditions({
 }
 
 // Lazy load learned patterns when needed
-class LearnedPatternsLoader {
+export class LearnedPatternsLoader {
+  private readonly learning: boolean;
+  constructor(learning: boolean) {
+    this.learning = learning;
+  }
   private groups?: GroupsWithRules | null;
 
   async getGroups(emailAccountId: string) {
-    if (this.groups === undefined)
-      this.groups = await getGroupsWithRules({ emailAccountId });
+    if (this.groups === undefined) {
+      const groups = await getGroupsWithRules({ emailAccountId });
+      this.groups = this.learning
+        ? groups
+        : groups.map((group) => ({
+            ...group,
+            items: group.items.filter((item) =>
+              shouldApplySenderPattern(item, this.learning),
+            ),
+          }));
+    }
     return this.groups;
   }
 }
@@ -739,7 +748,7 @@ export function matchesStaticRule(
   return fromMatch && toMatch && subjectMatch && bodyMatch;
 }
 
-function matchesGroupRule(
+export function matchesGroupRule(
   rule: RuleWithActions,
   groups: GroupsWithRules,
   message: ParsedMessage,
@@ -906,7 +915,7 @@ export function filterMultipleSystemRules<
  * This allows us to continue applying the same rules to a thread for consistency,
  * even if `runOnThreads` is false.
  */
-async function getPreviouslyExecutedRuleIds({
+export async function getPreviouslyExecutedRuleIds({
   emailAccountId,
   threadId,
 }: {

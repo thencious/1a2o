@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:net";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -15,6 +16,7 @@ import {
   switchRelease,
   availableProbePort,
   writeReleaseFile,
+  renameReleaseEntry,
   writeReleaseStatus,
 } from "./release-policy.mjs";
 
@@ -105,7 +107,7 @@ test("a release probe chooses a free port without stopping an existing local ser
     const port = await availableProbePort();
     assert.notEqual(port, service.address().port);
     assert(service.listening);
-    assert(port > 0 && port < 65536);
+    assert(port > 0 && port < 65_536);
   } finally {
     await new Promise((resolve) => service.close(resolve));
   }
@@ -194,4 +196,22 @@ test("restores both files even if another service takes the port during rollback
     ".next-releases/old",
     "old worker",
   ]);
+});
+
+test("a temporarily locked server directory can still be packaged", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "1a2o-stage-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "server");
+  const target = join(root, "packaged");
+  mkdirSync(source);
+  writeReleaseFile(join(source, "entry"), "ok");
+  let attempts = 0;
+  renameReleaseEntry(source, target, (from, to) => {
+    if (++attempts < 3)
+      throw Object.assign(new Error("in use"), { code: "EPERM" });
+    renameSync(from, to);
+  });
+  assert.equal(attempts, 3);
+  assert.equal(readFileSync(join(target, "entry"), "utf8"), "ok");
+  assert.deepEqual(readdirSync(root), ["packaged"]);
 });

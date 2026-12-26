@@ -338,7 +338,7 @@ const SidebarTrigger = React.forwardRef<
   React.ComponentProps<typeof Button> & {
     name: string;
   }
->(({ name, className, onClick, ...props }, ref) => {
+>(({ name, className, onClick, children, ...props }, ref) => {
   const { toggleSidebar } = useSidebar();
 
   return (
@@ -354,7 +354,7 @@ const SidebarTrigger = React.forwardRef<
       }}
       {...props}
     >
-      <PanelLeft />
+      {children ?? <PanelLeft />}
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );

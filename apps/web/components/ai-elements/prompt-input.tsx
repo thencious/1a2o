@@ -25,7 +25,7 @@ export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 export const PromptInput = ({ className, ...props }: PromptInputProps) => (
   <form
     className={cn(
-      "relative w-full overflow-hidden rounded-2xl border bg-background shadow-sm",
+      "relative w-full overflow-hidden rounded-2xl border border-input bg-field focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25",
       className,
     )}
     {...props}
@@ -169,9 +169,7 @@ export const PromptInputSubmit = ({
   return (
     <Button
       className={cn(
-        variant === "default" &&
-          size === "icon" &&
-          "size-9 rounded-full bg-blue-500 text-white hover:bg-blue-600",
+        variant === "default" && size === "icon" && "size-9 rounded-full",
         className,
       )}
       size={size}

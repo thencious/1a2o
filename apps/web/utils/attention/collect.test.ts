@@ -3,12 +3,17 @@ import type { AttentionState } from "./types";
 const mocks = vi.hoisted(() => ({
   state: {} as AttentionState,
   mail: vi.fn(),
+  labels: vi.fn(),
+  sent: vi.fn(),
+  message: vi.fn(),
+  batch: vi.fn(),
   messages: vi.fn(),
   chats: vi.fn(),
   accounts: vi.fn(),
   contacts: vi.fn(),
   search: vi.fn(),
   tasks: vi.fn(),
+  signals: vi.fn(),
   agents: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -26,7 +31,14 @@ vi.mock("@/utils/prisma", () => ({
   },
 }));
 vi.mock("@/utils/email/provider", () => ({
-  createEmailProvider: async () => ({ getMessagesWithPagination: mocks.mail }),
+  createEmailProvider: async () => ({
+    getMessagesWithPagination: mocks.mail,
+    getLabels: mocks.labels,
+    getSentMessageIds: mocks.sent,
+    getMessage: mocks.message,
+    getMessagesBatch: mocks.batch,
+    isSentMessage: (m: { id: string }) => m.id.startsWith("out"),
+  }),
 }));
 vi.mock("@/utils/beeper/connection", () => ({
   beeperInbox: async () => ({
@@ -46,9 +58,7 @@ vi.mock("@/utils/contacts/directory", () => ({
   contactDirectory: mocks.contacts,
 }));
 vi.mock("@/utils/todo/storage", () => ({ getTodoState: mocks.tasks }));
-vi.mock("@/utils/todo/integration-store", () => ({
-  getTodoIntegration: async () => ({}),
-}));
+vi.mock("@/utils/todo/task-signals", () => ({ taskSignals: mocks.signals }));
 vi.mock("./agents", () => ({ readAgentAttention: mocks.agents }));
 vi.mock("./store", () => ({
   readAttention: async () => structuredClone(mocks.state),
@@ -72,6 +82,10 @@ beforeEach(() => {
     agents: {},
   };
   mocks.mail.mockReset().mockResolvedValue({ messages: [] });
+  mocks.sent.mockReset().mockResolvedValue({ messages: [] });
+  mocks.labels.mockReset().mockResolvedValue([]);
+  mocks.message.mockReset();
+  mocks.batch.mockReset();
   mocks.messages.mockReset().mockResolvedValue({ items: [], hasMore: false });
   mocks.search.mockReset().mockResolvedValue({ items: [], hasMore: false });
   mocks.accounts.mockReset().mockResolvedValue([]);
@@ -90,6 +104,7 @@ beforeEach(() => {
     hasMore: false,
   });
   mocks.tasks.mockReset().mockResolvedValue({ tasks: [] });
+  mocks.signals.mockReset().mockResolvedValue([]);
   mocks.agents.mockReset().mockResolvedValue([]);
 });
 afterEach(() => {
@@ -122,6 +137,106 @@ it("uses bounded metadata pages for notifications and preserves complete content
     }),
   );
 });
+it("captures eligible sent mail for rules without producing unread alerts or polling unused folders", async () => {
+  const logger = createScopedLogger("sent-observation");
+  const owner = "owner";
+  const mail = vi.fn((_message, _account, direction, time) => [
+    {
+      trigger: "mail.sent" as const,
+      item: { id: "out", direction, time, title: "Title", text: "Body" },
+    },
+  ]);
+  const persist = vi.fn();
+  const makeCollector = () => ({
+    sources: new Set<"mail">(["mail"]),
+    events: [],
+    mail,
+    persist,
+  });
+  await collectAttention(owner, logger, makeCollector());
+  expect(mocks.sent).not.toHaveBeenCalled();
+  mocks.sent.mockResolvedValueOnce({ messages: [{ id: "out" }] });
+  mocks.message.mockResolvedValue({
+    id: "out",
+    internalDate: String(now - 50),
+    headers: { from: "owner@example.test" },
+  });
+  const sentSince = () => now - 100;
+  const result = await collectAttention(owner, logger, {
+    ...makeCollector(),
+    sentSince,
+  });
+  expect(mocks.sent).toHaveBeenCalledWith(
+    expect.objectContaining({ after: new Date(now - 100) }),
+  );
+  expect(mail).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "out" }),
+    expect.objectContaining({ id: "account" }),
+    "Outgoing",
+    now - 50,
+    undefined,
+  );
+  expect(persist).toHaveBeenCalledWith(
+    expect.arrayContaining([expect.objectContaining({ trigger: "mail.sent" })]),
+  );
+  expect(result.counts.mail).toBe(0);
+  await collectAttention(owner, logger, { ...makeCollector(), sentSince });
+  expect(mocks.sent).toHaveBeenCalledTimes(1);
+});
+it("batches outgoing mail and recovers a partial page before advancing its cursor", async () => {
+  const logger = createScopedLogger("sent-batch");
+  const sent = (id: string) => ({
+    id,
+    internalDate: String(now - 50),
+    headers: { from: "owner@example.test" },
+  });
+  const mail = vi.fn((_mail: { id: string }) => []);
+  mocks.sent.mockResolvedValue({ messages: [{ id: "out1" }, { id: "out2" }] });
+  mocks.batch.mockResolvedValue([sent("out2")]);
+  mocks.message
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(sent("out1"));
+  const collect = () =>
+    collectAttention("owner", logger, {
+      sources: new Set(["mail"]),
+      events: [],
+      mail,
+      sentSince: () => now - 1000,
+    });
+  const failed = await collect();
+  expect(failed.errors).toHaveLength(1);
+  expect(mocks.state.checkpoints["sent:account"]).toBeUndefined();
+  await collect();
+  expect(mocks.batch).toHaveBeenCalledWith(["out1", "out2"]);
+  expect(mocks.message).toHaveBeenCalledTimes(2);
+  expect(mocks.message).toHaveBeenCalledWith("out1");
+  expect(mocks.state.checkpoints["sent:account"]).toBe(now);
+  expect(mail.mock.calls.slice(-2).map(([message]) => message.id)).toEqual([
+    "out1",
+    "out2",
+  ]);
+});
+it("surfaces a newly delivered late reminder once without replaying an older one", async () => {
+  const at = now - 48 * 3_600_000;
+  mocks.tasks.mockResolvedValue({
+    tasks: ["late", "old"].map((id) => ({
+      id,
+      title: id,
+      createdAt: at - 60_000,
+    })),
+  });
+  mocks.signals.mockResolvedValue([
+    { taskId: "late", kind: "remind", at, recordedAt: now - 1000, due: at },
+    { taskId: "old", kind: "remind", at, recordedAt: at + 1000, due: at },
+  ]);
+  const logger = createScopedLogger("attention-test");
+  const first = await collectAttention("owner", logger);
+  expect(first.events).toMatchObject([
+    { tab: "todo", body: "late", at: now - 1000 },
+  ]);
+  mocks.state.events[first.events[0].id].deliveredAt = now;
+  expect((await collectAttention("owner", logger)).events).toHaveLength(0);
+});
 it("collects new incoming events and due tasks once without replaying old mail or sent messages", async () => {
   const mail = {
     id: "mail",
@@ -151,6 +266,9 @@ it("collects new incoming events and due tasks once without replaying old mail o
     ],
     hasMore: false,
   });
+  mocks.signals.mockResolvedValue([
+    { taskId: "task", kind: "remind", at: now - 1000, due: now + 60_000 },
+  ]);
   mocks.tasks.mockResolvedValue({
     tasks: [
       {
@@ -402,4 +520,54 @@ it("keeps the message checkpoint on a failed live feed so the next poll catches 
     "Messages notification source is temporarily unavailable.",
   );
   expect(mocks.state.checkpoints.messages).toBe(now - 30_000);
+});
+
+it("keeps unread alerts and retries a missing label directory before advancing the mailbox cursor", async () => {
+  const logger = createScopedLogger("label-capture");
+  const mail = vi.fn(() => []);
+  const poll = () =>
+    collectAttention("owner", logger, {
+      sources: new Set(["mail"]),
+      events: [],
+      mail,
+      mailRules: [
+        {
+          id: "bill",
+          name: "Invoices",
+          enabled: true,
+          trigger: "mail.received",
+          filters: [{ field: "labels", operator: "equals", value: "Receipts" }],
+          actions: [{ kind: "mail.star" }],
+        },
+      ],
+    });
+  mocks.labels
+    .mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce([{ id: "Label_42", name: "Receipts" }]);
+  mocks.mail.mockResolvedValue({
+    messages: ["one", "two"].map((id) => ({
+      id,
+      threadId: id,
+      internalDate: String(now - 100),
+      headers: { from: "a@example.test", subject: "Invoice" },
+      labelIds: ["UNREAD", "Label_42"],
+    })),
+  });
+  const failed = await poll();
+  expect(failed.counts.mail).toBe(2);
+  expect(failed.errors.some((e) => e.includes("label"))).toBe(true);
+  expect(mocks.state.checkpoints["mail:account"]).toBeUndefined();
+  expect(mail).not.toHaveBeenCalled();
+  const retry = await poll();
+  expect(retry.counts.mail).toBe(2);
+  expect(mocks.state.checkpoints["mail:account"]).toBe(now);
+  expect(mocks.labels).toHaveBeenCalledTimes(2);
+  expect(mail).toHaveBeenCalledTimes(2);
+  expect(mail).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "one" }),
+    expect.objectContaining({ id: "account" }),
+    "Incoming",
+    now - 100,
+    ["UNREAD", "Receipts"],
+  );
 });

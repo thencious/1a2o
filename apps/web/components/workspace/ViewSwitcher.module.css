@@ -1,0 +1,8 @@
+.switcher {
+  flex: none;
+}
+@media (max-width: 475px) {
+  .switcher button {
+    padding-inline: var(--ui-space-2);
+  }
+}

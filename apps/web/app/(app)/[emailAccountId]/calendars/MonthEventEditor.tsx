@@ -7,6 +7,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  focusDialogOnTouch,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,12 @@ import {
 } from "@/utils/actions/calendar-month";
 import { getActionErrorMessage } from "@/utils/error";
 import type { MonthCalendar, MonthEvent } from "@/utils/calendar/month-types";
-import { saveMonthEventBody } from "@/utils/actions/calendar-month.validation";
+import {
+  saveMonthEventBody,
+  type SaveMonthEvent,
+} from "@/utils/actions/calendar-month.validation";
+import { meetingLink } from "@/utils/calendar/invite-link";
+import type { PreparedMessageInvite } from "@/utils/messages/invite";
 import { useCalendarDefaults } from "@/hooks/useCalendarDefaults";
 import {
   preferredCalendar,
@@ -60,6 +66,7 @@ function MonthEventForm({
   deletePrompt = false,
   onClose,
   onSaved,
+  onLinkSaved,
   onCopy,
   defaults,
   draft,
@@ -75,20 +82,13 @@ function MonthEventForm({
   deletePrompt?: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onLinkSaved?: (
+    details: SaveMonthEvent,
+    saved: { id: string; conferenceUrl?: string },
+  ) => void;
   onCopy: (event: MonthEvent) => void;
   defaults: CalendarDefaults;
-  draft?: {
-    title: string;
-    description: string;
-    location: string;
-    start: string | null;
-    end: string | null;
-    guests: string[];
-    conference: "none" | "google_meet" | "zoom";
-    warnings: string[];
-    mode: "physical" | "online" | "unspecified";
-    candidateEmails: string[];
-  };
+  draft?: PreparedMessageInvite;
 }) {
   const inputId = useId();
   const [requestId] = useState(() => crypto.randomUUID());
@@ -212,17 +212,19 @@ function MonthEventForm({
         end: form.allDay
           ? format(addDays(new Date(`${form.end}T00:00:00`), 1), "yyyy-MM-dd")
           : new Date(form.end).toISOString(),
-        guests: [
-          ...new Set(
-            form.guests
-              .split(/[\s,;]+/)
-              .map((value) => value.trim())
-              .filter(Boolean),
-          ),
-        ],
+        guests: onLinkSaved
+          ? []
+          : [
+              ...new Set(
+                form.guests
+                  .split(/[\s,;]+/)
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+              ),
+            ],
         conference: form.conference,
       };
-      if (draft && !body.guests.length) {
+      if (draft && !onLinkSaved && !body.guests.length) {
         setError(
           "Add at least one guest email address to send the invitation.",
         );
@@ -231,6 +233,17 @@ function MonthEventForm({
       if (draft && form.conference === "none" && !form.location.trim()) {
         setError(
           "Enter a physical location or choose an online meeting service.",
+        );
+        return;
+      }
+      if (
+        onLinkSaved &&
+        form.conference === "none" &&
+        /\w+:\/\//i.test(form.location) &&
+        !meetingLink(form.location)
+      ) {
+        setError(
+          "Use a single HTTPS meeting link or enter a physical location.",
         );
         return;
       }
@@ -244,7 +257,8 @@ function MonthEventForm({
       setBusy(true);
       const result = await saveMonthEventAction(parsed.data);
       if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-      onSaved();
+      if (onLinkSaved) onLinkSaved(parsed.data, result.data);
+      else onSaved();
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -263,7 +277,10 @@ function MonthEventForm({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
+      <DialogContent
+        onOpenAutoFocus={event ? focusDialogOnTouch : undefined}
+        className="max-h-[94dvh] max-w-xl overflow-y-auto max-sm:w-[calc(100vw-1rem)] max-sm:p-4"
+      >
         <DialogTitle>
           {event
             ? editable
@@ -271,17 +288,22 @@ function MonthEventForm({
               : "Event details"
             : copyOf
               ? "Create editable copy"
-              : draft
-                ? "Review meeting invitation"
-                : "New event"}
+              : onLinkSaved
+                ? "Prepare invite link"
+                : draft
+                  ? "Review meeting invitation"
+                  : "New event"}
         </DialogTitle>
         <DialogDescription>
-          {copyOf
-            ? "The original stays on its calendar. Guests are not copied or notified."
-            : event?.recurring
-              ? "Changes apply to this occurrence only."
-              : "Across all your connected accounts."}{" "}
-          Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+          {onLinkSaved
+            ? "Save the event to your calendar and draft a link in this conversation. No email or message will be sent."
+            : copyOf
+              ? "The original stays on its calendar. Guests are not copied or notified."
+              : event?.recurring
+                ? "Changes apply to this occurrence only."
+                : "Across all your connected accounts."}
+          {!draft &&
+            ` Times shown in ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`}
         </DialogDescription>
         {event?.conferenceUrl && /^https:\/\//.test(event.conferenceUrl) && (
           <a
@@ -305,15 +327,17 @@ function MonthEventForm({
               below before saving.
             </p>
           )}
-        {draft && (
+        {draft && (!onLinkSaved || draft.warnings.length > 0) && (
           <div
             className="space-y-1 text-xs text-muted-foreground"
             role="status"
           >
-            <p>
-              Extracted from the last 50 conversation lines. Check the details
-              below. Saving sends calendar invitations to the listed guests.
-            </p>
+            {!onLinkSaved && (
+              <p>
+                Check the details below. Saving sends calendar invitations to
+                the listed guests.
+              </p>
+            )}
             {draft.warnings.map((warning) => (
               <p key={warning}>{warning}</p>
             ))}
@@ -344,7 +368,7 @@ function MonthEventForm({
               Title
               <Input
                 id={`${inputId}-title`}
-                autoFocus
+                autoFocus={!event}
                 required
                 maxLength={512}
                 value={form.title}
@@ -355,7 +379,7 @@ function MonthEventForm({
               Meeting
               <select
                 aria-label="Meeting service"
-                className="h-10 w-full rounded-md border bg-background px-3 text-foreground"
+                className="ui-field h-9 w-full"
                 value={form.conference}
                 onChange={(event) => change("conference", event.target.value)}
               >
@@ -370,7 +394,7 @@ function MonthEventForm({
               Calendar
               <select
                 aria-label="Event calendar"
-                className="h-10 w-full rounded-md border bg-background px-3 text-foreground"
+                className="ui-field h-9 w-full"
                 disabled={Boolean(event)}
                 required
                 value={form.calendarKey}
@@ -403,7 +427,14 @@ function MonthEventForm({
               />
               All day
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            {draft && !form.allDay && (
+              <InviteTimeZones
+                start={form.start}
+                end={form.end}
+                source={draft.sourceZone}
+              />
+            )}
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               <label htmlFor={`${inputId}-start`} className="space-y-1 text-sm">
                 Start
                 <Input
@@ -439,19 +470,21 @@ function MonthEventForm({
                 onChange={(e) => change("location", e.target.value)}
               />
             </label>
-            <label
-              htmlFor={`${inputId}-guests`}
-              className="block space-y-1 text-sm"
-            >
-              Guests
-              <Input
-                id={`${inputId}-guests`}
-                placeholder="Email addresses, separated by commas"
-                value={form.guests}
-                onChange={(e) => change("guests", e.target.value)}
-              />
-            </label>
-            {draft && draft.candidateEmails.length > 1 && (
+            {!onLinkSaved && (
+              <label
+                htmlFor={`${inputId}-guests`}
+                className="block space-y-1 text-sm"
+              >
+                Guests
+                <Input
+                  id={`${inputId}-guests`}
+                  placeholder="Email addresses, separated by commas"
+                  value={form.guests}
+                  onChange={(e) => change("guests", e.target.value)}
+                />
+              </label>
+            )}
+            {!onLinkSaved && draft && draft.candidateEmails.length > 1 && (
               <div className="flex flex-wrap gap-1">
                 {draft.candidateEmails.map((email) => (
                   <Button
@@ -470,10 +503,10 @@ function MonthEventForm({
               htmlFor={`${inputId}-notes`}
               className="block space-y-1 text-sm"
             >
-              Notes
+              {onLinkSaved ? "Calendar notes (not shared in chat)" : "Notes"}
               <Textarea
                 id={`${inputId}-notes`}
-                rows={5}
+                rows={onLinkSaved ? 2 : 5}
                 disabled={event?.descriptionLocked}
                 maxLength={20_000}
                 value={form.description}
@@ -500,7 +533,7 @@ function MonthEventForm({
               Calendar connection settings
             </a>
           )}
-          {form.guests.trim() && (
+          {!onLinkSaved && form.guests.trim() && (
             <p className="text-xs text-muted-foreground">
               Saving changes or deleting a meeting can notify its guests.
             </p>
@@ -584,9 +617,11 @@ function MonthEventForm({
                 <Button type="submit" disabled={busy}>
                   {busy
                     ? "Saving…"
-                    : draft
-                      ? "Create and send invitation"
-                      : "Save event"}
+                    : onLinkSaved
+                      ? "Save event and draft link"
+                      : draft
+                        ? "Create and send invitation"
+                        : "Save event"}
                 </Button>
               )}
             </div>
@@ -595,4 +630,55 @@ function MonthEventForm({
       </DialogContent>
     </Dialog>
   );
+}
+
+function InviteTimeZones({
+  start,
+  end,
+  source,
+}: {
+  start: string;
+  end: string;
+  source?: PreparedMessageInvite["sourceZone"];
+}) {
+  const local = new Date(start);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const offset = Number.isFinite(+local) ? format(local, "xxx") : null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>
+        {zone}
+        {offset && ` (UTC${offset})`}
+      </span>
+      {source && offset && (
+        <span className="font-medium text-foreground">
+          {sourceTimeRange(local, new Date(end), source)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function sourceTimeRange(
+  start: Date,
+  end: Date,
+  source: NonNullable<PreparedMessageInvite["sourceZone"]>,
+) {
+  const offset = source.offsetMinutes * 60_000;
+  const display = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+  const range =
+    end > start
+      ? display.formatRange(+start + offset, +end + offset)
+      : display.format(+start + offset);
+  const minutes = Math.abs(source.offsetMinutes);
+  const label =
+    source.label ??
+    `UTC${offset < 0 ? "-" : "+"}${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+  return `${range} ${label}`;
 }

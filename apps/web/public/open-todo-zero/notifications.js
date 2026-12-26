@@ -1,14 +1,9 @@
 (() => {
-  const configKey = "still.alerts.v1",
-    queueKey = "still.ntfy.queue.v1";
-  let config = { topic: "" },
-    queue = {},
-    busy = false,
-    lastAttempt = 0;
+  const configKey = "still.alerts.v1";
+  let config = { topic: "" };
   try {
     const saved = localStorage.getItem(configKey);
     if (saved) config = JSON.parse(saved);
-    queue = JSON.parse(localStorage.getItem(queueKey) || "{}");
   } catch {}
   const statusListeners = new Set();
   let status = "";
@@ -30,7 +25,6 @@
       config = { topic };
       localStorage.setItem(configKey, JSON.stringify(config));
       setStatus("ntfy saved securely. Background scheduling enabled.");
-      lastAttempt = 0;
       return;
     }
     if (topic) {
@@ -49,44 +43,17 @@
     config = { topic };
     localStorage.setItem(configKey, JSON.stringify(config));
     sessionStorage.setItem("still.ntfy.token", accessToken || "");
-    lastAttempt = 0;
     setStatus(topic ? "ntfy configured. Scheduling alerts…" : "ntfy disabled.");
   }
-  const trigger = (task) => {
-    const policy = window.InboxTodoHost?.policy();
-    const override = task.rulePolicy?.reminderLeadMinutes;
-    if (override === undefined && policy && !policy.remindersEnabled)
-      return null;
-    const minutes = override ?? policy?.reminderLeadMinutes;
-    const lead =
-      minutes > 0 ? minutes * 60 : Number(task.estimatedSeconds) || 0;
-    return !task.completedAt && Number.isFinite(task.deadline?.at)
-      ? task.deadline.at - lead * 1000
-      : null;
+  const alerts = (task) => {
+    if (task.completedAt) return [];
+    return (window.InboxTodoHost?.signals?.() || []).filter(
+      (signal) =>
+        signal.kind === "remind" &&
+        signal.taskId === task.id &&
+        signal.due === (task.deadline?.at ?? null),
+    );
   };
-  async function send(url, options) {
-    const headers = { ...options.headers };
-    if (
-      token() &&
-      config.topic &&
-      new URL(url).origin === new URL(config.topic).origin
-    )
-      headers.Authorization = `Bearer ${token()}`;
-    const controller = new AbortController(),
-      timer = setTimeout(() => controller.abort(), 12_000);
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-        signal: controller.signal,
-      });
-      if (!response.ok)
-        throw new Error(`ntfy rejected request (${response.status}).`);
-      return response;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
   async function sync(tasks, _save) {
     if (window.InboxTodoHost) {
       try {
@@ -107,103 +74,47 @@
       StillCloud.save(tasks);
       return;
     }
-    if (busy || Date.now() - lastAttempt < 10_000) return;
-    busy = true;
-    lastAttempt = Date.now();
-    let pending = 0,
-      scheduled = 0;
-    try {
-      for (const [id, record] of Object.entries(queue)) {
-        const task = tasks.find((t) => t.id === id),
-          at = task ? trigger(task) : null;
-        if (
-          at !== record.at ||
-          !config.topic ||
-          !record.url.startsWith(`${config.topic}/`)
-        ) {
-          if (record.at > Date.now())
-            await send(record.url, { method: "DELETE" });
-          delete queue[id];
-          localStorage.setItem(queueKey, JSON.stringify(queue));
-        }
-      }
-      if (!config.topic) {
-        setStatus("ntfy not configured.");
-        return;
-      }
-      for (const task of tasks) {
-        const at = trigger(task);
-        if (at === null) continue;
-        const record = queue[task.id];
-        if (
-          record?.at === at &&
-          (record.title === task.title || at <= Date.now())
-        ) {
-          scheduled++;
-          continue;
-        }
-        const delay = at - Date.now();
-        if (delay > 259_190_000 || (delay > 0 && delay <= 10_000)) {
-          pending++;
-          continue;
-        }
-        const url = `${config.topic}/still-${encodeURIComponent(task.id)}`,
-          headers = {
-            "Content-Type": "text/plain; charset=utf-8",
-            Title: "Time to start your task",
-            Priority: "4",
-            Click: location.origin + location.pathname,
-          };
-        if (delay > 10_000) headers.Delay = String(Math.ceil(at / 1000));
-        const minutes = Math.ceil(task.estimatedSeconds / 60),
-          message = `${task.title}\nEstimated work: ${minutes} min. Due ${new Date(task.deadline.at).toLocaleString()}.`;
-        await send(url, { method: "POST", headers, body: message });
-        queue[task.id] = { url, at, title: task.title };
-        localStorage.setItem(queueKey, JSON.stringify(queue));
-        scheduled++;
-      }
-      setStatus(
-        `${scheduled} ntfy alert${scheduled === 1 ? "" : "s"} queued.${pending ? ` ${pending} waiting for the 3-day scheduling window.` : ""}`,
-      );
-    } catch (e) {
-      setStatus(
-        `${e.message || "ntfy unavailable"} Pending alerts will retry while this app is open.`,
-      );
-    } finally {
-      busy = false;
-    }
   }
-  function tick(tasks, save, toast) {
-    let changed = false;
-    for (const task of tasks) {
-      const at = trigger(task);
-      if (at === null || Date.now() < at) continue;
-      const signature = `${task.deadline.at}:${task.estimatedSeconds}`;
-      if (task.alerted === signature) continue;
-      task.alerted = signature;
-      changed = true;
-      const body = `About ${Math.ceil(task.estimatedSeconds / 60)} min of work left. Due ${new Date(task.deadline.at).toLocaleString()}.`;
-      if (
-        !window.InboxTodoHost?.windowsNotifications &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      ) {
-        try {
-          const notice = new Notification(`Time to start: ${task.title}`, {
-            body,
-            tag: `still-${task.id}`,
-          });
-          notice.onclick = () => {
-            window.focus();
-            notice.close();
-          };
-        } catch {}
-      }
-      toast(`Time to start: ${task.title}`);
+  const seenKey = "still.timer.receipts.v1";
+  function tick(tasks, _save, toast) {
+    const signals = window.InboxTodoHost?.signals?.();
+    if (!signals?.length) return;
+    let seen;
+    try {
+      seen = new Set(JSON.parse(localStorage.getItem(seenKey) || "[]"));
+    } catch {
+      seen = new Set();
     }
-    if (changed) {
-      save();
-      lastAttempt = 0;
+    for (const task of tasks) {
+      for (const signal of alerts(task)) {
+        if (seen.has(signal.id) || Date.now() < signal.at) continue;
+        seen.add(signal.id);
+        localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-1000)));
+        const body = [
+          task.estimatedSeconds &&
+            `About ${Math.ceil(task.estimatedSeconds / 60)} min of work left.`,
+          signal.due && `Due ${new Date(signal.due).toLocaleString()}.`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        if (
+          !window.InboxTodoHost?.windowsNotifications &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        ) {
+          try {
+            const notice = new Notification(`Time to start: ${task.title}`, {
+              body,
+              tag: `still-${signal.id}`,
+            });
+            notice.onclick = () => {
+              window.focus();
+              notice.close();
+            };
+          } catch {}
+        }
+        toast(`Time to start: ${task.title}`);
+      }
     }
   }
   async function enable() {
@@ -226,8 +137,5 @@
     status: () => status,
     onStatus: (fn) => statusListeners.add(fn),
     serverStatus: setStatus,
-    refresh: () => {
-      lastAttempt = 0;
-    },
   };
 })();

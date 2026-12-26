@@ -1,5 +1,11 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import {
+  AlertRetry,
+  WorkspaceAlert,
+} from "@/components/workspace/WorkspaceAlerts";
+
 import { indexContactDirectory } from "@/utils/contacts/directory-index";
 import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import { useListSelection } from "@/hooks/useListSelection";
@@ -7,14 +13,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowLeft, ContactRound, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CombineMenu } from "@/components/workspace/CombineMenu";
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
+  CombineDialog,
+  CombineMenu,
+  CombineToolbar,
+} from "@/components/workspace/CombineMenu";
 import { combineContactsAction } from "@/utils/actions/combine-contacts";
 import { LinkedInContactsConnection } from "@/components/LinkedInContactsConnection";
 import { MailListToolbarSurface } from "@inboxzero/mail-ui/MailListToolbarSurface";
@@ -28,7 +31,12 @@ import { refreshBeeperContactsAction } from "@/utils/actions/beeper-contacts";
 import { getActionErrorMessage } from "@/utils/error";
 import { getAccountLinkingUrl } from "@/utils/account-linking";
 import { redirectToSafeUrl } from "@/utils/redirect";
-import { networkName, networkColor } from "@/utils/beeper/network";
+import {
+  networkName,
+  networkBadge,
+  networkColor,
+  networkText,
+} from "@/utils/beeper/network";
 import {
   type UnifiedContact,
   mergeContacts,
@@ -36,6 +44,7 @@ import {
   contactNetworkKey,
 } from "@/utils/contacts/merge";
 import type { ContactsSnapshot } from "@/utils/beeper/contact-types";
+import { contactRuleItem } from "@/utils/automation/contact-context";
 import { UnifiedContactDetail } from "./ContactDetail";
 
 const readContacts = uncachedJsonReader("Could not load contacts.");
@@ -48,12 +57,14 @@ export function ContactsWorkspace() {
   );
   const [query, setQuery] = useState("");
   const [network, setNetwork] = useState<string | null>(null);
+  const [showAccounts, setShowAccounts] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const selection = useListSelection();
   const {
     selectedIds,
     rowProps,
     clearSelection: clearSelectedRows,
-  } = useListSelection();
+  } = selection;
   const [combining, setCombining] = useState(false);
   const [combineBusy, setCombineBusy] = useState(false);
   const [combineFailure, setCombineFailure] = useState("");
@@ -94,6 +105,7 @@ export function ContactsWorkspace() {
   );
   const current = selected ? directory.bySource.get(selected) : undefined;
   const clearSelection = () => {
+    setShowAccounts(false);
     setSelected(null);
     clearSelectedRows();
   };
@@ -157,25 +169,21 @@ export function ContactsWorkspace() {
       setCombineBusy(false);
     }
   };
+  const combine = {
+    label: "Combine contacts",
+    disabled: selectedPeople.length < 2 || selectedPeople.length > 20,
+    onCombine: () => {
+      setCombineFailure("");
+      setCombining(true);
+    },
+  };
+
   return (
     <section
       aria-label="Unified contacts"
       data-rule-source="contacts"
       data-rule-item={JSON.stringify(
-        current
-          ? {
-              title: current.name,
-              sender: current.name,
-              email: contactValues(current, "email")[0],
-              text: [
-                ...contactValues(current, "email"),
-                ...contactValues(current, "phoneNumber"),
-                ...contactValues(current, "company"),
-              ]
-                .join("\n")
-                .slice(0, 16_000),
-            }
-          : {},
+        current ? contactRuleItem(current, "selection") : {},
       )}
       data-command-context={JSON.stringify({
         tab: "contacts",
@@ -185,46 +193,29 @@ export function ContactsWorkspace() {
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
       <h1 className="sr-only">Contacts</h1>
-      <Dialog
+      <CombineDialog
         open={combining}
-        onOpenChange={(value) => {
-          if (!combineBusy) setCombining(value);
-        }}
+        onOpenChange={setCombining}
+        busy={combineBusy}
+        error={combineFailure}
+        title="Combine contacts?"
+        description="Keep all unique details and profile links in one contact. Conversations stay separate."
+        actions={
+          <Button
+            disabled={combineBusy || selectedPeople.length < 2}
+            loading={combineBusy}
+            onClick={combineSelected}
+          >
+            Combine contacts
+          </Button>
+        }
       >
-        <DialogContent>
-          <DialogTitle>Combine contacts?</DialogTitle>
-          <DialogDescription>
-            Keep all unique details and profile links in one contact.
-            Conversations stay separate.
-          </DialogDescription>
-          <ul className="space-y-1 text-sm">
-            {selectedPeople.map((person) => (
-              <li key={person.key}>{person.name}</li>
-            ))}
-          </ul>
-          {combineFailure && (
-            <p role="alert" className="text-sm text-destructive">
-              {combineFailure}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              variant="ghost"
-              disabled={combineBusy}
-              onClick={() => setCombining(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={combineBusy || selectedPeople.length < 2}
-              loading={combineBusy}
-              onClick={combineSelected}
-            >
-              Combine contacts
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <ul className="max-h-[35dvh] space-y-1 overflow-y-auto text-sm">
+          {selectedPeople.map((person) => (
+            <li key={person.key}>{person.name}</li>
+          ))}
+        </ul>
+      </CombineDialog>
       <ResizablePanelGroup
         direction="horizontal"
         autoSaveId="messages-contacts-split"
@@ -233,36 +224,50 @@ export function ContactsWorkspace() {
         <ResizablePanel
           defaultSize={43}
           minSize={25}
-          className={current ? "hidden min-w-0 md:block" : "min-w-0"}
+          className={
+            current || showAccounts ? "hidden min-w-0 md:block" : "min-w-0"
+          }
         >
           <div className="flex h-full min-h-0 flex-col">
             <MailListToolbarSurface>
-              <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-sidebar px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-                <Search className="size-3.5 shrink-0" />
-                <input
-                  aria-label="Search contacts"
-                  placeholder="Search all contacts"
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setLimit(200);
-                  }}
-                  className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm outline-none focus:ring-0"
-                />
-              </div>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8 shrink-0 rounded-lg"
-                aria-label="Refresh contacts"
-                title="Refresh contacts"
-                disabled={refreshing || isLoading}
-                onClick={refresh}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${refreshing || isLoading ? "animate-spin" : ""}`}
-                />
-              </Button>
+              <CombineToolbar selection={selection} {...combine}>
+                <div className="ui-search px-2.5">
+                  <Search className="size-3.5 shrink-0" />
+                  <input
+                    aria-label="Search contacts"
+                    placeholder="Search all contacts"
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setLimit(200);
+                    }}
+                    className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm outline-none focus:ring-0"
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8 shrink-0 rounded-lg md:hidden"
+                  aria-label="Contacts by account"
+                  title="Contacts by account"
+                  onClick={() => setShowAccounts(true)}
+                >
+                  <ContactRound className="size-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8 shrink-0 rounded-lg"
+                  aria-label="Refresh contacts"
+                  title="Refresh contacts"
+                  disabled={refreshing || isLoading}
+                  onClick={refresh}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${refreshing || isLoading ? "animate-spin" : ""}`}
+                  />
+                </Button>
+              </CombineToolbar>
             </MailListToolbarSurface>
             <div role="group" aria-label="Contact platforms">
               <FilterTabs
@@ -272,10 +277,7 @@ export function ContactsWorkspace() {
                     name,
                     id: name,
                     deletable: false,
-                    style: {
-                      backgroundColor: networkColor(name, 22, 22),
-                      color: networkColor(name, 50, 78),
-                    },
+                    style: networkBadge(name, network === name),
                   })),
                 ]}
                 activeSplitId={network ?? "all"}
@@ -288,7 +290,7 @@ export function ContactsWorkspace() {
               />
             </div>
             <div
-              className="flex items-center justify-between gap-3 border-b px-3 py-2 text-xs text-muted-foreground"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-muted-foreground"
               role="status"
             >
               <span className="min-w-0 truncate">
@@ -304,32 +306,21 @@ export function ContactsWorkspace() {
                 </span>
               )}
             </div>
-            {(error || failure) && (
-              <p role="alert" className="border-b p-3 text-xs text-destructive">
-                {failure || error.message}
-                <Button
-                  variant="ghost"
-                  onClick={() => (data ? refresh() : mutate())}
-                >
-                  Retry
-                </Button>
-              </p>
+            {data && (error || failure) && (
+              <WorkspaceAlert
+                id="contacts-refresh"
+                title="Could not refresh contacts"
+                description={failure || error?.message}
+                variant="warning"
+                action={<AlertRetry onClick={refresh} disabled={refreshing} />}
+              />
             )}
             <div
               role="list"
               aria-label="Contacts"
               className="min-h-0 flex-1 overflow-auto"
             >
-              <CombineMenu
-                label="Combine contacts"
-                disabled={
-                  selectedPeople.length < 2 || selectedPeople.length > 20
-                }
-                onCombine={() => {
-                  setCombineFailure("");
-                  setCombining(true);
-                }}
-              >
+              <CombineMenu {...combine}>
                 {matches.slice(0, limit).map((person) => (
                   <div key={person.key} role="listitem">
                     <button
@@ -352,25 +343,27 @@ export function ContactsWorkspace() {
                   </div>
                 ))}
               </CombineMenu>
-              {matches.length > limit && (
-                <Button
-                  variant="ghost"
-                  className="w-full"
-                  onClick={() => setLimit((value) => value + 200)}
-                >
-                  Show more contacts (
-                  {(matches.length - limit).toLocaleString()} remaining)
-                </Button>
+              <ScrollPreload
+                next={matches.length > limit && limit}
+                onLoad={() => setLimit(limit + 200)}
+              />
+              {!data && (error || failure) && (
+                <div role="alert" className="space-y-2 p-6 text-center text-sm">
+                  <p>{failure || error?.message}</p>
+                  <AlertRetry onClick={() => mutate()} />
+                </div>
               )}
-              {!isLoading && !matches.length && (
-                <p className="p-6 text-center text-sm text-muted-foreground">
-                  {query
-                    ? "No contacts match this search."
-                    : network
-                      ? `Beeper returned no contacts for ${network}. This does not mean you have no connections there.`
-                      : "Beeper has not provided any contacts yet."}
-                </p>
-              )}
+              {!isLoading &&
+                (data || (!error && !failure)) &&
+                !matches.length && (
+                  <p className="p-6 text-center text-sm text-muted-foreground">
+                    {query
+                      ? "No contacts match this search."
+                      : network
+                        ? `Beeper returned no contacts for ${network}. This does not mean you have no connections there.`
+                        : "Beeper has not provided any contacts yet."}
+                  </p>
+                )}
             </div>
           </div>
         </ResizablePanel>
@@ -381,32 +374,30 @@ export function ContactsWorkspace() {
         <ResizablePanel
           defaultSize={57}
           minSize={30}
-          className={current ? "min-w-0" : "hidden min-w-0 md:block"}
+          className={
+            current || showAccounts ? "min-w-0" : "hidden min-w-0 md:block"
+          }
         >
           <div className="h-full overflow-auto p-5 text-sm">
+            <Button
+              data-mobile-back
+              variant="ghost"
+              className="mb-3 md:hidden"
+              onClick={clearSelection}
+            >
+              <ArrowLeft className="mr-2 size-4" />
+              Contacts
+            </Button>
             {current ? (
-              <>
-                <Button
-                  variant="ghost"
-                  className="mb-3 md:hidden"
-                  onClick={clearSelection}
-                >
-                  <ArrowLeft className="mr-2 size-4" />
-                  Contacts
-                </Button>
-                <UnifiedContactDetail
-                  person={current}
-                  onClose={clearSelection}
-                />
-              </>
+              <UnifiedContactDetail person={current} onClose={clearSelection} />
             ) : (
-              <div className="mb-5 flex items-center gap-2 text-muted-foreground">
+              <div className="mb-5 hidden items-center gap-2 text-muted-foreground md:flex">
                 <ContactRound className="size-5" />
                 Select a contact to view their details.
               </div>
             )}
             {!current && (
-              <div className="mt-6 border-t pt-4">
+              <div className="md:mt-6 md:border-t md:pt-4">
                 <h2 className="mb-2 font-medium">Contacts by account</h2>
                 <p className="mb-3 text-xs text-muted-foreground">
                   Email address books, Beeper contacts and LinkedIn connections.
@@ -418,7 +409,7 @@ export function ContactsWorkspace() {
                     <div className="flex items-center justify-between gap-3">
                       <span
                         className="min-w-0 flex-1"
-                        style={{ color: networkColor(account.network, 50, 78) }}
+                        style={{ color: networkText(account.network) }}
                       >
                         {networkName(account.network)} · {account.name}
                       </span>
@@ -514,11 +505,8 @@ const ContactSummary = memo(function ContactSummary({
         {person.profiles.map((profile) => (
           <span
             key={profile.key}
-            className="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
-            style={{
-              backgroundColor: networkColor(profile.network, 22, 22),
-              color: networkColor(profile.network, 50, 78),
-            }}
+            className="shrink-0 rounded px-1.5 py-0.5 text-[11px]"
+            style={networkBadge(profile.network)}
           >
             {profile.network}
           </span>

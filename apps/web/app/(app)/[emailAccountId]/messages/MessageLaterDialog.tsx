@@ -1,7 +1,15 @@
 "use client";
+import { useSchedulerInput } from "./useSchedulerInput";
+import { SchedulerRuleReview } from "./SchedulerRuleReview";
 import { TZDate } from "@date-fns/tz";
 import { useId, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Minus,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,6 +17,7 @@ import {
   DialogHeader,
   DialogDescription,
   DialogTitle,
+  focusDialogOnTouch,
 } from "@/components/ui/dialog";
 import { getActionErrorMessage } from "@/utils/error";
 import { scheduleLaterMessageAction } from "@/utils/actions/message-command";
@@ -24,7 +33,7 @@ export function MessageLaterDialog({
   recipient,
   initialText,
   defaultMinutes = 60,
-  command = "/later",
+  conversationId,
   ruleRunId,
   scheduleId,
   onMessageChange,
@@ -35,16 +44,20 @@ export function MessageLaterDialog({
   recipient: string;
   initialText: string;
   defaultMinutes?: number;
-  command?: string;
-  ruleRunId?: string;
-  scheduleId?: string;
+  conversationId: string;
+  ruleRunId: string;
+  scheduleId: string;
   onMessageChange?: (message: string) => void;
   onCancel: (message: string) => void;
   onScheduled: (message: ScheduledMessagePreview) => void;
 }) {
-  const [id] = useState(() => scheduleId ?? crypto.randomUUID());
+  const id = scheduleId;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [message, setMessage] = useState(initialText);
+  const draft = useSchedulerInput(chatId, conversationId, message, (value) => {
+    setMessage(value);
+    onMessageChange?.(value);
+  });
   const [initial] = useState(() =>
     pickerValues(new TZDate(Date.now() + defaultMinutes * 60_000, timezone)),
   );
@@ -108,7 +121,7 @@ export function MessageLaterDialog({
     }
   }
   async function schedule() {
-    if (busy || !message.trim()) return;
+    if (busy || !message.trim() || (await draft.run())) return;
     setError("");
     setBusy(true);
     try {
@@ -119,7 +132,6 @@ export function MessageLaterDialog({
       };
       const result = await scheduleLaterMessageAction({
         ...payload,
-        command,
         ruleRunId,
         id,
         when: getLaterSelection(selection, timezone, now).when,
@@ -145,7 +157,13 @@ export function MessageLaterDialog({
         if (!open && !busy) onCancel(message);
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent
+        className="max-h-[94dvh] overflow-y-auto max-sm:w-[calc(100vw-1rem)] max-sm:rounded-xl max-sm:p-4 sm:max-w-md"
+        onOpenAutoFocus={initialText.trim() ? focusDialogOnTouch : undefined}
+        onCloseAutoFocus={(e) => {
+          if (window.matchMedia?.("(hover: none)").matches) e.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Schedule message</DialogTitle>
           <DialogDescription>{recipient}</DialogDescription>
@@ -160,19 +178,38 @@ export function MessageLaterDialog({
           <label className="block space-y-1 text-sm">
             <span>Message</span>
             <textarea
-              autoFocus
+              autoFocus={!initialText.trim()}
               value={message}
-              onChange={(e) => {
-                setMessage(e.target.value);
-                onMessageChange?.(e.target.value);
+              ref={draft.field}
+              data-slash-ignore=""
+              disabled={busy}
+              onChange={(e) => draft.edit(e.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  draft.command
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  draft.run().catch(() => {});
+                }
               }}
               maxLength={12_000}
               rows={3}
-              className="block w-full resize-y rounded-md border bg-background px-3 py-2 text-sm"
+              className="block w-full resize-y rounded-md [@media(hover:none)]:resize-none border bg-background px-3 py-2 text-sm"
             />
+            {draft.busy && (
+              <progress
+                aria-label="Preparing message"
+                className="block h-0.5 w-full"
+              />
+            )}
           </label>
+          <SchedulerRuleReview review={draft.review} />
           <div
-            className="flex flex-wrap gap-1.5"
+            className="grid grid-cols-2 gap-1.5 max-sm:[&>button]:h-10 max-sm:[&>button]:px-1 sm:flex sm:flex-wrap"
             role="group"
             aria-label="Schedule timing"
           >
@@ -183,7 +220,8 @@ export function MessageLaterDialog({
               aria-pressed={mode === "delay"}
               onClick={() => setMode("delay")}
             >
-              In hours / minutes
+              <span className="sm:hidden">Delay</span>
+              <span className="hidden sm:inline">In hours / minutes</span>
             </Button>
             <Button
               type="button"
@@ -212,7 +250,7 @@ export function MessageLaterDialog({
             </Button>
           </div>
           {mode === "delay" ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 max-[370px]:grid-cols-1">
               <StepField
                 label="Hours"
                 value={hours}
@@ -246,7 +284,7 @@ export function MessageLaterDialog({
                   setYear(v ? Number(y) : null);
                 }}
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 max-[370px]:grid-cols-1">
                 <StepField
                   label="Hour"
                   value={hour}
@@ -301,9 +339,14 @@ export function MessageLaterDialog({
             </Button>
             <Button
               type="submit"
-              disabled={busy || !preview || !message.trim()}
+              disabled={
+                busy ||
+                draft.busy ||
+                (!draft.command && !preview) ||
+                !message.trim()
+              }
             >
-              {busy ? "Saving…" : "Schedule"}
+              {busy ? "Saving…" : draft.command ? "Run automation" : "Schedule"}
             </Button>
           </div>
         </form>
@@ -335,7 +378,7 @@ export function DateField({
           maxLength={8}
           onFocus={(e) => e.target.select()}
           onChange={(e) => changeDigits(e.target.value.replace(/\D/g, ""))}
-          className="min-w-0 flex-1 bg-transparent px-3 tabular-nums outline-none"
+          className="min-w-0 flex-1 bg-transparent px-3 tabular-nums outline-none max-sm:px-1 max-sm:text-center"
         />
         <span className="relative grid h-full w-10 shrink-0 place-items-center border-l text-muted-foreground">
           <CalendarDays aria-hidden className="size-4" />
@@ -399,7 +442,7 @@ export function StepField({
   return (
     <div className="min-w-0 space-y-1 text-sm">
       <label htmlFor={id}>{label}</label>
-      <div className="flex h-10 items-center rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring">
+      <div className="ui-field flex h-9 items-center p-0 [@media(hover:none)]:h-11 focus-within:ring-2 focus-within:ring-ring/40">
         <input
           id={id}
           inputMode="numeric"
@@ -416,24 +459,38 @@ export function StepField({
             event.preventDefault();
             adjust(event.key === "ArrowUp" ? 1 : -1);
           }}
-          className="min-w-0 flex-1 bg-transparent px-3 tabular-nums outline-none"
+          className="min-w-0 flex-1 bg-transparent px-3 tabular-nums outline-none max-sm:px-1 max-sm:text-center"
         />
-        <div className="flex h-full shrink-0 flex-col border-l">
+        <div className="flex h-full shrink-0 flex-col border-l [@media(hover:none)]:flex-row">
           <button
             type="button"
             aria-label={`Increase ${label.toLowerCase()}`}
-            className="grid w-7 flex-1 place-items-center hover:bg-muted"
+            className="grid w-7 flex-1 place-items-center hover:bg-muted [@media(hover:none)]:w-9"
             onClick={() => adjust(1)}
           >
-            <ChevronUp aria-hidden className="size-3" />
+            <ChevronUp
+              aria-hidden
+              className="size-3 [@media(hover:none)]:hidden"
+            />
+            <Plus
+              aria-hidden
+              className="hidden size-4 [@media(hover:none)]:block"
+            />
           </button>
           <button
             type="button"
             aria-label={`Decrease ${label.toLowerCase()}`}
-            className="grid w-7 flex-1 place-items-center border-t hover:bg-muted"
+            className="grid w-7 flex-1 place-items-center border-t hover:bg-muted [@media(hover:none)]:w-9 [@media(hover:none)]:border-t-0 [@media(hover:none)]:border-l"
             onClick={() => adjust(-1)}
           >
-            <ChevronDown aria-hidden className="size-3" />
+            <ChevronDown
+              aria-hidden
+              className="size-3 [@media(hover:none)]:hidden"
+            />
+            <Minus
+              aria-hidden
+              className="hidden size-4 [@media(hover:none)]:block"
+            />
           </button>
         </div>
         <div className="relative grid h-full w-9 shrink-0 place-items-center border-l text-muted-foreground hover:bg-muted">

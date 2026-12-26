@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { matchingMessageCommands, parseDraftOrLater } from "./commands";
+import { matchingMessageCommands, resolveMessageCommand } from "./commands";
 it("offers commands only from the first character and filters command prefixes", () => {
   expect(matchingMessageCommands("/").map((item) => item.command)).toEqual([
     "/add",
@@ -13,16 +13,16 @@ it("offers commands only from the first character and filters command prefixes",
 });
 
 it("accepts optional multiline command arguments only at a command boundary", () => {
-  expect(parseDraftOrLater("/draft")).toEqual({
-    command: "draft",
+  expect(resolveMessageCommand("/draft")).toMatchObject({
+    rule: { command: "/draft" },
     argument: "",
   });
-  expect(parseDraftOrLater('/LATER "Hi"\nNext line')).toEqual({
-    command: "later",
+  expect(resolveMessageCommand('/LATER "Hi"\nNext line')).toMatchObject({
+    rule: { command: "/later" },
     argument: '"Hi"\nNext line',
   });
-  expect(parseDraftOrLater("/draft keep it short")).toEqual({
-    command: "draft",
+  expect(resolveMessageCommand("/draft keep it short")).toMatchObject({
+    rule: { command: "/draft" },
     argument: "keep it short",
   });
   for (const text of [
@@ -32,5 +32,12 @@ it("accepts optional multiline command arguments only at a command boundary", ()
     "/laterish",
     "/other",
   ])
-    expect(parseDraftOrLater(text)).toBeNull();
+    expect(resolveMessageCommand(text)).toBeNull();
+});
+
+it("describes the actual unit used by a saved command", () => {
+  const descriptions = matchingMessageCommands("/").map((m) => m.description);
+  expect(descriptions[0]).toContain("100 recent lines");
+  expect(descriptions[1]).toContain("50 recent lines");
+  expect(descriptions[2]).toContain("50 recent lines");
 });

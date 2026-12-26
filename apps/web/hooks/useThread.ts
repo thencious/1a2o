@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { useQuerySnapshot } from "@inboxzero/mail-react/use-query-snapshot";
+import { useConversationWindow } from "@inboxzero/mail-react/use-conversation";
 import type { QuerySnapshot } from "@inboxzero/mail-core/queries";
 import type { ConversationView } from "@inboxzero/mail-core/ports/mail-store";
 import { useOptionalMailClient } from "@inboxzero/mail-react/MailEngineProvider";
@@ -19,14 +19,6 @@ import {
   requestMissingMessageContent,
 } from "@/utils/mail-engine/conversation-thread";
 
-const EMPTY_SNAPSHOT: QuerySnapshot<ConversationView> = {
-  status: "loading",
-  revision: null,
-  data: null,
-  refreshing: false,
-  error: null,
-};
-
 export function useThread(
   {
     id,
@@ -43,34 +35,15 @@ export function useThread(
   const emailAccountId = explicitEmailAccountId ?? currentEmailAccountId;
   const client = useOptionalMailClient();
   const includeDrafts = options?.includeDrafts;
-  const [pagination, setPagination] = useState({
-    accountId: emailAccountId,
-    id,
-    pageSize: CONVERSATION_PAGE_SIZE,
-  });
-  const pageSize =
-    pagination.accountId === emailAccountId && pagination.id === id
-      ? pagination.pageSize
-      : CONVERSATION_PAGE_SIZE;
-  const createHandle = useCallback(() => {
-    if (!client || !emailAccountId || !id) {
-      return {
-        getSnapshot: () => EMPTY_SNAPSHOT,
-        subscribe: () => () => undefined,
-        close: () => undefined,
-      };
-    }
-    return client.observeConversation(
-      { accountId: emailAccountId, conversationId: id },
-      { after: null, pageSize },
-    );
-  }, [client, emailAccountId, id, pageSize]);
-  const snapshot = useQuerySnapshot(createHandle);
+  const { snapshot, loadMore } = useConversationWindow(
+    id ? { accountId: emailAccountId, conversationId: id } : null,
+    CONVERSATION_PAGE_SIZE,
+  );
   const view = useStableConversationView(
     snapshot,
     emailAccountId,
     id,
-    pageSize,
+    CONVERSATION_PAGE_SIZE,
   );
   const foregroundKey =
     options?.foreground && id && emailAccountId
@@ -127,19 +100,19 @@ export function useThread(
   );
   useEffect(() => {
     if (snapshot.status === "ready" && snapshot.data)
-      saveConversationPreview(snapshot.data, pageSize);
-  }, [snapshot.status, snapshot.data, pageSize]);
-  const requestedContent = useRef({ createHandle, ids: new Set<string>() });
+      saveConversationPreview(snapshot.data, CONVERSATION_PAGE_SIZE);
+  }, [snapshot.status, snapshot.data]);
+  const requestedContent = useRef({ loadMore, ids: new Set<string>() });
 
   useEffect(() => {
     if (!client || !view) return;
     // The view can republish several times before bodies arrive; one request
     // per message for each observation is enough.
-    if (requestedContent.current.createHandle !== createHandle) {
-      requestedContent.current = { createHandle, ids: new Set() };
+    if (requestedContent.current.loadMore !== loadMore) {
+      requestedContent.current = { loadMore, ids: new Set() };
     }
     requestMissingMessageContent(client, view, requestedContent.current.ids);
-  }, [client, createHandle, view]);
+  }, [client, loadMore, view]);
 
   const localData = useMemo<ThreadResponse | undefined>(() => {
     if (!id || !view) return;
@@ -207,7 +180,7 @@ export function useThread(
     !readingRemote &&
     !!(remoteError || remote) &&
     missingBodyIds.size > 0;
-  const loadingMore = snapshot.refreshing && pageSize > CONVERSATION_PAGE_SIZE;
+  const loadingMore = snapshot.refreshing || snapshot.status === "loading";
   const localAvailability = useMemo(() => {
     if (!data || !view) return;
     return {
@@ -215,25 +188,11 @@ export function useThread(
       bodyLoadFailed,
       outgoing: conversationOutgoingMessages(view),
       sendOperationIds: conversationSendOperationIds(view),
-      hasMore: Boolean(view.nextPage),
+      nextPage: view.nextPage,
       loadingMore,
-      loadMore: () =>
-        setPagination({
-          accountId: emailAccountId,
-          id,
-          pageSize: pageSize + CONVERSATION_PAGE_SIZE,
-        }),
+      loadMore,
     };
-  }, [
-    bodyLoadFailed,
-    data,
-    emailAccountId,
-    id,
-    loadingMore,
-    missingBodyIds,
-    pageSize,
-    view,
-  ]);
+  }, [bodyLoadFailed, data, loadingMore, loadMore, missingBodyIds, view]);
 
   return {
     data,

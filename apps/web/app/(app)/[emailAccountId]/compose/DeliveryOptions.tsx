@@ -2,6 +2,8 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import {
+  BellIcon,
+  ClockIcon,
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -123,22 +125,31 @@ function DeliveryTimePicker({
             variant="ghostMuted"
             size="sm"
             disabled={disabled}
-            className="px-2 text-xs hover:bg-transparent"
+            className="px-2 text-xs hover:bg-transparent max-sm:min-h-10 max-sm:min-w-10"
             aria-label={label}
           >
-            {value
-              ? new Date(value).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })
-              : label}
+            {value ? (
+              new Date(value).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })
+            ) : (
+              <>
+                <span className="max-sm:sr-only">{label}</span>
+                {isReminder ? (
+                  <BellIcon aria-hidden className="size-4 sm:hidden" />
+                ) : (
+                  <ClockIcon aria-hidden className="size-4 sm:hidden" />
+                )}
+              </>
+            )}
           </Button>
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent
-        className="w-72 p-1"
+        className="max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-1"
         align="start"
         data-compose-shortcut-owner={shortcutOwnerId}
         role="dialog"

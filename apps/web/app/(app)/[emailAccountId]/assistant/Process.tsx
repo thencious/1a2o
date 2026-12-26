@@ -15,8 +15,8 @@ export function Process() {
         <div className="flex flex-col space-y-1.5">
           <CardDescription>
             {isApplyMode
-              ? "Run your rules on previous emails"
-              : "Check how your rules perform against previous emails"}
+              ? "Run your automations on previous emails"
+              : "Check how your automations perform against previous emails"}
           </CardDescription>
         </div>
 

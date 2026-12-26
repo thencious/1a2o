@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionName, MailActionName } from "@/components/RuleHelp";
 import { Badge } from "@/components/Badge";
 import { getActionColor } from "@/components/PlanBadge";
 import type { ActionType, MessagingProvider } from "@/generated/prisma/client";
@@ -13,7 +14,9 @@ export function ActionBadges({
   actions,
   provider,
   labels,
+  domain = "mail",
 }: {
+  domain?: "mail" | "messages" | "calendars";
   actions: {
     id: string;
     type: ActionType;
@@ -33,15 +36,20 @@ export function ActionBadges({
     <div className="flex gap-1 sm:gap-2 flex-wrap min-w-0 justify-start">
       {visibleActions.map((action) => {
         const Icon = getActionIcon(action.type);
+        const label = getActionDisplay(action, provider, labels);
 
         return (
           <Badge
             key={action.id}
             color={getActionColor(action.type)}
-            className="w-fit sm:text-nowrap shrink-0"
+            className="w-fit min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
           >
             <Icon className="size-3 mr-1.5 hidden sm:block" />
-            {getActionDisplay(action, provider, labels)}
+            {domain === "mail" ? (
+              <MailActionName action={action} label={label} />
+            ) : (
+              <ActionName action={{ kind: `${domain}.label` }} label={label} />
+            )}
           </Badge>
         );
       })}

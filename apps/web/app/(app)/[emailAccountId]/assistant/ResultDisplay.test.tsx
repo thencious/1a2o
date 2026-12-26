@@ -70,11 +70,11 @@ describe("ResultDisplayContent", () => {
     expect(screen.getByText("No match found")).toBeTruthy();
     expect(
       screen.getByText(
-        "Some rules were skipped because this email is part of a thread.",
+        "Some automations were skipped because this email is part of a thread.",
       ),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "View skipped rules" }),
+      screen.getByRole("button", { name: "View skipped automations" }),
     ).toBeTruthy();
   });
 
@@ -100,11 +100,11 @@ describe("ResultDisplayContent", () => {
 
     expect(
       screen.queryByText(
-        "Some rules were skipped because this email is part of a thread.",
+        "Some automations were skipped because this email is part of a thread.",
       ),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "View skipped rules" }),
+      screen.queryByRole("button", { name: "View skipped automations" }),
     ).toBeNull();
   });
 
@@ -138,7 +138,7 @@ describe("ResultDisplayContent", () => {
     );
 
     expect(
-      screen.getByText("Some rules were excluded by learned patterns."),
+      screen.getByText("Some automations were excluded by learned patterns."),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "View exclusions" }),
@@ -186,7 +186,7 @@ describe("ResultDisplayContent", () => {
     );
 
     expect(
-      screen.getByText("Some rules were excluded by learned patterns."),
+      screen.getByText("Some automations were excluded by learned patterns."),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "View exclusions" }),

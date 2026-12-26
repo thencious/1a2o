@@ -1,27 +1,14 @@
 "use client";
 
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type SubmitHandler, useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { usePostHog } from "posthog-js/react";
 import { env } from "@/env";
 import { mailOperations } from "@/utils/automation/action-catalog";
-import { ConditionType } from "@/utils/config";
 import type { Trigger } from "@/utils/automation/workspace";
-import { RuleTrigger } from "../automation/RuleTrigger";
-import {
-  PencilIcon,
-  TrashIcon,
-  MessageSquareText,
-  ZapIcon,
-} from "lucide-react";
+import { PencilIcon, TrashIcon, ZapIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
 import { toastError, toastSuccess } from "@/components/Toast";
@@ -54,8 +41,9 @@ import { Form } from "@/components/ui/form";
 import { ACTION_TYPE_LABELS, getActionIcon } from "@/utils/action-display";
 import { useFolders } from "@/hooks/useFolders";
 import { isConversationStatusType } from "@/utils/reply-tracker/conversation-status-config";
+import { ActionName } from "@/components/RuleHelp";
 import { RuleSectionCard } from "@/app/(app)/[emailAccountId]/assistant/RuleSectionCard";
-import { ConditionSteps } from "@/app/(app)/[emailAccountId]/assistant/ConditionSteps";
+import { ProviderRuleInputs } from "./ConditionSteps";
 import {
   ActionSteps,
   formatMessagingDestinationLabel,
@@ -161,26 +149,10 @@ export function RuleForm({
       : undefined,
   });
 
-  const {
-    register,
-    handleSubmit,
-    watch,
-    setValue,
-    control,
-    formState,
-    trigger,
-  } = form;
+  const { register, handleSubmit, watch, setValue, control, formState } = form;
 
   const { errors, isSubmitting, isSubmitted } = formState;
 
-  const {
-    fields: conditionFields,
-    append: appendCondition,
-    remove: removeCondition,
-  } = useFieldArray({
-    control,
-    name: "conditions",
-  });
   const {
     fields: actionFields,
     append,
@@ -251,7 +223,7 @@ export function RuleForm({
           if (mutate) mutate();
         } else if (!res?.data?.rule) {
           toastError({
-            description: "There was an error updating the rule.",
+            description: "There was an error updating the automation.",
           });
           if (mutate) mutate();
         } else {
@@ -262,7 +234,7 @@ export function RuleForm({
             shouldSave: hasDraftAction,
             successMessage: "Saved!",
             partialErrorMessage:
-              "Rule saved, but draft attachment sources could not be updated.",
+              "Automation saved, but draft attachment sources could not be updated.",
           });
 
           // Revalidate to get the real data from server
@@ -290,7 +262,7 @@ export function RuleForm({
           toastError({ description: res.serverError });
         } else if (!res?.data?.rule) {
           toastError({
-            description: "There was an error creating the rule.",
+            description: "There was an error creating the automation.",
           });
         } else {
           await handleRuleAttachmentSourceSave({
@@ -300,7 +272,7 @@ export function RuleForm({
             shouldSave: hasDraftAction,
             successMessage: "Created!",
             partialErrorMessage:
-              "Rule created, but draft attachment sources could not be saved.",
+              "Automation created, but draft attachment sources could not be saved.",
           });
 
           posthog.capture("User created AI rule", {
@@ -332,13 +304,6 @@ export function RuleForm({
       hasDigestAccess,
     ],
   );
-
-  const conditions = watch("conditions");
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: needed
-  useEffect(() => {
-    trigger("conditions");
-  }, [conditions]);
 
   const actionErrors = useMemo(() => {
     const actionErrors: string[] = [];
@@ -425,7 +390,7 @@ export function RuleForm({
             <Input
               type="text"
               name="name"
-              label="Rule name"
+              label="Automation name"
               registerProps={register("name")}
               error={errors.name}
               placeholder="e.g. Label receipts"
@@ -441,29 +406,29 @@ export function RuleForm({
           )}
         </div>
 
-        <RuleTrigger
-          domain="mail"
-          value={watch("runOnThreads") ? "inbox" : "thread"}
-          offerMailbox
-          optionsOnly={!onWorkspaceTrigger}
-          onChange={(trigger) => {
-            if (trigger === "inbox" || trigger === "thread")
-              setValue("runOnThreads", trigger === "inbox", {
-                shouldDirty: true,
-              });
-            else if (trigger !== "policy")
-              onWorkspaceTrigger?.(
-                trigger,
-                watch("name"),
-                conditions.find((c) => c.type === ConditionType.AI)
-                  ?.instructions ?? undefined,
-              );
-          }}
-        />
-        <RuleSectionCard
-          icon={MessageSquareText}
-          color="violet"
-          title="Prompt"
+        <ProviderRuleInputs
+          runOnThreads={watch("runOnThreads")}
+          changeThreads={(value) =>
+            setValue("runOnThreads", value, { shouldDirty: true })
+          }
+          conditions={watch("conditions")}
+          systemType={rule.systemType}
+          operator={conditionalOperator}
+          change={(next) =>
+            setValue("conditions", next, {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+          }
+          changeOperator={(value) =>
+            setValue("conditionalOperator", value, { shouldDirty: true })
+          }
+          onWorkspaceTrigger={
+            onWorkspaceTrigger
+              ? (trigger, prompt) =>
+                  onWorkspaceTrigger(trigger, watch("name"), prompt)
+              : undefined
+          }
           errors={
             errors.conditions?.root?.message ? (
               <AlertError
@@ -472,20 +437,7 @@ export function RuleForm({
               />
             ) : undefined
           }
-        >
-          <ConditionSteps
-            conditionFields={conditionFields}
-            conditionalOperator={conditionalOperator}
-            removeCondition={removeCondition}
-            watch={watch}
-            setValue={setValue}
-            register={register}
-            errors={errors}
-            conditions={conditions}
-            ruleSystemType={rule.systemType}
-            appendCondition={appendCondition}
-          />
-        </RuleSectionCard>
+        />
 
         <RuleSectionCard
           icon={ZapIcon}
@@ -539,10 +491,15 @@ export function RuleForm({
               <div className="rounded-md border divide-y">
                 {env.NEXT_PUBLIC_DIGEST_ENABLED && (
                   <AdvancedRow
-                    title="Include in digest"
+                    title={
+                      <ActionName
+                        action={{ kind: "mail.digest" }}
+                        label="Include in digest"
+                      />
+                    }
                     description={
                       !hasDigestAccess && watch("digest")
-                        ? "Digests are available on the Plus plan. Turn this off to update this rule on your current plan."
+                        ? "Digests are available on the Plus plan. Turn this off to update this automation on your current plan."
                         : "Show matched emails in your digest summary."
                     }
                   >
@@ -583,7 +540,7 @@ export function RuleForm({
                     description="Patterns inferred from your corrections."
                   >
                     <Tooltip
-                      content="Learned patterns aren't available for this rule type."
+                      content="Learned patterns aren't available for this automation type."
                       hide={!isConversationStatusType(rule.systemType)}
                     >
                       <span>
@@ -600,8 +557,8 @@ export function RuleForm({
 
                 {rule.id && !rule.systemType && (
                   <AdvancedRow
-                    title="Delete rule"
-                    description="Permanently remove this rule."
+                    title="Delete automation"
+                    description="Permanently remove this automation."
                   >
                     <Button
                       size="sm"
@@ -611,7 +568,7 @@ export function RuleForm({
                       disabled={isSubmitting}
                       onClick={async () => {
                         const yes = confirm(
-                          "Are you sure you want to delete this rule?",
+                          "Are you sure you want to delete this automation?",
                         );
                         if (yes) {
                           try {
@@ -628,7 +585,7 @@ export function RuleForm({
                               });
                             } else {
                               toastSuccess({
-                                description: "The rule has been deleted.",
+                                description: "The automation has been deleted.",
                               });
 
                               if (isDialog && onSuccess) {
@@ -644,7 +601,7 @@ export function RuleForm({
                             }
                           } catch {
                             toastError({
-                              description: "Failed to delete rule.",
+                              description: "Failed to delete automation.",
                             });
                           } finally {
                             setIsDeleting(false);
@@ -723,8 +680,13 @@ function NotifyChannelRow({
   if (!hasChannels) {
     return (
       <AdvancedRow
-        title="Notify in chat"
-        description="Send a message when this rule matches."
+        title={
+          <ActionName
+            action={{ kind: "mail.chatNotify" }}
+            label="Notify in chat"
+          />
+        }
+        description="Send a message when this automation matches."
         note={draftsNote}
       >
         <Button asChild variant="outline" size="sm">
@@ -747,8 +709,13 @@ function NotifyChannelRow({
 
   return (
     <AdvancedRow
-      title="Notify in chat"
-      description="Send a message when this rule matches."
+      title={
+        <ActionName
+          action={{ kind: "mail.chatNotify" }}
+          label="Notify in chat"
+        />
+      }
+      description="Send a message when this automation matches."
       note={draftsNote}
     >
       <Select
@@ -806,7 +773,7 @@ function AdvancedRow({
   children,
   note,
 }: {
-  title: string;
+  title: ReactNode;
   description: string;
   children: ReactNode;
   note?: ReactNode;

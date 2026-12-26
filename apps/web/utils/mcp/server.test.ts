@@ -286,7 +286,7 @@ describe("MCP tool permissions and rule writes", () => {
     prisma.rule.findFirst.mockResolvedValueOnce(null);
     const tool = await getTool(name, ["mcp:write"]);
     await expect(tool({ id: "foreign_rule", rule: {} })).rejects.toThrow(
-      "Rule not found",
+      "Automation not found",
     );
     expect(prisma.rule.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({

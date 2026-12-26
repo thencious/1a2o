@@ -52,6 +52,9 @@ describe("decideThreadStatus", () => {
     });
 
     expect(result.status).toBe(SystemType.TO_REPLY);
+    expect(runDecisionModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({ label: "Choose rule" }),
+    );
     expect(result.rationale).toContain("85% confidence");
   });
 

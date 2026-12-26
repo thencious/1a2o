@@ -11,6 +11,7 @@ export type ChatLinkPreview = {
   image?: string;
 };
 export type ChatMessage = {
+  senderId?: string;
   transactionId?: string;
   id: string;
   chatId: string;
@@ -37,6 +38,7 @@ export type ChatMessage = {
 export type Conversation = {
   members?: Conversation[];
   ruleLabel?: string | null;
+  ruleLabels?: string[];
   id: string;
   accountId: string;
   account: string;
@@ -74,7 +76,7 @@ export type MessagingConnectionTarget =
   | { source: "beeper" };
 
 export type BeeperStatus = {
-  backend?: "native"|"desktop"|"mixed";
+  backend?: "native" | "desktop" | "mixed";
   recovery?: import("./recovery-policy").BeeperRecoveryStatus;
   configured: boolean;
   running: boolean;

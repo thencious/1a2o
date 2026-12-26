@@ -10,7 +10,6 @@ import {
   useRef,
 } from "react";
 import { toast } from "sonner";
-import { MailAccountSwitcher } from "@/app/(app)/[emailAccountId]/mail/MailAccountSwitcher";
 import {
   getMailCategories,
   getMailNavPath,
@@ -76,9 +75,6 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   activeLabelId,
   activeFolderId,
   isAllAccounts,
-  isDesktopApp,
-  onSelectAccount,
-  onSelectAllAccounts,
   onMailboxItemDeleted,
   onNavigate,
   isMobileNavOpen,
@@ -88,9 +84,6 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   activeLabelId: string | null;
   activeFolderId: string | null;
   isAllAccounts: boolean;
-  isDesktopApp: boolean;
-  onSelectAccount: (accountId: string) => void;
-  onSelectAllAccounts: () => void;
   /** Leaves a view or split that the deleted label or folder defined. */
   onMailboxItemDeleted: (item: MailboxItem) => Promise<unknown>;
   onNavigate: () => void;
@@ -248,14 +241,6 @@ export const MailShellSidebar = memo(function MailShellSidebar({
     onNavigate();
     onMobileNavOpenChange(false);
   };
-  const selectAccountFromSheet = (accountId: string) => {
-    onMobileNavOpenChange(false);
-    onSelectAccount(accountId);
-  };
-  const selectAllAccountsFromSheet = () => {
-    onMobileNavOpenChange(false);
-    onSelectAllAccounts();
-  };
   const openSettingsFromSheet = () => {
     onMobileNavOpenChange(false);
     openSettings();
@@ -302,20 +287,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
       team={
         hasTeam ? { href: TEAM_HREF, unreadCount: teamUnreadCount } : undefined
       }
-      footer={
-        <>
-          <DesktopUpdateMenuItem />
-          <MailAccountSwitcher
-            isDesktopApp={isDesktopApp}
-            isAllAccounts={isAllAccounts}
-            onSelectAccount={inSheet ? selectAccountFromSheet : onSelectAccount}
-            onSelectAll={
-              inSheet ? selectAllAccountsFromSheet : onSelectAllAccounts
-            }
-            collapsed={collapsed}
-          />
-        </>
-      }
+      footer={<DesktopUpdateMenuItem />}
     />
   );
 
@@ -332,7 +304,11 @@ export const MailShellSidebar = memo(function MailShellSidebar({
           } as CSSProperties
         }
       >
-        <Sidebar name="left-sidebar" collapsible="icon" className="absolute h-full">
+        <Sidebar
+          name="left-sidebar"
+          collapsible="icon"
+          className="absolute h-full"
+        >
           {renderMailSidebar({ collapsed: !isMailSidebarOpen, inSheet: false })}
           {isMailSidebarOpen ? (
             <PanelResizeHandle

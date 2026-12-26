@@ -11,7 +11,14 @@ import {
 import { toastError, toastSuccess } from "@/components/Toast";
 import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
 import { getActionErrorMessage } from "@/utils/error";
-import { runManualRuleAction } from "@/utils/actions/workspace-rules";
+import {
+  captureRuleInput,
+  selectionRange,
+} from "@/utils/automation/field-output";
+import {
+  consumeRuleDraftAction,
+  runManualRuleAction,
+} from "@/utils/actions/workspace-rules";
 import {
   boundTrigger,
   hotkeyTrigger,
@@ -30,16 +37,28 @@ export function useRuleLauncher(pathname: string) {
   const domain = ruleDomainAt(pathname);
   const { data, mutate } = useWorkflows(domain);
   const { mutate: refresh } = useSWRConfig();
-  const [source, setSource] = useState<Element | null>(null);
+  const [source, setSource] = useState<{
+    target: Element;
+    caret: Range | null;
+  } | null>(null);
   const inFlight = useRef(new Set<string>());
   const current = useRef({ data, mutate, refresh });
   current.current = { data, mutate, refresh };
   const run = useCallback(
-    (rule: Workflow, text: string, argument: string, target: Element) => {
+    (
+      rule: Workflow,
+      text: string,
+      argument: string,
+      target: Element,
+      remove?: () => void,
+      caret?: Range | null,
+    ) => {
       const { data: config, mutate, refresh } = current.current;
       if (!config || !domain || !rule.command) return false;
       if (!rule.enabled) {
-        toastError({ description: `${rule.name} is turned off in Rules.` });
+        toastError({
+          description: `${rule.name} is turned off in Automation.`,
+        });
         return false;
       }
       const revision = config.revision;
@@ -63,12 +82,23 @@ export function useRuleLauncher(pathname: string) {
         );
         if (!detail.accepted)
           toastError({
-            description: "Open a writable conversation to run this rule.",
+            description: "Open a writable conversation to run this automation.",
           });
+        if (detail.accepted) remove?.();
         return detail.accepted;
       }
       if (inFlight.current.has(rule.id)) return false;
       const selection = selectedRuleItem(target, domain);
+      remove?.();
+      const bookmark = captureRuleInput(target, caret);
+      const insert = (text: string) => {
+        if (
+          !bookmark ||
+          selectedRuleItem(target, domain).itemId !== selection.itemId
+        )
+          return false;
+        return bookmark.insert(text);
+      };
       inFlight.current.add(rule.id);
       runManualRuleAction({
         domain,
@@ -77,14 +107,37 @@ export function useRuleLauncher(pathname: string) {
         requestId: crypto.randomUUID(),
         binding: rule.command,
         argument,
-        selection,
+        selection: {
+          ...selection,
+          input: bookmark?.input,
+          selection: bookmark?.selection,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
       })
-        .then((result) => {
+        .then(async (result) => {
           if (!result?.data)
             throw new Error(getActionErrorMessage(result ?? {}));
-          toastSuccess({ title: rule.name, description: result.data.message });
-          refresh(`${workflowsUrl}?view=drafts`).catch(() => {});
-          if (rule.actions.some((a) => a.kind === "contacts.save"))
+          const { outputs, message } = result.data;
+          const inputs = outputs.filter((o) => o.action === "general.input");
+          if (inputs.length && insert(inputs.map((o) => o.text).join("\n"))) {
+            await Promise.allSettled(
+              inputs.map((o) =>
+                consumeRuleDraftAction({
+                  id: o.id,
+                  action: "general.input",
+                  dismiss: false,
+                }),
+              ),
+            );
+          }
+          if (message) toastSuccess({ title: rule.name, description: message });
+          if (
+            rule.actions.some(
+              (a) =>
+                a.kind.startsWith("contacts.") ||
+                a.operation?.name.startsWith("contacts."),
+            )
+          )
             refresh("/api/user/messages/contacts").catch(() => {});
         })
         .catch((error) => {
@@ -93,11 +146,15 @@ export function useRuleLauncher(pathname: string) {
             description:
               error instanceof Error
                 ? error.message
-                : "Could not run this rule.",
+                : "Could not run this automation.",
           });
           mutate().catch(() => {});
         })
-        .finally(() => inFlight.current.delete(rule.id));
+        .finally(() => {
+          bookmark?.release();
+          refresh(`${workflowsUrl}?view=drafts`).catch(() => {});
+          inFlight.current.delete(rule.id);
+        });
       return true;
     },
     [domain],
@@ -108,21 +165,31 @@ export function useRuleLauncher(pathname: string) {
       return listenForBindings(doc, {
         domain,
         rules: () => current.current.data?.rules ?? [],
-        launch: setSource,
+        launch: (target) =>
+          setSource({ target, caret: selectionRange(target) }),
         run,
       });
     },
     [domain, run],
   );
   const submitText = useCallback(
-    (text: string, target: Element) => {
+    (text: string, target: Element, caret?: Range | null) => {
       if (!domain || !current.current.data) return;
       const matched = matchTextRule(text, current.current.data.rules);
-      if (matched) return run(matched.rule, text, matched.argument, target);
+      if (matched)
+        return run(
+          matched.rule,
+          text,
+          matched.argument,
+          target,
+          undefined,
+          caret,
+        );
     },
     [domain, run],
   );
   return {
+    domain,
     attachBindings,
     submitText,
     launcher:
@@ -135,7 +202,10 @@ export function useRuleLauncher(pathname: string) {
           )}
           close={() => setSource(null)}
           run={(rule, text, argument) => {
-            if (run(rule, text, argument, source)) setSource(null);
+            if (
+              run(rule, text, argument, source.target, undefined, source.caret)
+            )
+              setSource(null);
           }}
         />
       ) : null,
@@ -181,7 +251,7 @@ function QuickRule({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <Keyboard className="size-4" />
-            Run a rule · {title}
+            Run an automation · {title}
           </DialogTitle>
         </DialogHeader>
         <input
@@ -218,7 +288,7 @@ function QuickRule({
               {!rules
                 ? "Loading…"
                 : rules.length
-                  ? "No matching rules"
+                  ? "No matching automations"
                   : `No text triggers or hotkeys in ${title}.`}
             </p>
           )}

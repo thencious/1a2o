@@ -71,7 +71,11 @@ Contacts from email and supported messaging sources, including LinkedIn imports.
 
 Ctrl-click contacts, right-click a selected row, and choose **Combine contacts**. Unique details and profile links are retained.
 
-## Chat
+## Home
+
+Home brings recent mail, messages, calendar, tasks and notes together. On a PC you can also keep an agent panel here. Open Chat from the Home header.
+
+### Chat
 
 An app-aware chat composer, model and thinking-level controls, account settings, attachments, and an Open in ChatGPT shortcut. The screenshot shows a draft prompt; no AI response was generated for the gallery.
 
@@ -79,17 +83,19 @@ An app-aware chat composer, model and thinking-level controls, account settings,
 
 ## Agents
 
-Switch between CLI and Chat editors on the same conversation. The clock opens a panel’s schedule. **Agents → Scheduler** lets you review all queued prompts, edit their timing and model, or defer non-urgent work until the weekly reset approaches. The Agents tab is available on desktop.
+Switch between CLI and Chat editors on the same conversation. The clock opens a panel’s schedule. **Agents → Scheduler** lets you review all queued prompts, edit their timing and model, or defer non-urgent work until the weekly reset approaches. The [Android Chat editor](PHONE-AGENTS.md) connects to existing PC sessions over an optional encrypted relay.
 
 ![Agent panels and scheduler with sample terminal output](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/agents.png)
 
 ## Tools
 
-### Rules
+<a id="rules"></a>
 
-Mail, Messages, Calendars, Tasks, Notes, Agents and Contacts share the **Trigger → Prompt → Action** editor. A rule can start in one tab and act in another. Choose an event, typed text or a hotkey to trigger it.
+### Automation
 
-![Messages rules](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/rules.png)
+Mail, Messages, Calendars, Tasks, Notes, Agents and Contacts share the **Trigger → Prompt → Action** editor. An automation can start in one tab and act in another. Choose an event, typed text or a hotkey to trigger it.
+
+![Messages in Automation](screenshots/rules.png)
 
 ### AI usage
 
@@ -101,7 +107,7 @@ Compare calls, tokens and provider-reported costs across OpenRouter, ChatGPT, Ag
 
 All inboxes and All time by default, a mailbox selector, sender counts and read rates, suggested selections, and account-specific actions. History scanning fills gaps in the indexed sender list and resumes after interruption.
 
-![Bulk Unsubscribe across inboxes](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/bulk-unsubscribe.png)
+![Bulk Unsubscribe across inboxes](screenshots/bulk-unsubscribe.png)
 
 ## Settings and Android
 
@@ -113,7 +119,7 @@ Tasks and Notes save locally first, then sync encrypted content through the conf
 
 ### Android pairing
 
-Pair a phone or tablet with an existing installation rather than reconnecting each account. Settings explains the host requirement, server address, one-time pairing link, expiry, and paired-device management. The Android app uses the same backend data and omits Agents.
+Pair a phone or tablet with an existing installation to reuse its accounts. Settings explains the host requirement, server address, one-time pairing link, expiry, and paired-device management. Agents has its own pairing code and can connect independently of the rest of the workspace.
 
 ![Android pairing settings with a nonfunctional sample QR](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/android-pairing.png)
 

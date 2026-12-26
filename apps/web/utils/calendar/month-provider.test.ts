@@ -84,6 +84,50 @@ it("creates a Google Meet conference with stable retry identity and notifies cal
 });
 
 describe("Google month events", () => {
+  it("returns the join URL for a meeting with no guests and never uses the private event page", async () => {
+    const conferenceUrl = "https://meet.google.com/abc-defg-hij";
+    google.events.insert.mockResolvedValue({
+      data: {
+        id: "created",
+        htmlLink: "https://calendar.google.com/private",
+        conferenceData: {
+          entryPoints: [
+            { entryPointType: "phone", uri: "tel:+10000000000" },
+            { entryPointType: "video", uri: conferenceUrl },
+          ],
+        },
+      },
+    });
+    const provider = await createMonthProvider(connection, logger);
+    expect(
+      await provider.save(calendar, { ...input, conference: "google_meet" }),
+    ).toMatchObject({
+      id: "created",
+      conferenceUrl,
+    });
+    expect(google.events.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestBody: expect.objectContaining({ attendees: [] }),
+      }),
+      expect.anything(),
+    );
+    expect(google.events.get).not.toHaveBeenCalled();
+  });
+  it("recovers the same Google Meet link on an idempotent retry", async () => {
+    const hangoutLink = "https://meet.google.com/abc-defg-hij";
+    google.events.insert.mockRejectedValueOnce({ code: 409 });
+    google.events.get.mockResolvedValueOnce({
+      data: { id: "original", hangoutLink },
+    });
+    const provider = await createMonthProvider(connection, logger);
+    expect(
+      await provider.save(calendar, { ...input, conference: "google_meet" }),
+    ).toMatchObject({
+      id: "original",
+      conferenceUrl: hangoutLink,
+    });
+    expect(google.events.insert).toHaveBeenCalledTimes(1);
+  });
   it("treats subscription calendars as read-only even if Google reports owner access", async () => {
     google.calendarList.list.mockResolvedValue({
       data: {

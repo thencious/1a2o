@@ -4,6 +4,9 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { env } from "@/env";
+import { readThreadNames } from "./conversation-index";
+import { readSavedConversations } from "./saved-conversations";
+import type { AgentsState, AgentsMetadata } from "./types";
 import { SafeError } from "@/utils/error";
 
 export async function localAgentsRequest(
@@ -60,5 +63,30 @@ export async function localAgentsRequest(
   const result = await response.json();
   if (!response.ok)
     throw new SafeError(result.error || "The local agent request failed.");
+  if (path === "/state") {
+    const state: AgentsState = result;
+    const ids = new Set(state.panels.map((panel) => panel.chat_id));
+    for (const task of state.tasks)
+      if (
+        task.chat_id &&
+        !["cancelled", "sent", "failed"].includes(task.status)
+      )
+        ids.add(task.chat_id);
+    const names = await readThreadNames(ids);
+    return { ...state, names };
+  }
+  if (path === "/metadata") {
+    const catalog: AgentsMetadata = result;
+    const ids = catalog.chats.map((chat) => chat.id);
+    const [names, conversations] = await Promise.all([
+      readThreadNames(ids),
+      readSavedConversations(ids),
+    ]);
+    for (const chat of catalog.chats) {
+      if (names[chat.id]) chat.title = names[chat.id];
+      const saved = conversations.get(chat.id);
+      if (saved) Object.assign(chat, saved);
+    }
+  }
   return result;
 }

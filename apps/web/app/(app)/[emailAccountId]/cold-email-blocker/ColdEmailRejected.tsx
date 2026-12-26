@@ -1,6 +1,7 @@
 "use client";
 
-import useSWR from "swr";
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import { useColdEmails } from "./useColdEmails";
 import { LoadingContent } from "@/components/LoadingContent";
 import type { ColdEmailsResponse } from "@/app/api/user/cold-email/route";
 import {
@@ -12,26 +13,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DateCell } from "@/app/(app)/[emailAccountId]/assistant/DateCell";
-import { TablePagination } from "@/components/TablePagination";
 import { AlertBasic } from "@/components/Alert";
-import { useSearchParams } from "next/navigation";
-import { ColdEmailStatus } from "@/generated/prisma/enums";
 import { ViewEmailButton } from "@/components/ViewEmailButton";
 import { EmailMessageCellWithData } from "@/components/EmailMessageCell";
 import { useAccount } from "@/providers/EmailAccountProvider";
 
 export function ColdEmailRejected() {
-  const searchParams = useSearchParams();
-  const page = searchParams.get("page") || "1";
-  const { data, isLoading, error } = useSWR<ColdEmailsResponse>(
-    `/api/user/cold-email?page=${page}&status=${ColdEmailStatus.USER_REJECTED_COLD}`,
-  );
+  const { coldEmails, isLoading, error, preload } = useColdEmails(true);
 
   const { userEmail } = useAccount();
 
   return (
     <LoadingContent loading={isLoading} error={error}>
-      {data?.coldEmails.length ? (
+      {coldEmails.length ? (
         <div>
           <Table>
             <TableHeader>
@@ -43,13 +37,13 @@ export function ColdEmailRejected() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.coldEmails.map((coldEmail) => (
+              {coldEmails.map((coldEmail) => (
                 <Row key={coldEmail.id} row={coldEmail} userEmail={userEmail} />
               ))}
             </TableBody>
           </Table>
 
-          <TablePagination totalPages={data.totalPages} />
+          <ScrollPreload {...preload} />
         </div>
       ) : (
         <NoRejectedColdEmails />

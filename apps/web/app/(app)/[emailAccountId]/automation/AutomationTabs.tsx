@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useQueryState } from "nuqs";
-import { TabSelect } from "@/components/TabSelect";
+import { PhoneSectionSelect, TabSelect } from "@/components/TabSelect";
 import { History } from "@/app/(app)/[emailAccountId]/assistant/History";
 import { Process } from "@/app/(app)/[emailAccountId]/assistant/Process";
 import { SettingsTab } from "@/app/(app)/[emailAccountId]/assistant/settings/SettingsTab";
@@ -24,7 +24,7 @@ const defaultTab: AutomationTab = "rules";
 const tabOptions = [
   {
     id: "rules",
-    label: "Rules",
+    label: "Automation",
   },
   {
     id: "test",
@@ -41,9 +41,11 @@ const tabOptions = [
 ] satisfies { id: AutomationTab; label: string }[];
 
 export function AutomationTabs({
-  mailHeader,
+  mailActions,
+  mailNotices,
 }: {
-  mailHeader?: React.ReactNode;
+  mailActions: React.ReactNode;
+  mailNotices: React.ReactNode;
 }) {
   const [domain, setDomain] = useQueryState("domain", {
     defaultValue: "mail",
@@ -54,6 +56,10 @@ export function AutomationTabs({
     history: "push",
   });
   const selectedDomain = domainSchema.safeParse(domain).data ?? "mail";
+  const domainOptions = domains.map((id) => ({ id, label: domainNames[id] }));
+  const selectDomain = (value: Domain) => {
+    setDomain(value === "mail" ? null : value);
+  };
   const selectedTab = isAutomationTab(tab) ? tab : defaultTab;
   const [historyFilter, setHistoryFilter] = useState<{
     domain: Domain;
@@ -65,23 +71,31 @@ export function AutomationTabs({
   };
   return (
     <>
-      {selectedDomain === "mail" ? (
-        mailHeader
-      ) : (
-        <h1 className="mb-4 text-xl font-semibold tracking-tight">Rules</h1>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 sm:mb-2 sm:min-h-9 sm:items-start sm:py-0">
+        <h1 className="ui-title">Automation</h1>
+        <PhoneSectionSelect
+          label="Automation domain"
+          selected={selectedDomain}
+          onSelect={selectDomain}
+          options={domainOptions}
+        />
+        {selectedDomain === "mail" && (
+          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:flex-1">
+            {mailActions}
+          </div>
+        )}
+      </div>
+      {selectedDomain === "mail" && mailNotices}
       <div
         role="group"
-        className="overflow-x-auto border-b border-border"
-        aria-label="Rule domains"
+        className="hidden overflow-x-auto border-b border-border sm:block"
+        aria-label="Automation domains"
       >
         <TabSelect<Domain>
           className="w-max min-w-full whitespace-nowrap"
-          options={domains.map((id) => ({ id, label: domainNames[id] }))}
+          options={domainOptions}
           selected={selectedDomain}
-          onSelect={(value: Domain) =>
-            setDomain(value === "mail" ? null : value)
-          }
+          onSelect={selectDomain}
         />
       </div>
       {selectedDomain === "mail" ? (
@@ -90,7 +104,7 @@ export function AutomationTabs({
         <>
           <AutomationTabNav selected={selectedTab} onSelect={changeTab} />
           <div className="mt-4 mb-10 space-y-7" key={selectedDomain}>
-            {selectedTab !== "rules" &&
+            {selectedTab === "history" &&
               (selectedDomain === "messages" ||
                 selectedDomain === "calendars") && (
                 <LocalRulesPanel
@@ -140,7 +154,7 @@ function MailAutomationTabs() {
     <>
       <AutomationTabNav selected={selectedTab} onSelect={onSelect} />
 
-      <div className="mt-2 mb-10 space-y-7">
+      <div className="mt-4 mb-10 space-y-7">
         {selectedTab === "settings" && <SettingsTab />}
         {selectedTab === "test" && <Process />}
         {selectedTab === "history" && <History />}
@@ -182,7 +196,12 @@ function AutomationTabNav({
 }) {
   return (
     <div className="overflow-x-auto border-b border-border pt-2">
-      <TabSelect options={tabOptions} selected={selected} onSelect={onSelect} />
+      <TabSelect
+        className="max-sm:justify-between max-sm:[&_button]:px-2"
+        options={tabOptions}
+        selected={selected}
+        onSelect={onSelect}
+      />
     </div>
   );
 }

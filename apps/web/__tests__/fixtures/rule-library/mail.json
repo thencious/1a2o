@@ -1,0 +1,362 @@
+[
+  {
+    "name": "Flag requests with a deadline",
+    "except": "Here is the quote we signed on Friday."
+  },
+  {
+    "name": "Track orders in transit",
+    "except": "Our shipping policy has been updated."
+  },
+  {
+    "name": "File receipts for purchases",
+    "except": "Invoice 606 is awaiting payment."
+  },
+  {
+    "name": "Pull action items out of a long email",
+    "includes": ["Priya", "Monday", "Friday"]
+  },
+  {
+    "name": "Catch sign-in warnings",
+    "except": "Sign in to our new mobile app for faster checkout."
+  },
+  { "name": "Turn an email into a task", "includes": ["Northwind"] },
+  {
+    "name": "Find bills that still need payment",
+    "except": "Thanks for paying statement 7104. Your balance is zero."
+  },
+  {
+    "name": "Highlight changes to upcoming travel",
+    "except": "Here is a guide to choosing flexible train tickets."
+  },
+  {
+    "name": "Draft a short answer to the open question",
+    "includes": ["Atlas"]
+  },
+  {
+    "name": "Collect reservations and tickets",
+    "except": "Rooms are still available for this summer."
+  },
+  { "name": "Remind me about a thread tomorrow" },
+  {
+    "name": "Prioritize requests for approval",
+    "except": "The purchase order was approved this morning."
+  },
+  { "name": "Summarize for a busy reader", "includes": ["Vega", "8", "July"] },
+  {
+    "name": "Spot expiring trials before billing",
+    "except": "Try our service free for 14 days."
+  },
+  {
+    "name": "Separate newsletters from personal mail",
+    "except": "I loved your story about food. Are you free to talk?"
+  },
+  {
+    "name": "Catch undelivered email",
+    "except": "Your message was delivered to the recipient."
+  },
+  {
+    "name": "Extract meeting logistics",
+    "includes": ["Cedar", "15:00", "CET", "May", "9", "Studio", "3"]
+  },
+  {
+    "name": "Keep important documents together",
+    "except": "The agreement still requires your signature."
+  },
+  {
+    "name": "Follow up on a refund",
+    "except": "Your request for a refund has been denied."
+  },
+  { "name": "Ask for a missing attachment", "includes": ["blueprint"] },
+  {
+    "name": "Flag failed payments before service stops",
+    "except": "Your monthly payment was successful."
+  },
+  {
+    "name": "Find time-sensitive forms",
+    "except": "Here is a summary of last month’s survey results."
+  },
+  { "name": "Save a reference copy as a note" },
+  {
+    "name": "Group school notices for parents",
+    "except": "Study at home with our discounted language course."
+  },
+  { "name": "Make a long reply concise", "includes": ["Indigo"] },
+  {
+    "name": "Collect customer issues needing attention",
+    "except": "Does your scanner support two-sided pages?"
+  },
+  { "name": "Confirm what we agreed", "includes": ["Willow", "12"] },
+  {
+    "name": "Track planned service interruptions",
+    "except": "See our new portal features available this weekend."
+  },
+  {
+    "name": "Star documents that need a signature or corrections",
+    "except": "We received your signed renewal. No further action is needed.",
+    "additional": [
+      {
+        "trigger": "mail.received",
+        "example": "Your application was returned because a page is missing. Please correct it and resubmit.",
+        "except": "We have accepted your application in full."
+      },
+      {
+        "trigger": "mail.received",
+        "example": "The form was returned for corrections. Please fix the address, sign the updated form and resubmit.",
+        "except": "Your corrected and signed form was accepted. No further action is needed."
+      }
+    ]
+  },
+  { "name": "Prepare a response to a price quote", "includes": ["830"] },
+  {
+    "name": "Make changed appointments stand out",
+    "except": "Reminder of your usual appointment this Wednesday."
+  },
+  {
+    "name": "Capture account closure deadlines",
+    "except": "Learn how to close your account in Settings."
+  },
+  { "name": "Turn feedback into a revision brief", "includes": ["Lotus"] },
+  {
+    "name": "Find invitations that need an RSVP",
+    "except": "Thanks for confirming your attendance. Your name is on the list."
+  },
+  {
+    "name": "Flag expiring domains and certificates",
+    "except": "Your certificate renewal succeeded. No further action is needed."
+  },
+  { "name": "Write a gracious decline", "includes": ["Lantern"] },
+  {
+    "name": "Track reimbursements",
+    "except": "Here is our new corporate travel policy."
+  },
+  {
+    "name": "Collect delivery problems",
+    "except": "Your parcel was handed to the recipient."
+  },
+  {
+    "name": "Highlight a teammate waiting for files",
+    "except": "I have shared the artwork folder with the printers."
+  },
+  { "name": "Read a message in English", "includes": ["RB741"] },
+  {
+    "name": "Protect a new device return window",
+    "except": "We offer free returns on selected monitors. Browse our sale."
+  },
+  {
+    "name": "Collect applications and interview updates",
+    "except": "Here are 12 new job openings matching your search."
+  },
+  {
+    "name": "Convert a complaint into a support handoff",
+    "includes": ["Q804"]
+  },
+  {
+    "name": "Recognize password reset requests",
+    "except": "We have updated our requirements for password length."
+  },
+  {
+    "name": "Organize software purchase records",
+    "except": "Upgrade to PhotoDesk Pro for a lower price this week."
+  },
+  { "name": "Follow up on a proposal in three days" },
+  { "name": "Extract names and responsibilities", "includes": ["Sasha"] },
+  {
+    "name": "Flag changes in subscription price",
+    "except": "New customers can save $3 this month."
+  },
+  {
+    "name": "Organize code review requests",
+    "except": "Pull request 681 was merged by Avery."
+  },
+  {
+    "name": "Mark invoices with a literal subject prefix",
+    "except": "Your payment for invoice #1942 arrived"
+  },
+  {
+    "name": "Outline what changed in a contract",
+    "includes": ["Maple", "30", "45"]
+  },
+  {
+    "name": "Save a visitor’s arrival details",
+    "except": "Read about our annual museum membership and guest benefits."
+  },
+  {
+    "name": "Separate transaction disputes",
+    "except": "Learn how to open a dispute about a payment."
+  },
+  { "name": "Create a quick call brief", "includes": ["Juniper"] },
+  {
+    "name": "Label open support tickets in received and sent mail",
+    "except": "[Closed] [Ticket #482] Delivery confirmed",
+    "additional": [
+      {
+        "trigger": "mail.sent",
+        "example": "Re: [Ticket #482] Here is the corrected address",
+        "except": "Re: [Closed] [Ticket #482] Delivery confirmed"
+      },
+      {
+        "trigger": "mail.received",
+        "example": "Re: [ticket #77] Confirm delivery",
+        "except": "Delivery update"
+      },
+      {
+        "trigger": "mail.sent",
+        "example": "[Ticket #482] Proposal returned",
+        "except": "Re: Progress report"
+      }
+    ]
+  },
+  {
+    "name": "Keep a record of policy changes",
+    "except": "Here is a copy of the current policy you requested."
+  },
+  {
+    "name": "Organize grant and scholarship decisions",
+    "except": "Applications for this year’s research grants open soon."
+  },
+  { "name": "Request a clear decision date", "includes": ["Amber"] },
+  {
+    "name": "Pick out warranty confirmations",
+    "except": "Would you like to purchase a longer warranty?"
+  },
+  { "name": "Turn an agenda into a prep checklist", "includes": ["River"] },
+  {
+    "name": "Save a list of links from an email",
+    "includes": ["example.org/guide"]
+  },
+  {
+    "name": "Find requests for reference checks",
+    "except": "We can provide references if you need them."
+  },
+  {
+    "name": "Catch online storage limits",
+    "except": "A new plan with more storage is available."
+  },
+  { "name": "Draft a gentle payment reminder", "includes": ["IR-580"] },
+  {
+    "name": "Collect course materials",
+    "except": "Browse our new catalog of art classes."
+  },
+  {
+    "name": "Flag a direct invitation to collaborate",
+    "except": "The Tides photo book launches next week."
+  },
+  {
+    "name": "Find export downloads before they expire",
+    "except": "We received your request and your archive is being prepared."
+  },
+  {
+    "name": "Mark legal and administrative appointments",
+    "except": "You can now book appointments at the consulate."
+  },
+  { "name": "Create a plain-language explanation", "includes": ["ZR443"] },
+  {
+    "name": "Star a direct introduction",
+    "except": "Meet our new executive team in this month’s newsletter."
+  },
+  {
+    "name": "Organize printed proofs for review",
+    "except": "We shipped your printed menus yesterday."
+  },
+  {
+    "name": "Collect rent and building notices",
+    "except": "Explore our new apartments for rent nearby."
+  },
+  { "name": "Save feedback for a performance review", "includes": ["Dawn"] },
+  {
+    "name": "Find volunteer shift assignments",
+    "except": "Could you sign up for a volunteer shift next month?"
+  },
+  {
+    "name": "Catch calendar sync failure reports",
+    "except": "Your calendar connection is up to date."
+  },
+  {
+    "name": "Spot overdue library items",
+    "except": "The Glass City is ready for pickup at the library."
+  },
+  { "name": "Star a thread with a keyboard shortcut" },
+  {
+    "name": "Gather donation acknowledgments",
+    "except": "Your gift could help us reach our fundraising goal."
+  },
+  {
+    "name": "Turn a vendor update into a client note",
+    "includes": ["Kestrel"]
+  },
+  {
+    "name": "Track competition entries",
+    "except": "The summer festival is now accepting film entries."
+  },
+  {
+    "name": "Flag customs holds",
+    "except": "Your parcel cleared customs this morning."
+  },
+  {
+    "name": "Draft a request for an itemized receipt",
+    "includes": ["AB-1928"]
+  },
+  {
+    "name": "Separate outage resolutions",
+    "except": "We are still investigating the dashboard outage."
+  },
+  { "name": "Remember to check a promised sample" },
+  {
+    "name": "Save event recordings",
+    "except": "Our live webinar starts tomorrow. Register now."
+  },
+  {
+    "name": "Organize a move",
+    "except": "Request a free quote for your upcoming move."
+  },
+  { "name": "Check a quote for hidden assumptions", "includes": ["Sequoia"] },
+  {
+    "name": "Collect my outbound estimates",
+    "except": "Can you send me a price estimate for the outdoor signs?"
+  },
+  {
+    "name": "Track lost property claims",
+    "except": "Remember to keep your possessions with you on the train."
+  },
+  {
+    "name": "Save publication acceptance letters",
+    "except": "We received your essay and it is awaiting review."
+  },
+  {
+    "name": "Highlight a finished repair",
+    "except": "We are waiting for parts to repair your laptop."
+  },
+  {
+    "name": "Build a packing list from an organizer’s email",
+    "includes": ["tripod"]
+  },
+  {
+    "name": "Collect professional training certificates",
+    "except": "Complete the workshop to earn a certificate."
+  },
+  {
+    "name": "Review upcoming membership votes",
+    "except": "Here are the final results of last week’s board election."
+  },
+  {
+    "name": "Pull out an address for navigation",
+    "includes": ["Sycamore", "87"]
+  },
+  {
+    "name": "Log recurring report deliveries",
+    "except": "Reminder to prepare the weekly report"
+  },
+  {
+    "name": "Organize insurance claim updates",
+    "except": "Get a quote for home insurance today."
+  },
+  {
+    "name": "Gather research participant instructions",
+    "except": "Would you like to volunteer for our user study?"
+  },
+  { "name": "Ask for permission to quote someone", "includes": ["Harbor"] },
+  {
+    "name": "File art loan and collection notices",
+    "except": "Blue Bay prints are now available from the gallery shop."
+  }
+]

@@ -1,0 +1,120 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 95vw;
+  height: 94dvh;
+  margin: auto;
+  overflow: hidden;
+  color: var(--ui-text);
+  background: var(--ui-canvas);
+  border-radius: var(--ui-radius-dialog);
+  box-shadow: var(--ui-shadow);
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--ui-popup);
+}
+
+.toolbar .title {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ui-label);
+  font-weight: var(--ui-weight);
+  line-height: var(--ui-leading);
+  white-space: nowrap;
+}
+
+.toolbar :is(button, a) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-control-lg);
+  height: var(--ui-control-lg);
+  color: inherit;
+  border-radius: var(--ui-radius-sm);
+}
+
+.toolbar :is(button, a):enabled:hover,
+.toolbar a:hover {
+  background: var(--ui-selected);
+}
+
+.toolbar button:disabled {
+  opacity: var(--ui-disabled);
+}
+
+.toolbar svg {
+  width: var(--ui-icon);
+  height: var(--ui-icon);
+}
+
+.toolbar .reset {
+  min-width: 60px;
+  padding-inline: var(--ui-space-1);
+  font-size: var(--ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewport {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  font-size: var(--ui-body);
+  touch-action: none;
+  cursor: zoom-in;
+  user-select: none;
+  outline: none;
+}
+
+.viewport[data-zoomed="true"] {
+  cursor: grab;
+}
+.viewport[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+
+.viewport img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+@media (max-width: 640px), (max-height: 480px) {
+  .dialog {
+    width: 100vw;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+    padding: 2px;
+  }
+  .toolbar :is(button, a) {
+    min-width: var(--ui-touch);
+    height: var(--ui-touch);
+  }
+}

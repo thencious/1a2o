@@ -92,7 +92,7 @@ export function UsageDashboard() {
     <PageWrapper className="max-w-[1450px] space-y-4 pb-8 md:px-6 xl:px-8 2xl:px-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">AI usage</h1>
+          <h1 className="ui-title">AI usage</h1>
           {filter && (
             <button
               className="inline-flex items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs"

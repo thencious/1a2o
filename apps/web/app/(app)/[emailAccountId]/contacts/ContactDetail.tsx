@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { networkName, networkColor } from "@/utils/beeper/network";
+import { networkName, networkText } from "@/utils/beeper/network";
 import { contactValues, type UnifiedContact } from "@/utils/contacts/merge";
 import type {
   BeeperContact,
@@ -62,7 +62,7 @@ export function UnifiedContactDetail({
         <section key={profile.key} className="mb-3 rounded-lg border p-3">
           <h4
             className="mb-2 text-sm font-medium"
-            style={{ color: networkColor(profile.network, 50, 78) }}
+            style={{ color: networkText(profile.network) }}
           >
             {profile.network}
           </h4>
@@ -110,7 +110,7 @@ function SourceContactDetail({
       <h2 className="mb-1 text-lg font-medium">{contact.name}</h2>
       <p
         className="mb-5 text-xs"
-        style={{ color: networkColor(account.network, 50, 78) }}
+        style={{ color: networkText(account.network) }}
       >
         {networkName(account.network)} · {account.name}
       </p>

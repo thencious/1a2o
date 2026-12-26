@@ -1,12 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 import { actionCompletion } from "@/utils/ai-routing/dispatch";
-import { taskPolicy, defaultTaskRules } from "@/utils/todo/task-rules";
-import { taskReminderTime } from "@/utils/todo/reminder-time";
+import { taskPolicy, defaultTaskPreferences } from "@/utils/todo/task-rules";
+import { signalTask } from "@/utils/todo/task-signals";
+vi.mock("@/utils/todo/task-signals", () => ({ signalTask: vi.fn() }));
 import { getTodoState, saveTodoState } from "@/utils/todo/storage";
-import { applyTaskAction } from "./task-action";
+import { executeAction } from "./execute";
+import { defaultTaskWorkflows } from "./task-workflows";
+import { upgradeAction } from "./upgrade";
+vi.mock("./workspace-store", () => ({
+  getWorkflows: async () => ({
+    rules: defaultTaskWorkflows(),
+    enabled: true,
+    since: {},
+  }),
+  hashId: (...parts: unknown[]) => JSON.stringify(parts),
+  reserveRun: async () => true,
+  finishRun: async () => {},
+}));
+vi.mock("@/utils/prisma", () => ({ default: {} }));
 import type { TaskRule } from "@/utils/todo/task-rules";
-import { newAction, type RuleAction } from "./workspace";
+import type { RuleAction } from "./workspace";
 import { syncTodoCalendar } from "@/utils/todo/calendar-service";
 
 vi.mock("server-only", () => ({}));
@@ -17,7 +31,7 @@ vi.mock("@/utils/todo/storage", () => ({
 }));
 vi.mock("@/utils/todo/integration-store", () => ({
   getTodoIntegration: vi.fn(async () => ({
-    taskRules: defaultTaskRules(),
+    taskRules: defaultTaskPreferences(),
     timezone: "America/Los_Angeles",
   })),
 }));
@@ -35,16 +49,18 @@ const selected = {
 };
 const other = { ...selected, id: "other", title: "Unrelated task" };
 function apply(kind: TaskRule["action"], changes: Partial<RuleAction> = {}) {
-  return applyTaskAction(
+  return executeAction(
     "owner",
     {
       source: "notes",
       key: "r",
       name: "Rule",
       item: { id: "src", title: "sample", text: "source text" },
-      action: { ...newAction(`tasks.${kind}`), target: "task", ...changes },
+      action: upgradeAction(
+        { kind: `tasks.${kind}`, target: "task", ...changes },
+        true,
+      ),
     },
-    kind,
     logger,
   );
 }
@@ -157,6 +173,21 @@ describe("task actions from another tab", () => {
     await expect(apply("analyze")).rejects.toThrow("edits were kept");
     expect(saveTodoState).not.toHaveBeenCalled();
   });
+  it("honors a changed prompt on a previously analyzed target", async () => {
+    await apply("analyze");
+    vi.mocked(getTodoState).mockResolvedValue({
+      revision: "b",
+      tasks: saved(),
+    });
+    await apply("analyze", {
+      transform: {
+        format: "task",
+        skipUnchanged: true,
+        prompt: "Focus on the travel estimate.",
+      },
+    });
+    expect(actionCompletion).toHaveBeenCalledTimes(2);
+  });
   it("does not rerun the AI for a task whose own deadline change was just observed", async () => {
     await apply("analyze");
     const updated = saved();
@@ -167,16 +198,20 @@ describe("task actions from another tab", () => {
     await apply("analyze");
     expect(actionCompletion).toHaveBeenCalledTimes(1);
   });
-  it("sets lead time only for the chosen task and doesn't call AI", async () => {
-    await apply("remind", { value: 25 });
-    const at = 10_000_000;
-    const policy = { remindersEnabled: false, reminderLeadMinutes: 60 };
-    expect(
-      taskReminderTime({ ...saved()[0], deadline: { at } }, policy),
-    ).toEqual({ at: at - 25 * 60_000, due: at });
-    expect(
-      taskReminderTime({ ...saved()[1], deadline: { at } }, policy),
-    ).toBeNull();
+  it.each([
+    "urgent",
+    "remind",
+  ] as const)("delivers %s immediately to the selected task without changing the default timing", async (kind) => {
+    await apply(kind);
+    expect(signalTask).toHaveBeenCalledWith(
+      "owner",
+      selected,
+      kind,
+      "notes",
+      expect.objectContaining({ id: "src" }),
+      undefined,
+    );
+    expect(saveTodoState).not.toHaveBeenCalled();
     expect(actionCompletion).not.toHaveBeenCalled();
   });
   it.each([
@@ -192,6 +227,7 @@ describe("task actions from another tab", () => {
       undefined,
       undefined,
       kind,
+      ...(kind !== "duplicates" ? [true] : []),
     );
     expect(actionCompletion).not.toHaveBeenCalled();
   });

@@ -57,12 +57,13 @@ export function applyContactExtraction(
   lines: InviteLine[],
   participants: ConversationParticipant[],
   profileContext?: { title: string; type: string; accountId: string },
+  includeProfiles = true,
 ) {
   const contacts = structuredClone(stored).map(normalizeContactIdentities);
   const changes = new Map<string, "created" | "updated">();
   const warnings: string[] = [];
   const profiles: z.infer<typeof contactExtraction>["contacts"] = [];
-  if (profileContext) {
+  if (profileContext && includeProfiles) {
     const others = participants.filter((person) => !person.self);
     const directPhone =
       profileContext.type === "single" && phoneKey(profileContext.title)

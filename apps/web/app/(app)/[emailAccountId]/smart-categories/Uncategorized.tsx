@@ -1,8 +1,10 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import useSWRInfinite from "swr/infinite";
-import { useMemo, useCallback } from "react";
-import { ChevronsDownIcon, SparklesIcon, StopCircleIcon } from "lucide-react";
+import { pagePreload } from "@/utils/workspace/page-preload";
+import { useMemo } from "react";
+import { SparklesIcon, StopCircleIcon } from "lucide-react";
 import { ClientOnly } from "@/components/ClientOnly";
 import { SendersTable } from "@/components/GroupedTable";
 import { LoadingContent } from "@/components/LoadingContent";
@@ -16,7 +18,6 @@ import {
   stopAiCategorizeSenderQueue,
 } from "@/store/ai-categorize-sender-queue";
 import { SectionDescription } from "@/components/Typography";
-import { ButtonLoader } from "@/components/Loading";
 import { PremiumTooltip } from "@/components/PremiumAlert";
 import { usePremium } from "@/hooks/usePremium";
 import { usePremiumModal } from "@/app/(app)/premium/PremiumModal";
@@ -36,7 +37,7 @@ export function Uncategorized({
   const { hasAiAccess } = usePremium();
   const { PremiumModal, openModal: openPremiumModal } = usePremiumModal();
 
-  const { data: senderAddresses, loadMore, isLoading, hasMore } = useSenders();
+  const { data: senderAddresses, preload, isLoading } = useSenders();
   const hasProcessingItems = useHasProcessingItems();
 
   const senders = useMemo(
@@ -107,30 +108,16 @@ export function Uncategorized({
       </TopBar>
       <ClientOnly>
         {senders?.length ? (
-          <>
-            <SendersTable senders={senders} categories={categories} />
-            {hasMore && (
-              <Button
-                variant="outline"
-                className="mx-2 mb-4 mt-2 w-full"
-                onClick={loadMore}
-              >
-                {isLoading ? (
-                  <ButtonLoader />
-                ) : (
-                  <ChevronsDownIcon className="mr-2 size-4" />
-                )}
-                Load More
-              </Button>
-            )}
-          </>
+          <SendersTable senders={senders} categories={categories} />
         ) : (
-          !isLoading && (
+          !isLoading &&
+          !preload.next && (
             <SectionDescription className="p-4">
               No senders left to categorize!
             </SectionDescription>
           )
         )}
+        <ScrollPreload {...preload} />
       </ClientOnly>
       <PremiumModal />
     </LoadingContent>
@@ -172,7 +159,7 @@ function useSenders() {
     return `${baseUrl}?offset=${offset}`;
   };
 
-  const { data, size, setSize, isLoading } =
+  const { data, setSize, isLoading, isValidating } =
     useSWRInfinite<UncategorizedSendersResponse>(getKey, {
       revalidateOnFocus: false,
       revalidateFirstPage: false,
@@ -180,23 +167,20 @@ function useSenders() {
       revalidateOnMount: true,
     });
 
-  const loadMore = useCallback(() => {
-    setSize(size + 1);
-  }, [setSize, size]);
-
   // Combine all senders from all pages
   const allSenders = useMemo(
     () => data?.flatMap((page) => page.uncategorizedSenders),
     [data],
   );
 
-  // Check if there's more data to load by looking at the last page
-  const hasMore = !!data?.[data.length - 1]?.nextOffset;
-
   return {
     data: allSenders,
-    loadMore,
     isLoading,
-    hasMore,
+    preload: pagePreload(
+      data,
+      isValidating,
+      setSize,
+      (page) => page.nextOffset,
+    ),
   };
 }

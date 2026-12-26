@@ -80,7 +80,7 @@ export const updateRuleTool = ({
               .array(
                 createRuleActionSchema(provider, integrationActionsEnabled),
               )
-              .min(1, "Rules must have at least one action.")
+              .min(1, "Automations must have at least one action.")
               .optional()
               .describe(
                 "The full replacement list of actions. Use only when the user explicitly asks to change actions/outcomes. Omit for condition-only, name-only, or enabled-state-only edits; omitted actions are preserved. To remove one action, include every action that should remain and omit the action being removed. Empty action lists are invalid.",
@@ -295,7 +295,7 @@ export const updateRuleTool = ({
 
         return {
           success: false,
-          error: "Failed to update rule",
+          error: "Failed to update automation",
         };
       } finally {
         releaseNextUpdate();

@@ -60,7 +60,7 @@ ${cleanedPromptFile}
 
   if (!aiResponse.object) {
     logger.error("No rules found in AI response", { aiResponse });
-    throw new Error("No rules found in AI response");
+    throw new Error("No automations found in AI response");
   }
 
   const rules = aiResponse.object.rules;

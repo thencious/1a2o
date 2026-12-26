@@ -21,7 +21,7 @@ test("opens assistant tools from mail and returns to All Accounts", async ({
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Tools", exact: true })
-    .getByRole("link", { name: "Rules", exact: true })
+    .getByRole("link", { name: "Automation", exact: true })
     .click();
   await expect(page).toHaveURL(/\/automation/);
   await expect(

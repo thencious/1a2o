@@ -79,9 +79,7 @@ function ActionButton({
       title={label}
       className={cn(
         "flex h-9 items-center gap-2 px-2.5 sm:px-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap",
-        primary
-          ? "bg-blue-600 text-white hover:bg-blue-500"
-          : "text-foreground hover:bg-muted",
+        primary ? "workspace-primary" : "text-foreground hover:bg-muted",
         loading && "opacity-50 cursor-not-allowed",
       )}
     >
@@ -361,7 +359,7 @@ export function BulkActions({
 
           {/* Selected Senders List */}
           {selectedNewsletters.length > 0 && (
-            <div className="max-h-[300px] overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="max-h-[300px] overflow-y-auto rounded-lg border border-border">
               <div className="divide-y divide-gray-100 dark:divide-gray-800">
                 {selectedNewsletters.map((newsletter) => (
                   <div
@@ -426,7 +424,7 @@ export function BulkActions({
 
           {/* Selected Senders List */}
           {selectedNewsletters.length > 0 && (
-            <div className="max-h-[300px] overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="max-h-[300px] overflow-y-auto rounded-lg border border-border">
               <div className="divide-y divide-gray-100 dark:divide-gray-800">
                 {selectedNewsletters.map((newsletter) => (
                   <div

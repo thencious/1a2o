@@ -22,7 +22,7 @@ export function StepCustomRules({
           </IconCircle>
 
           <div className="text-center mt-4 max-w-lg mx-auto">
-            <PageHeading>Custom rules</PageHeading>
+            <PageHeading>Custom automations</PageHeading>
             <TypographyP className="mt-2 text-left">
               We've set up the basics, but that's just the beginning. Your AI
               assistant can handle any email workflow you'd give to a human.

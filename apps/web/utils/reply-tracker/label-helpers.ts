@@ -1,3 +1,4 @@
+import { removeMailLabelPeers } from "@/utils/automation/mail-label-groups";
 import type { EmailProvider, EmailLabel } from "@/utils/email/types";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
@@ -10,21 +11,18 @@ import { getRuleLabel } from "@/utils/rule/consts";
 import { labelMessageAndSync } from "@/utils/label.server";
 import { logReplyTrackerError } from "./error-logging";
 
-export type LabelIds = Record<
-  ConversationStatus,
-  {
-    labelId: string | null;
-    label: string | null;
-  }
->;
+import { replyLabelsFromRules, type LabelIds } from "./label-mapping";
+export type { LabelIds } from "./label-mapping";
 
-export async function removeConflictingThreadStatusLabels({
+// Provider-only installations have no editable workflow book. Adapt their
+// saved mappings at the boundary, then use the same safe label operation.
+export async function applyProviderLabelGroup({
   emailAccountId,
   threadId,
   systemType,
   provider,
-  dbLabels: providedDbLabels,
-  providerLabels: providedProviderLabels,
+  dbLabels,
+  providerLabels,
   logger,
 }: {
   emailAccountId: string;
@@ -34,93 +32,36 @@ export async function removeConflictingThreadStatusLabels({
   dbLabels?: LabelIds;
   providerLabels?: EmailLabel[];
   logger: Logger;
-}): Promise<boolean> {
-  const [dbLabels, providerLabels] = await fetchThreadStatusLabels({
-    emailAccountId,
-    provider,
-    dbLabels: providedDbLabels,
-    providerLabels: providedProviderLabels,
+}) {
+  const labels = dbLabels ?? (await getLabelsFromDb(emailAccountId));
+  const reference = (type: ConversationStatus) => ({
+    label: labels[type].label || getRuleLabel(type),
+    labelId: labels[type].labelId,
   });
-
-  const removeLabelIds: string[] = [];
-  const providerLabelIds = new Set(providerLabels.map((l) => l.id));
-
-  for (const type of CONVERSATION_STATUS_TYPES) {
-    if (type === systemType) continue;
-
-    let label = dbLabels[type as ConversationStatus];
-
-    // provider.getLabels() may omit hidden Gmail labels, so verify by ID before
-    // treating a DB label as stale.
-    if (label.labelId && !providerLabelIds.has(label.labelId)) {
-      const labelById = await provider.getLabelById(label.labelId);
-      if (labelById?.id) {
-        label = {
-          labelId: labelById.id,
-          label: labelById.name,
-        };
-      } else {
-        logger.warn("DB label ID not found in provider, looking up by name", {
-          type,
-          staleId: label.labelId,
-        });
-        label = { labelId: null, label: null };
-      }
-    }
-
-    if (!label.labelId && !label.label) {
-      const l =
-        providerLabels.find((l) => l.name === getRuleLabel(type)) ||
-        (await provider.getLabelByName(getRuleLabel(type)));
-      if (!l?.id) {
-        continue;
-      }
-      label = {
-        labelId: l.id,
-        label: l.name,
-      };
-    }
-    if (!label.labelId) {
-      continue;
-    }
-    removeLabelIds.push(label.labelId);
-  }
-
-  if (removeLabelIds.length === 0) {
-    logger.info("No conflicting labels to remove");
-    return true;
-  }
-
   try {
-    await provider.removeThreadLabels(threadId, removeLabelIds);
+    await removeMailLabelPeers({
+      provider,
+      threadId,
+      providerLabels,
+      winner: reference(systemType),
+      peers: (Object.keys(labels) as ConversationStatus[])
+        .filter((type) => type !== systemType)
+        .map(reference),
+    });
+    return true;
   } catch (error) {
     await logReplyTrackerError({
       logger,
       emailAccountId,
       scope: "label-helpers",
       message: "Failed to remove conflicting thread labels",
-      operation: "remove-conflicting-thread-status-labels",
+      operation: "remove-group-labels",
       error,
-      context: {
-        removeLabelCount: removeLabelIds.length,
-      },
     });
     return false;
   }
-
-  logger.info("Removed conflicting thread status labels", {
-    removedCount: removeLabelIds.length,
-  });
-  return true;
 }
 
-/**
- * Applies a thread status label to a message/thread.
- * 1. Removes other mutually exclusive thread status labels from the thread
- * 2. Adds the new label
- *
- * Used primarily for outbound reply tracking where we both remove and add.
- */
 export async function applyThreadStatusLabel({
   emailAccountId,
   threadId,
@@ -195,16 +136,18 @@ export async function applyThreadStatusLabel({
 
   // Sequential: Outlook rewrites the whole category list per message, so
   // overlapping writes to the same message conflict or lose a change.
-  const removedConflicts = await removeConflictingThreadStatusLabels({
-    emailAccountId,
-    threadId,
-    systemType,
-    provider,
-    dbLabels,
-    providerLabels,
-    logger,
-  });
   const addedTargetLabel = await addLabel();
+  const removedConflicts =
+    addedTargetLabel &&
+    (await applyProviderLabelGroup({
+      emailAccountId,
+      threadId,
+      systemType,
+      provider,
+      dbLabels,
+      providerLabels,
+      logger,
+    }));
 
   if (!removedConflicts || !addedTargetLabel) {
     logger.warn("Thread status label application completed with errors", {
@@ -234,25 +177,7 @@ export async function getLabelsFromDb(
     },
   });
 
-  const dbLabels: LabelIds = {
-    TO_REPLY: { labelId: null, label: null },
-    AWAITING_REPLY: { labelId: null, label: null },
-    FYI: { labelId: null, label: null },
-    ACTIONED: { labelId: null, label: null },
-  };
-
-  for (const rule of rules) {
-    if (!rule.systemType) continue;
-    const labelAction = rule.actions.find((a) => a.type === ActionType.LABEL);
-    if (labelAction?.labelId || labelAction?.label) {
-      dbLabels[rule.systemType as ConversationStatus] = {
-        labelId: labelAction.labelId,
-        label: labelAction.label,
-      };
-    }
-  }
-
-  return dbLabels;
+  return replyLabelsFromRules(rules);
 }
 
 async function fetchThreadStatusLabels({

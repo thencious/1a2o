@@ -1,3 +1,4 @@
+import { isolateHistory, undo, redo } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import {
   EditorSelection,
@@ -21,40 +22,19 @@ import { matchHighlight } from './highlight';
 import { treeGrowthEffect, treeProgressPlugin } from './tree-progress';
 import { readOnlyFacet } from './read-only';
 
-// GFM tables as a WYSIWYG block widget.
-//
-// Strategy: replace the entire Table node in the source with a block
-// Decoration.replace widget. The widget renders an HTML `<table>`
-// whose `<th>` / `<td>` cells are `contenteditable`. Editing flows
-// DOM → source: on every cell `input` event we re-serialize the
-// widget's DOM state to markdown and dispatch a single change that
-// replaces the table's current source range. Source → DOM is handled
-// by the StateField rebuilding a widget from the parsed tree, but
-// crucially our widget's `eq` is structure-only: same row/col count
-// returns true, so CM6 keeps the existing DOM across keystrokes and
-// the caret / focus survive.
-//
-// Tab / Shift-Tab move focus between cells. Tab past the last cell
-// appends a new row and focuses its first cell. Backspace/Delete
-// inside a cell uses browser default (per-char). Outside the widget
-// (at the table's atomic boundary), CM6's atomic-range handling
-// deletes the whole table as one unit — matching Obsidian's "table
-// is a unit" feel.
-//
-// Scope cuts deliberately left out of v1:
-//   - Column alignment (`:---`, `---:`, `:---:`) — parsed but dropped;
-//     all cells render left-aligned.
-//   - Rich content inside cells (markdown marks, links, etc.).
-//   - Context-menu operations (add/remove row/column, sort).
-//   - Multi-line cell content.
-// These are incremental, non-architectural adds; they can land later
-// without changing the widget's core shape.
-
-// ---- model / parse / serialize --------------------------------------
-
+// Table cells write through to the Markdown document. Keep focused DOM nodes
+// alive across edits, but still apply source changes such as undo and sorting.
+type Alignment = '' | 'left' | 'center' | 'right';
 interface TableModel {
   header: string[];
   rows: string[][];
+  alignments?: Alignment[];
+}
+const delimiter = { '': '---', left: ':---', center: ':---:', right: '---:' };
+
+function alignment(value: string): Alignment {
+  if (value.startsWith(':')) return value.endsWith(':') ? 'center' : 'left';
+  return value.endsWith(':') ? 'right' : '';
 }
 
 function collectCells(state: EditorState, rowNode: SyntaxNode): string[] {
@@ -113,7 +93,9 @@ function parseTable(state: EditorState, tableNode: SyntaxNode): TableModel | nul
   } while (cursor.nextSibling());
 
   if (header.length === 0) return null;
-  return { header, rows };
+  const separator = state.doc.line(state.doc.lineAt(tableNode.from).number + 1);
+  const alignments = splitRowCells(separator.text).map(alignment);
+  return { header, rows, alignments };
 }
 
 // Escape cell content so it can't break the row's GFM structure: an
@@ -129,7 +111,7 @@ export function serializeTable(model: TableModel): string {
   const columnCount = model.header.length;
   const lines: string[] = [];
   lines.push('| ' + model.header.map(escapeCell).join(' | ') + ' |');
-  lines.push('| ' + model.header.map(() => '---').join(' | ') + ' |');
+  lines.push('| ' + model.header.map((_, col) => delimiter[model.alignments?.[col] ?? '']).join(' | ') + ' |');
   for (const row of model.rows) {
     const padded: string[] = [];
     for (let c = 0; c < columnCount; c++) padded.push(escapeCell(row[c] ?? ''));
@@ -146,7 +128,9 @@ function readModelFromDom(wrap: HTMLElement): TableModel {
     (tr) =>
       Array.from(tr.querySelectorAll<HTMLElement>('td')).map(readCellSource),
   );
-  return { header, rows };
+  const alignments = Array.from(wrap.querySelectorAll<HTMLElement>('thead th'),
+    (cell) => cell.style.textAlign as Alignment);
+  return { header, rows, alignments };
 }
 
 // A cell's raw markdown lives in `dataset.raw` — the source of truth
@@ -657,19 +641,29 @@ class TableWidget extends WidgetType {
     super();
   }
 
-  // Structure-only equality. Typing in a cell produces a new
-  // TableWidget with the same dimensions but different cell contents.
-  // Returning true here means CM6 keeps the existing DOM instead of
-  // calling `toDOM` again — which is what lets the caret survive
-  // across the per-keystroke dispatch cycle.
-  //
-  // `readOnly` is part of the identity: cells are built editable or
-  // inert at `toDOM` time, so a reading-mode toggle must force a fresh
-  // DOM rather than reusing the stale (editable) one.
-  eq(other: TableWidget): boolean {
-    if (other.readOnly !== this.readOnly) return false;
-    if (other.model.header.length !== this.model.header.length) return false;
-    if (other.model.rows.length !== this.model.rows.length) return false;
+  updateDOM(wrap: HTMLElement, _view: EditorView, previous: this): boolean {
+    if (previous.readOnly !== this.readOnly ||
+        previous.model.header.length !== this.model.header.length ||
+        previous.model.rows.length !== this.model.rows.length) return false;
+    const rows = [this.model.header, ...this.model.rows];
+    const table = wrap.querySelector('table');
+    if (!table) return false;
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        const text = rows[row.rowIndex][cell.cellIndex] ?? '';
+        const align = this.model.alignments?.[cell.cellIndex] ?? '';
+        if (cell.style.textAlign !== align) cell.style.textAlign = align;
+        // While typing, the cell already has the new text and the exact caret.
+        if (escapeCell(readCellSource(cell)) === text) continue;
+        cell.dataset.raw = text;
+        const source = getCellSource(cell);
+        if (source) {
+          renderCellSourceDecorated(source);
+          if (source === document.activeElement) placeCaretAtEnd(source);
+        }
+        refreshCellPreview(cell);
+      }
+    }
     return true;
   }
 
@@ -678,7 +672,10 @@ class TableWidget extends WidgetType {
     wrap.className = 'cm-atomic-table';
 
     const table = document.createElement('table');
-    wrap.appendChild(table);
+    const grid = document.createElement('div');
+    grid.className = 'cm-atomic-table-grid';
+    grid.appendChild(table);
+    wrap.appendChild(grid);
 
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
@@ -698,7 +695,33 @@ class TableWidget extends WidgetType {
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
-
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        cell.style.textAlign = this.model.alignments?.[cell.cellIndex] ?? '';
+        const source = getCellSource(cell);
+        source?.setAttribute('aria-label', `${row.rowIndex ? 'Row ' + row.rowIndex : 'Header'}, column ${cell.cellIndex + 1}`);
+      }
+    }
+    if (!this.readOnly) {
+      for (const column of [true, false]) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.textContent = '+';
+        add.className = 'table-append';
+        add.title = column ? 'Add column' : 'Add row';
+        add.setAttribute('aria-label', add.title);
+        add.onmousedown = event => event.preventDefault();
+        add.onclick = () => {
+          const model = readModelFromDom(wrap);
+          if (column) model.header.push('');
+          else model.rows.push(model.header.map(() => ''));
+          dispatchModel(view, wrap, model, column
+            ? { row: 0, col: model.header.length - 1 }
+            : { row: model.rows.length, col: 0 });
+        };
+        grid.appendChild(add);
+      }
+    }
     return wrap;
   }
 
@@ -729,6 +752,7 @@ function makeCell(
   // edits — the editing listeners below are skipped entirely.
   source.contentEditable = readOnly ? 'false' : 'true';
   source.spellcheck = !readOnly;
+  if (!readOnly) source.setAttribute('role', 'textbox');
   // Decorated DOM on mount. Delimiters (`.cm-atomic-mark`) are
   // `display: none` by default — the caret can't navigate into them,
   // the reader sees a clean rendered view. When the caret enters a
@@ -795,22 +819,19 @@ function attachCellEditing(
   cell: HTMLElement,
   source: HTMLElement,
 ): void {
-  // Commit the cell's current DOM text to `dataset.raw`, re-render its
-  // decorated form (so marks the user just typed — e.g. a new `**` pair
-  // — decorate immediately), restore the caret across that rebuild, and
-  // push the change into the document.
+  let firstEdit = true;
   const commit = () => {
-    // textContent (not innerText) so `display: none` delimiters inside
-    // mark wraps are still captured — otherwise a cell containing
-    // `**bold**` would serialize to just `bold` on every keystroke.
-    const raw = (source.textContent ?? '').replace(/\s+/g, ' ').trim();
+    // Keep spaces in the active source. Trimming here eats the space between
+    // two words when each keystroke is followed by a render.
+    const raw = (source.textContent ?? '').replace(/[\r\n\u00a0]/g, ' ');
     cell.dataset.raw = raw;
     const offset = getCaretCharOffset(source);
     renderCellSourceDecorated(source);
     if (offset != null) setCaretCharOffset(source, offset);
     updateActiveMarkForSource(source);
     refreshCellPreview(cell);
-    dispatchModelFromDom(view, cell);
+    const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
+    if (wrap && dispatchModel(view, wrap, readModelFromDom(wrap), undefined, firstEdit)) firstEdit = false;
   };
 
   // IME / dead-key composition. `commit` rebuilds the contenteditable
@@ -831,16 +852,28 @@ function attachCellEditing(
     commit();
   });
 
-  // Paste: drop clipboard content in as a single line of plain text.
-  // Without this, pasted rich HTML, newlines, or pipes land in the cell
-  // verbatim; newlines and `|` corrupt the row. We flatten whitespace
-  // and strip markup here, and `escapeCell` neutralizes any literal `|`
-  // on serialize.
   source.addEventListener('paste', (event) => {
     event.preventDefault();
-    const text = (event.clipboardData?.getData('text/plain') ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    event.stopPropagation();
+    const clipboard = event.clipboardData?.getData('text/plain') ?? '';
+    if (!clipboard) return;
+    const grid = clipboardRows(clipboard);
+    if (grid.length > 1 || grid[0].length > 1) {
+      const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
+      if (!wrap) return;
+      const model = readModelFromDom(wrap);
+      const row = cellRowIndex(cell) + 1, col = cellColIndex(cell);
+      const width = grid.reduce((n, parts) => Math.max(n, col + parts.length), model.header.length);
+      while (model.header.length < width) model.header.push('');
+      while (model.rows.length < row + grid.length - 1) model.rows.push([]);
+      const rows = [model.header, ...model.rows];
+      grid.forEach((parts, y) => parts.forEach((value, x) => {
+        rows[row + y][col + x] = value;
+      }));
+      dispatchModel(view, wrap, model, { row, col });
+      return;
+    }
+    const text = grid[0][0];
     const sel = source.ownerDocument.defaultView?.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
@@ -856,7 +889,10 @@ function attachCellEditing(
   // three ways the caret can land in a new mark without firing an
   // input event (click-to-place, arrow-key nav, tab-into-cell). The
   // update is idempotent — redundant calls cost nothing.
-  source.addEventListener('focus', () => updateActiveMarkForSource(source));
+  source.addEventListener('focus', () => {
+    firstEdit = true;
+    updateActiveMarkForSource(source);
+  });
   source.addEventListener('mouseup', () => updateActiveMarkForSource(source));
   source.addEventListener('keyup', () => updateActiveMarkForSource(source));
 
@@ -865,13 +901,33 @@ function attachCellEditing(
   source.addEventListener('blur', () => clearActiveMarksInSource(source));
 
   source.addEventListener('keydown', (event) => {
-    // Enter mirrors Tab — advance to the next cell (appending a row past
-    // the last one) instead of inserting a line break a single-line cell
-    // can't represent. Shift reverses direction for both.
-    if (event.key === 'Tab' || event.key === 'Enter') {
+    if (composing || event.isComposing) return;
+    const key = event.key;
+    const mod = event.ctrlKey || event.metaKey;
+    const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
+    if (!wrap) return;
+    const consume = () => {
       event.preventDefault();
       event.stopPropagation();
-      moveCellFocus(view, cell, event.shiftKey ? -1 : 1);
+    };
+    if (mod && !event.altKey && ['z', 'y'].includes(key.toLowerCase())) {
+      consume();
+      const command = event.shiftKey || key.toLowerCase() === 'y' ? redo : undo;
+      command(view);
+      if (!source.isConnected) view.focus();
+      return;
+    }
+    if (key === 'Escape' || (key === 'Enter' && mod)) {
+      consume();
+      leaveTable(view, wrap, false);
+      return;
+    }
+    if (key === 'Tab' || key === 'Enter' || key === 'ArrowDown' || key === 'ArrowUp') {
+      consume();
+      const backwards = key === 'ArrowUp' || (event.shiftKey && key !== 'ArrowDown');
+      const columns = cell.parentElement!.childElementCount;
+      const step = key === 'Tab' ? 1 : columns;
+      moveCellFocus(view, cell, backwards ? -step : step, key === 'Enter' || key === 'Tab');
     }
   });
 
@@ -920,255 +976,248 @@ function cellColIndex(cell: HTMLElement): number {
   return Array.from(tr.querySelectorAll<HTMLElement>('th, td')).indexOf(cell);
 }
 
+// Cell positions include the header at row zero, like HTMLTableRowElement.rowIndex.
+type TablePosition = { row: number; col: number };
+
+export function clipboardRows(text: string): string[][] {
+  const rows: string[][] = [[]];
+  const data = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  let value = '', quoted = false;
+  for (let i = 0; i < data.length; i++) {
+    const ch = data[i];
+    if (ch === '"' && quoted) {
+      if (data[i + 1] === '"') {
+        value += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"' && !value && data.includes('\t') && data.indexOf('"', i + 1) >= 0) {
+      quoted = true;
+    } else if (!quoted && (ch === '\t' || ch === '\n')) {
+      rows[rows.length - 1].push(value);
+      if (ch === '\n') rows.push([]);
+      value = '';
+    } else value += ch === '\n' ? ' ' : ch;
+  }
+  rows[rows.length - 1].push(value);
+  return rows;
+}
+
+function focusAt(view: EditorView, from: number, { row, col }: TablePosition) {
+  const doc = view.state.doc;
+  const focus = () => {
+    if (doc !== view.state.doc || view.state.facet(readOnlyFacet)) return;
+    for (const wrap of view.dom.querySelectorAll<HTMLElement>('.cm-atomic-table')) {
+      if (view.posAtDOM(wrap) !== from) continue;
+      const cell = wrap.querySelector('table')?.rows[row]?.cells[col];
+      const source = cell && getCellSource(cell);
+      if (!source) return;
+      source.focus({ preventScroll: true });
+      placeCaretAtEnd(source);
+      cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return true;
+    }
+  };
+  if (!focus()) requestAnimationFrame(focus);
+}
+
+export function insertTable(view: EditorView, rows: string[][], sourceMode: boolean) {
+  const { state } = view;
+  if (state.facet(readOnlyFacet)) return;
+  const line = state.doc.lineAt(state.selection.main.to);
+  const width = rows.reduce((size, row) => Math.max(size, row.length), 1);
+  const header = Array.from({ length: width }, (_, i) => rows[0][i] ?? '');
+  const table = serializeTable({ header, rows: rows.slice(1) });
+  const from = line.to;
+  // Keep prose and the note title outside the table, and leave a caret stop
+  // below it even when the table is the last block in the document.
+  const before = line.text.trim() ? '\n\n' : from ? '\n' : '';
+  const after = from === state.doc.length ? '\n\n' : '\n';
+  const start = from + before.length;
+  view.dispatch({
+    changes: { from, insert: before + table + after },
+    selection: { anchor: sourceMode ? start + 2 : start + table.length + 1 },
+    scrollIntoView: true,
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.table',
+  });
+  if (sourceMode) view.focus();
+  else focusAt(view, start, { row: 0, col: 0 });
+}
+
 function dispatchModel(
   view: EditorView,
   wrap: HTMLElement,
-  nextModel: TableModel,
-): void {
-  // A menu can outlive the editable widget that created it when the
-  // host toggles reading mode. Guard before touching its now-detached
-  // DOM so a stale menu action cannot mutate a read-only document (or
-  // make posAtDOM throw on the detached table wrapper).
-  if (view.state.facet(readOnlyFacet)) return;
+  model: TableModel,
+  focus?: TablePosition,
+  firstEdit = false,
+): boolean {
+  if (view.state.facet(readOnlyFacet) || !view.dom.contains(wrap)) return false;
   const range = findCurrentTableRange(view, wrap);
-  if (!range) return;
-  const next = serializeTable(nextModel);
+  if (!range) return false;
+  const insert = serializeTable(model);
+  if (view.state.sliceDoc(range.from, range.to) === insert) return false;
   view.dispatch({
-    changes: { from: range.from, to: range.to, insert: next },
+    changes: { ...range, insert },
+    annotations: focus ? isolateHistory.of('full') : firstEdit ? isolateHistory.of('before') : [],
+    userEvent: focus ? 'input.table' : 'input.type',
   });
+  if (focus) focusAt(view, range.from, focus);
+  return true;
 }
 
-function openCellMenu(
+function leaveTable(view: EditorView, wrap: HTMLElement, before: boolean) {
+  const range = findCurrentTableRange(view, wrap);
+  if (!range) return;
+  const at = before ? range.from : range.to;
+  const boundary = before ? at === 0 : at === view.state.doc.length;
+  view.dispatch({
+    changes: boundary ? { from: at, insert: '\n' } : undefined,
+    selection: { anchor: before ? Math.max(0, at - 1) : at + 1 },
+    scrollIntoView: true,
+  });
+  view.focus();
+}
+
+function moveCellFocus(view: EditorView, cell: HTMLElement, step: number, extend: boolean) {
+  const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
+  if (!wrap) return;
+  const cells = getAllCells(wrap);
+  const next = cells.indexOf(cell) + step;
+  if (next < 0 || (next >= cells.length && !extend)) {
+    leaveTable(view, wrap, next < 0);
+  } else if (next >= cells.length) {
+    const model = readModelFromDom(wrap);
+    model.rows.push(model.header.map(() => ''));
+    dispatchModel(view, wrap, model, { row: model.rows.length, col: next - cells.length });
+  } else {
+    const source = getCellSource(cells[next]);
+    source?.focus();
+    if (source) placeCaretAtEnd(source);
+  }
+}
+
+export function openCellMenu(
   view: EditorView,
   cell: HTMLElement,
   x: number,
   y: number,
 ): void {
   const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
-  if (!wrap) return;
-  const isHeader = cell.tagName === 'TH';
-  const row = cellRowIndex(cell);
+  if (!wrap || view.state.facet(readOnlyFacet)) return;
+  const row = cellRowIndex(cell) + 1;
   const col = cellColIndex(cell);
-
   const menu = document.createElement('div');
   menu.className = 'cm-atomic-table-menu';
-  menu.style.left = `${x}px`;
-  menu.style.top = `${y}px`;
+  menu.setAttribute('popover', 'auto');
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Table options');
 
-  type MenuItem = { label: string; action: () => void } | 'separator';
-  const items: MenuItem[] = [];
+  const item = (label: string, action: () => void, disabled = false) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.className = 'cm-atomic-table-menu-item';
+    button.textContent = label;
+    button.disabled = disabled;
+    button.onclick = () => {
+      menu.hidePopover();
+      if (view.dom.contains(wrap)) action();
+    };
+    menu.appendChild(button);
+    return button;
+  };
+  const separator = () => {
+    const line = document.createElement('div');
+    line.className = 'cm-atomic-table-menu-sep';
+    menu.appendChild(line);
+  };
+  const edit = (mutate: (model: TableModel, target: TablePosition) => void) => {
+    const model = readModelFromDom(wrap);
+    const target = { row, col };
+    mutate(model, target);
+    if (!dispatchModel(view, wrap, model, target)) getCellSource(cell)?.focus();
+  };
 
-  if (!isHeader) {
-    items.push({
-      label: 'Insert row above',
-      action: () => {
-        const m = readModelFromDom(wrap);
-        m.rows.splice(row, 0, m.header.map(() => ''));
-        dispatchModel(view, wrap, m);
-      },
-    });
-    items.push({
-      label: 'Insert row below',
-      action: () => {
-        const m = readModelFromDom(wrap);
-        m.rows.splice(row + 1, 0, m.header.map(() => ''));
-        dispatchModel(view, wrap, m);
-      },
-    });
-    items.push({
-      label: 'Delete row',
-      action: () => {
-        const m = readModelFromDom(wrap);
-        if (row >= 0 && row < m.rows.length) m.rows.splice(row, 1);
-        dispatchModel(view, wrap, m);
-      },
-    });
-    items.push('separator');
+  const align = document.createElement('div');
+  align.className = 'cm-atomic-table-align';
+  menu.appendChild(align);
+  for (const side of ['left', 'center', 'right'] as const) {
+    const button = item('Align ' + side, () => edit(m => { m.alignments![col] = side; }));
+    button.setAttribute('aria-label', button.textContent!);
+    button.title = button.textContent!;
+    button.textContent = side[0].toUpperCase() + side.slice(1);
+    button.setAttribute('aria-checked', String((cell.style.textAlign || 'left') === side));
+    button.setAttribute('role', 'menuitemradio');
+    align.appendChild(button);
   }
-
-  items.push({
-    label: 'Insert column left',
-    action: () => {
-      const m = readModelFromDom(wrap);
-      m.header.splice(col, 0, '');
-      for (const r of m.rows) r.splice(col, 0, '');
-      dispatchModel(view, wrap, m);
-    },
+  separator();
+  const addRow = (index: number) => edit((m, target) => {
+    m.rows.splice(index, 0, m.header.map(() => ''));
+    target.row = index + 1;
   });
-  items.push({
-    label: 'Insert column right',
-    action: () => {
-      const m = readModelFromDom(wrap);
-      m.header.splice(col + 1, 0, '');
-      for (const r of m.rows) r.splice(col + 1, 0, '');
-      dispatchModel(view, wrap, m);
-    },
-  });
-  items.push({
-    label: 'Delete column',
-    action: () => {
-      const m = readModelFromDom(wrap);
-      // Guard: don't leave the table with zero columns — lezer
-      // wouldn't re-parse that as a Table and the widget would
-      // vanish mid-edit. Keeping the last column as the floor.
-      if (m.header.length <= 1 || col < 0) return;
-      m.header.splice(col, 1);
-      for (const r of m.rows) r.splice(col, 1);
-      dispatchModel(view, wrap, m);
-    },
-  });
-
-  let dismissed = false;
-  const dismiss = () => {
-    if (dismissed) return;
-    dismissed = true;
-    menu.remove();
-    document.removeEventListener('mousedown', onDocDown, true);
-    document.removeEventListener('keydown', onDocKey, true);
-  };
-  const onDocDown = (event: MouseEvent) => {
-    if (event.target instanceof Node && menu.contains(event.target)) return;
-    dismiss();
-  };
-  const onDocKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') dismiss();
-  };
-
-  for (const item of items) {
-    if (item === 'separator') {
-      const sep = document.createElement('div');
-      sep.className = 'cm-atomic-table-menu-sep';
-      menu.appendChild(sep);
-      continue;
+  if (row) item('Insert row above', () => addRow(row - 1));
+  item('Insert row below', () => addRow(row));
+  if (row) item('Delete row', () => edit((m, target) => {
+    m.rows.splice(row - 1, 1);
+    target.row = Math.min(row, m.rows.length);
+  }));
+  separator();
+  const column = (index: number, remove = false) => edit((m, target) => {
+    for (const cells of [m.header, ...m.rows, m.alignments!]) {
+      if (remove) cells.splice(index, 1);
+      else cells.splice(index, 0, '');
     }
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'cm-atomic-table-menu-item';
-    btn.textContent = item.label;
-    btn.addEventListener('click', () => {
-      item.action();
-      dismiss();
+    target.col = Math.min(index, m.header.length - 1);
+  });
+  item('Insert column left', () => column(col));
+  item('Insert column right', () => column(col + 1));
+  item('Delete column', () => column(col, true), cell.parentElement!.childElementCount === 1);
+  if (wrap.querySelectorAll('tbody tr').length > 1) {
+    separator();
+    for (const order of [1, -1]) {
+      item(order === 1 ? 'Sort ascending' : 'Sort descending', () => edit((m, target) => {
+        const selected = m.rows[row - 1];
+        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        m.rows.sort((a, b) => order * collator.compare(a[col], b[col]));
+        target.row = m.rows.indexOf(selected) + 1;
+      }));
+    }
+  }
+  separator();
+  const remove = item('Delete table', () => {
+    const range = findCurrentTableRange(view, wrap);
+    if (!range) return;
+    view.dispatch({
+      changes: { ...range, insert: '' },
+      selection: { anchor: range.from },
+      annotations: isolateHistory.of('full'),
+      userEvent: 'delete.table',
     });
-    menu.appendChild(btn);
-  }
-
-  document.body.appendChild(menu);
-
-  // Clip the menu inside the viewport if it overflows.
-  const rect = menu.getBoundingClientRect();
-  if (rect.right > window.innerWidth) {
-    menu.style.left = `${Math.max(4, window.innerWidth - rect.width - 4)}px`;
-  }
-  if (rect.bottom > window.innerHeight) {
-    menu.style.top = `${Math.max(4, window.innerHeight - rect.height - 4)}px`;
-  }
-
-  // Deferred listener attach so the current contextmenu→document
-  // mousedown cycle doesn't immediately dismiss us.
-  setTimeout(() => {
-    if (dismissed) return;
-    document.addEventListener('mousedown', onDocDown, true);
-    document.addEventListener('keydown', onDocKey, true);
-  }, 0);
-}
-
-function dispatchModelFromDom(view: EditorView, cell: HTMLElement): void {
-  if (view.state.facet(readOnlyFacet)) return;
-  const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
-  if (!wrap) return;
-  const range = findCurrentTableRange(view, wrap);
-  if (!range) return;
-
-  const model = readModelFromDom(wrap);
-  const next = serializeTable(model);
-  // Guard against no-op dispatches.
-  if (view.state.sliceDoc(range.from, range.to) === next) return;
-
-  view.dispatch({
-    changes: { from: range.from, to: range.to, insert: next },
-    // Tag as typing so CM6's history coalesces consecutive cell edits
-    // into one undo group instead of one step per keystroke (each of
-    // which rewrites the whole table range).
-    annotations: Transaction.userEvent.of('input.type'),
+    view.focus();
   });
-}
-
-function moveCellFocus(view: EditorView, cell: HTMLElement, dir: 1 | -1): void {
-  const wrap = cell.closest<HTMLElement>('.cm-atomic-table');
-  if (!wrap) return;
-  const cells = getAllCells(wrap);
-  const idx = cells.indexOf(cell);
-  if (idx < 0) return;
-
-  const next = idx + dir;
-  if (next < 0) {
-    // Shift-Tab from the first cell — blur the source; let the
-    // browser decide where focus goes next (probably the previous
-    // focusable element on the page). CM6 keeps its own selection
-    // where it was.
-    getCellSource(cell)?.blur();
-    return;
-  }
-  if (next >= cells.length) {
-    // Tab past the last cell — append a new empty row and focus its
-    // first cell. We dispatch through the same path as a cell edit,
-    // then grab the new first cell after the DOM reconciles.
-    appendRow(view, wrap);
-    return;
-  }
-  const source = getCellSource(cells[next]);
-  if (!source) return;
-  source.focus();
-  placeCaretAtEnd(source);
-}
-
-function appendRow(view: EditorView, wrap: HTMLElement): void {
-  if (view.state.facet(readOnlyFacet)) return;
-  const range = findCurrentTableRange(view, wrap);
-  if (!range) return;
-  const model = readModelFromDom(wrap);
-  model.rows.push(model.header.map(() => ''));
-  const next = serializeTable(model);
-  view.dispatch({
-    changes: { from: range.from, to: range.to, insert: next },
+  remove.classList.add('danger');
+  wrap.appendChild(menu);
+  menu.addEventListener('toggle', event => {
+    if ((event as ToggleEvent).newState === 'closed') menu.remove();
   });
-
-  // Adding a row changes the widget's row count, so `eq` returns
-  // false and CM6 rebuilds the widget DOM. The old `wrap` reference
-  // is now detached. Wait for the paint that attaches the new DOM,
-  // then look up the fresh widget by position and focus its new
-  // last-row cell. Double-rAF because the first rAF only guarantees
-  // CM6 has processed the dispatch; the second ensures the layout
-  // has painted so focus commands don't get lost.
-  const { from } = range;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (view.state.facet(readOnlyFacet)) return;
-      const tables = Array.from(
-        view.dom.querySelectorAll<HTMLElement>('.cm-atomic-table'),
-      );
-      let target: HTMLElement | null = null;
-      for (const el of tables) {
-        try {
-          if (view.posAtDOM(el) === from) {
-            target = el;
-            break;
-          }
-        } catch {
-          // posAtDOM can throw on detached/transitional DOM nodes
-          // — skip and keep looking.
-        }
-      }
-      if (!target) return;
-      const rows = target.querySelectorAll<HTMLElement>('tbody tr');
-      const newRow = rows[rows.length - 1];
-      const firstCell = newRow?.querySelector<HTMLElement>('td');
-      const firstSource = firstCell ? getCellSource(firstCell) : null;
-      if (!firstSource) return;
-      firstSource.focus();
-      placeCaretAtEnd(firstSource);
-    });
+  menu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.hidePopover();
+      getCellSource(cell)?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+    options[(options.indexOf(document.activeElement as HTMLButtonElement) + options.length + step) % options.length].focus();
   });
+  menu.showPopover();
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 6)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 6)) + 'px';
+  menu.querySelector('button')?.focus({ preventScroll: true });
 }
 
 // Backspace at the line immediately after a table normally deletes

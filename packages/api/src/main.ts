@@ -125,11 +125,11 @@ function addOpenApiCommand() {
 }
 
 function addRuleCommands() {
-  const rules = program.command("rules").description("Manage automation rules");
+  const rules = program.command("rules").description("Manage automations");
 
   rules
     .command("list")
-    .description("List rules for the scoped inbox account")
+    .description("List automations for the scoped inbox account")
     .option("--json", "Print JSON output")
     .action(async (options) => {
       const client = createClient(program.optsWithGlobals() as ProgramOptions);
@@ -145,7 +145,7 @@ function addRuleCommands() {
 
   rules
     .command("get <id>")
-    .description("Get a rule by ID")
+    .description("Get an automation by ID")
     .option("--json", "Print JSON output")
     .action(async (id: string, options) => {
       const client = createClient(program.optsWithGlobals() as ProgramOptions);
@@ -161,7 +161,7 @@ function addRuleCommands() {
 
   rules
     .command("create")
-    .description("Create a rule from a JSON file or stdin")
+    .description("Create an automation from a JSON file or stdin")
     .requiredOption("-f, --file <path>", "Path to JSON file, or - for stdin")
     .option("--json", "Print JSON output")
     .action(async (options) => {
@@ -177,12 +177,12 @@ function addRuleCommands() {
         return;
       }
 
-      process.stdout.write(`Created rule ${response.rule.id}\n`);
+      process.stdout.write(`Created automation ${response.rule.id}\n`);
     });
 
   rules
     .command("update <id>")
-    .description("Replace a rule from a JSON file or stdin")
+    .description("Replace an automation from a JSON file or stdin")
     .requiredOption("-f, --file <path>", "Path to JSON file, or - for stdin")
     .option("--json", "Print JSON output")
     .action(async (id: string, options) => {
@@ -199,19 +199,19 @@ function addRuleCommands() {
       }
 
       if (!response.rule) {
-        throw new Error(`Updated rule ${id} could not be reloaded`);
+        throw new Error(`Updated automation ${id} could not be reloaded`);
       }
 
-      process.stdout.write(`Updated rule ${response.rule.id}\n`);
+      process.stdout.write(`Updated automation ${response.rule.id}\n`);
     });
 
   rules
     .command("delete <id>")
-    .description("Delete a rule by ID")
+    .description("Delete an automation by ID")
     .action(async (id: string) => {
       const client = createClient(program.optsWithGlobals() as ProgramOptions);
       await client.delete(`/rules/${id}`);
-      process.stdout.write(`Deleted rule ${id}\n`);
+      process.stdout.write(`Deleted automation ${id}\n`);
     });
 }
 

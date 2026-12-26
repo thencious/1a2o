@@ -3,18 +3,21 @@ import type { ModelChoice } from "./agent-schedules";
 
 import {
   ArrowUp,
+  History,
   Paperclip,
   Settings2,
   X,
   ListEnd,
-  Quote,
   Pencil,
   Trash2,
 } from "lucide-react";
 import {
+  memo,
   useCallback,
   useId,
+  useMemo,
   useEffect,
+  useLayoutEffect,
   useSyncExternalStore,
   useRef,
   useState,
@@ -42,6 +45,7 @@ import { command as panelCommand } from "./agent-command";
 import { useSWRConfig } from "swr";
 import type { ThreadComposer, Draft, Attachment } from "./thread-composer";
 import { CodexVoice } from "./CodexVoice";
+import { TranscriptQuote } from "./TranscriptQuote";
 import { VisualAttachment } from "./VisualAttachment";
 
 type Model = {
@@ -55,6 +59,7 @@ type Model = {
 type Rpc = <T>(type: string, payload?: object) => Promise<T>;
 type Props = {
   threadId: string;
+  onRename: (id: string, title: string) => void;
   composer: ThreadComposer;
   onModel?: (selection: ModelChoice) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -70,15 +75,14 @@ type Props = {
   prediction: string;
   usage: string;
   settings: { model: string; effort: string; cwd: string };
-  turns: { items: CodexItem[] }[];
+  getTurns: () => { items: CodexItem[] }[];
   rpc: Rpc;
-  quote: string;
-  clearQuote: () => void;
+  transcript: RefObject<HTMLDivElement | null>;
   onError: (message: string) => void;
 };
 // Retrieval is only needed for /speak or ArrowUp. Keep typing independent of history size.
 function latestMessageText(
-  turns: Props["turns"],
+  turns: ReturnType<Props["getTurns"]>,
   role: "userMessage" | "agentMessage",
 ) {
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -124,8 +128,18 @@ const iconButton =
 const textButton = "rounded px-2 py-1 text-left text-xs hover:bg-muted";
 const blank: Draft = { text: "", files: [] };
 
-export function CodexComposer({
+// Ordinary keystrokes don't change any controls. Only track the parts of
+// the prompt that affect suggestions and whether sending is available.
+function promptMode(text: string) {
+  if (!text) return "empty";
+  if (!text.trim()) return "whitespace";
+  if (/^\/[\w-]*$/.test(text)) return text;
+  return text.match(/(?:^|\s)([@$][^\s@$]*)$/)?.[1] ?? "writing";
+}
+
+export const CodexComposer = memo(function CodexComposer({
   threadId,
+  onRename,
   composer,
   inputRef: field,
   dropVersion,
@@ -141,10 +155,9 @@ export function CodexComposer({
   usage,
   settings,
   onModel,
-  turns,
+  getTurns,
   rpc,
-  quote,
-  clearQuote,
+  transcript,
   onError,
 }: Props) {
   const { mutate } = useSWRConfig();
@@ -154,7 +167,27 @@ export function CodexComposer({
     composer.snapshot,
     composer.snapshot,
   );
-  const { setDraft, setComposer, setQueue, setPaused } = composer;
+  const { setDraft, setQueue, setPaused } = composer;
+  const [inputMode, setInputMode] = useState(() => promptMode(draft.text));
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (input && input.value !== draft.text) input.value = draft.text;
+    setInputMode(promptMode(draft.text));
+  }, [draft, field]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const flush = () => composer.flushInput();
+    const onVisibility = () => {
+      if (document.hidden) flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
+  }, [active, composer]);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
   const [approvalPolicy, setApprovalPolicy] = useState("");
@@ -163,7 +196,7 @@ export function CodexComposer({
   const [mode, setMode] = useState<"plan" | "default" | undefined>();
   const [models, setModels] = useState<Model[]>([]);
   const [section, setSection] = useState<
-    "settings" | "attach" | "sketch" | "apps" | "create" | null
+    "drafts" | "settings" | "attach" | "sketch" | "apps" | "create" | null
   >(null);
   const [predict, setPredict] = useState(() => {
     try {
@@ -190,6 +223,20 @@ export function CodexComposer({
   const [selector, setSelector] = useState<"model" | "reasoning" | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice || !noticeRef.current) return;
+    const fade = noticeRef.current.animate([{ opacity: 1 }, { opacity: 0 }], {
+      delay: 2000,
+      duration: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : 180,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    fade.onfinish = () => setNotice("");
+    return () => fade.cancel();
+  }, [notice]);
   const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [resources, setResources] = useState<Attachment[]>([]);
@@ -208,27 +255,97 @@ export function CodexComposer({
     if (selectedModel && selectedEffort)
       onModel?.({ model: selectedModel, effort: selectedEffort });
   }, [selectedModel, selectedEffort, onModel]);
-  function changeModel(value: string) {
+  const changeModel = useCallback((value: string) => {
     setModel(value);
     setEffort("");
     setTier("");
-  }
-  const effortOptions =
-    catalog?.supportedReasoningEfforts.map((item) => item.reasoningEffort) ??
-    [];
-  const match = !dismissed && draft.text.match(/(?:^|\s)([@$])([^\s@$]*)$/);
-  const symbol = match ? match[1] : "";
-  const query = match ? match[2] : "";
-  const slash = !dismissed && /^\/[\w-]*$/.test(draft.text);
+  }, []);
+  const shortcutModels = useMemo(
+    () =>
+      models.map((item) => ({
+        id: item.model,
+        reasoningLevels: item.supportedReasoningEfforts.map((level) => ({
+          effort: level.reasoningEffort,
+        })),
+      })),
+    [models],
+  );
+  // The select menus register all their options, even while closed. Typing
+  // a prompt shouldn't rebuild either menu.
+  const selectors = useMemo(() => {
+    const effortOptions =
+      catalog?.supportedReasoningEfforts.map((item) => item.reasoningEffort) ??
+      [];
+    return (
+      <div className={styles.selectors}>
+        <Select
+          open={selector === "model"}
+          onOpenChange={(open) => setSelector(open ? "model" : null)}
+          value={selectedModel || undefined}
+          onValueChange={changeModel}
+        >
+          <SelectTrigger
+            aria-label="Codex model"
+            title="Model (Ctrl+Shift+↑/↓)"
+            aria-keyshortcuts="Control+Shift+ArrowUp Control+Shift+ArrowDown"
+            className={styles.selector}
+          >
+            <SelectValue placeholder="Model">
+              {catalog?.displayName || selectedModel || "Model"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent side="top" align="start">
+            {models.map((m) => (
+              <SelectItem key={m.model} value={m.model}>
+                {m.displayName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          open={selector === "reasoning"}
+          onOpenChange={(open) => setSelector(open ? "reasoning" : null)}
+          value={selectedEffort || undefined}
+          onValueChange={setEffort}
+        >
+          <SelectTrigger
+            aria-label="Reasoning effort"
+            title="Thinking level (Shift+↑/↓)"
+            aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown"
+            className={styles.selector}
+          >
+            <SelectValue placeholder="Thinking">
+              {selectedEffort || "Thinking"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent side="top" align="start">
+            {effortOptions.map((value) => (
+              <SelectItem key={value} value={value}>
+                {value}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  }, [catalog, changeModel, models, selectedEffort, selectedModel, selector]);
+  const symbol =
+    !dismissed && (inputMode.startsWith("@") || inputMode.startsWith("$"))
+      ? inputMode[0]
+      : "";
+  const query = symbol ? inputMode.slice(1) : "";
+  const slash = !dismissed && inputMode.startsWith("/");
+  const hasContent =
+    !!draft.files.length ||
+    (inputMode !== "empty" && inputMode !== "whitespace");
   const choices = slash
     ? commands
-        .filter((name) => name.startsWith(draft.text.slice(1)))
+        .filter((name) => name.startsWith(inputMode.slice(1)))
         .map((name) => `/${name}`)
-    : resources.map((file) => file.name);
+    : symbol
+      ? resources.map((file) => file.name)
+      : [];
   const selection = Math.min(highlight, choices.length - 1);
-  useEffect(() => {
-    if (active) field.current?.focus({ preventScroll: true });
-  }, [active, field]);
   useEffect(() => {
     if (!connected || !active) return;
     let current = true;
@@ -312,21 +429,17 @@ export function CodexComposer({
     };
   }, [symbol, query, connected, rpc, onError, threadId]);
   function edit(text: string) {
+    setNotice("");
     setDraft((d) => ({ ...d, text }));
     setDismissed(false);
     setHighlight(0);
   }
   function insert(before: string, after = "", fallback = "") {
-    const start = field.current?.selectionStart ?? draft.text.length;
+    const { text } = composer.flushInput();
+    const start = field.current?.selectionStart ?? text.length;
     const end = field.current?.selectionEnd ?? start;
-    const selected = draft.text.slice(start, end) || fallback;
-    edit(
-      draft.text.slice(0, start) +
-        before +
-        selected +
-        after +
-        draft.text.slice(end),
-    );
+    const selected = text.slice(start, end) || fallback;
+    edit(text.slice(0, start) + before + selected + after + text.slice(end));
     requestAnimationFrame(() => {
       field.current?.focus();
       field.current?.setSelectionRange(
@@ -439,13 +552,17 @@ export function CodexComposer({
     setPaused,
   ]);
   function enqueue() {
-    if (!draft.text.trim() && !draft.files.length) return;
-    setQueue((q) => [...q, draft]);
+    const current = composer.flushInput();
+    if (!current.text.trim() && !current.files.length) return;
+    setQueue((q) => [...q, current]);
     setDraft(blank);
   }
   async function command(name: string, args = "") {
     setDismissed(true);
     setNotice("");
+    const submitted = composer.flushInput();
+    // A new title or panel is its own confirmation.
+    let message = "";
     if (name === "model" || name === "reasoning") setSelector(name);
     else if (name === "permissions") setSection("settings");
     else if (name === "create") setSection("create");
@@ -510,7 +627,7 @@ export function CodexComposer({
           secondary?: { usedPercent: number };
         };
       }>("usage");
-      setNotice(
+      message =
         [
           result.rateLimits.primary &&
             "Primary window " +
@@ -522,19 +639,18 @@ export function CodexComposer({
               "% used",
         ]
           .filter(Boolean)
-          .join(" / ") || "No quota data returned.",
-      );
+          .join(" / ") || "No quota data returned.";
     } else if (name === "review") {
       await rpc("review");
-      setNotice("Code review started.");
+      message = "Review started";
     } else if (name === "rename") {
       if (!args) {
         edit("/rename ");
         return;
       }
-      await rpc("rename", { name: args });
-      await mutate("/api/user/agents/metadata");
-      setNotice("Conversation renamed.");
+      const title = Array.from(args.trim()).slice(0, 200).join("");
+      await rpc("rename", { name: title });
+      onRename(threadId, title);
     } else if (name === "fast") {
       const fast = catalog?.serviceTiers?.find((t) =>
         /fast/i.test(`${t.id} ${t.name}`),
@@ -546,9 +662,9 @@ export function CodexComposer({
       const { goal } = await rpc<{
         goal?: { objective: string; status: string };
       }>(name);
-      setNotice(
-        goal ? `${goal.status} \u00b7 ${goal.objective}` : "No active goal.",
-      );
+      if (!goal) message = "No active goal.";
+      else if (name === "goals") message = `${goal.status} · ${goal.objective}`;
+      else message = `Goal ${goal.status}`;
     } else if (name === "fork" || name === "side" || name === "new") {
       const thread =
         name === "new"
@@ -568,11 +684,6 @@ export function CodexComposer({
         throw e;
       }
       await mutate("/api/user/agents");
-      setNotice(
-        name === "new"
-          ? "Opened a new agent panel."
-          : "Opened a separate conversation in another agent panel.",
-      );
     } else if (name === "attach") picker.current?.click();
     else if (name === "files" || name === "skills") {
       edit(name === "files" ? "@" : "$");
@@ -580,21 +691,19 @@ export function CodexComposer({
       return;
     } else if (name === "plan") {
       setMode((v) => (v === "plan" ? "default" : "plan"));
-    } else if (name === "status")
-      setNotice(
-        [
-          settings.cwd,
-          selectedModel,
-          selectedEffort,
-          usage,
-          busy ? "Working" : "Idle",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    else if (name === "queue") {
+    } else if (name === "status") {
+      message = [
+        settings.cwd,
+        selectedModel,
+        selectedEffort,
+        usage,
+        busy ? "Working" : "Idle",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    } else if (name === "queue") {
       if (args) {
-        setQueue((q) => [...q, { text: args, files: draft.files }]);
+        setQueue((q) => [...q, { text: args, files: submitted.files }]);
         setDraft(blank);
       } else {
         edit("/queue ");
@@ -604,22 +713,24 @@ export function CodexComposer({
       edit("/goal ");
       return;
     } else if (name === "speak") {
-      const reply = latestMessageText(turns, "agentMessage");
+      const reply = latestMessageText(getTurns(), "agentMessage");
       if (reply && window.speechSynthesis) {
         speechSynthesis.cancel();
         speechSynthesis.speak(new SpeechSynthesisUtterance(reply));
       }
     } else if (name === "mcp") {
       const result = await rpc<{ data: { name: string }[] }>("mcp");
-      setNotice(
+      message =
         result.data.map((s) => s.name).join(", ") ||
-          "No connected MCP servers.",
-      );
+        "No connected MCP servers.";
     } else if (name === "goal" || name === "compact") {
       await rpc(name, { objective: args });
-      setNotice(name === "goal" ? "Goal set." : "Compacting conversation.");
+      message = name === "goal" ? "Goal set" : "Compacting…";
     }
-    setDraft((d) => (d.text === draft.text ? { ...d, text: "" } : d));
+    // A delayed reply must not replace newer input or its command result.
+    if (composer.flushInput() !== submitted) return;
+    setDraft({ ...submitted, text: "" });
+    if (message) setNotice(message);
   }
   function choose(i: number) {
     if (slash) {
@@ -630,7 +741,7 @@ export function CodexComposer({
     if (!item) return;
     if (item.kind === "chat") {
       setDismissed(true);
-      const original = draft.text;
+      const original = composer.flushInput().text;
       rpc<{ text: string }>("quoteChat", { id: item.path })
         .then((result) => {
           setDraft((old) => ({
@@ -653,7 +764,7 @@ export function CodexComposer({
     setDismissed(true);
     field.current?.focus();
   }
-  async function submit(value = draft) {
+  async function submit(value = composer.flushInput()) {
     if (sending || (!value.text.trim() && !value.files.length)) return;
     const instruction = value.text.match(/^\/(\w+)(?:\s+([\s\S]*))?$/);
     if (instruction && commands.includes(instruction[1])) {
@@ -666,6 +777,10 @@ export function CodexComposer({
     }
     if (await deliver(value, turnId))
       setDraft((old) => (old === value ? blank : old));
+  }
+  function closeDrafts() {
+    setSection(null);
+    field.current?.focus({ preventScroll: true });
   }
   const action = (
     label: string,
@@ -686,17 +801,26 @@ export function CodexComposer({
   );
   return (
     <div
+      data-agent-input-border=""
       className={`${styles.composer} relative min-w-0 text-xs`}
       onKeyDown={(e) => {
+        if (
+          e.key === "Escape" &&
+          !e.nativeEvent.isComposing &&
+          (section || selector || notice || (choices.length && !dismissed))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSection(null);
+          setSelector(null);
+          setNotice("");
+          setDismissed(true);
+          return;
+        }
         const shortcut = chatControlShortcut(e.nativeEvent, {
           model: selectedModel,
           reasoningEffort: selectedEffort,
-          models: models.map((item) => ({
-            id: item.model,
-            reasoningLevels: item.supportedReasoningEfforts.map((level) => ({
-              effort: level.reasoningEffort,
-            })),
-          })),
+          models: shortcutModels,
         });
         if (shortcut) {
           e.preventDefault();
@@ -710,50 +834,17 @@ export function CodexComposer({
       }}
     >
       {notice && (
-        <div
-          role="status"
-          className="flex items-center gap-2 border-b px-2 py-1"
-        >
-          <span className="min-w-0 flex-1 break-words">{notice}</span>
-          {action("Dismiss status", <X size={12} />, () => setNotice(""))}
+        <div ref={noticeRef} role="status" className={styles.notice}>
+          <span>{notice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss status"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setNotice("")}
+          >
+            <X size={12} />
+          </button>
         </div>
-      )}
-      {earlier.length > 0 && (
-        <details className="px-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer">
-            Earlier draft{earlier.length > 1 ? "s" : ""}
-          </summary>
-          {earlier.map((text) => (
-            <div key={text} className="flex items-center gap-1">
-              <button
-                type="button"
-                title={text}
-                className="min-w-0 flex-1 truncate py-1 text-left"
-                onClick={() =>
-                  setComposer((current) => ({
-                    draft: { ...current.draft, text },
-                    earlier: [
-                      ...new Set(
-                        [
-                          ...current.earlier.filter((value) => value !== text),
-                          current.draft.text,
-                        ].filter(Boolean),
-                      ),
-                    ],
-                  }))
-                }
-              >
-                {text}
-              </button>
-              {action("Discard earlier draft", <X size={12} />, () =>
-                setComposer((current) => ({
-                  ...current,
-                  earlier: current.earlier.filter((value) => value !== text),
-                })),
-              )}
-            </div>
-          ))}
-        </details>
       )}
       {queue.map((item, i) => (
         <div key={i} className="flex items-center gap-1 border-b px-1">
@@ -765,11 +856,12 @@ export function CodexComposer({
             "Edit queued message",
             <Pencil size={12} />,
             () => {
+              const current = composer.flushInput();
               setQueue((q) =>
                 q.flatMap((v) =>
                   v === item
-                    ? draft.text || draft.files.length
-                      ? [draft]
+                    ? current.text || current.files.length
+                      ? [current]
                       : []
                     : [v],
                 ),
@@ -803,17 +895,11 @@ export function CodexComposer({
           Resume queue
         </button>
       )}
-      {quote && (
-        <button
-          type="button"
-          className={textButton}
-          onClick={() => {
-            insert(`> ${quote.replaceAll("\n", "\n> ")}\n\n`);
-            clearQuote();
-          }}
-        >
-          <Quote size={12} className="inline" /> Quote selection
-        </button>
+      {active && restored && (
+        <TranscriptQuote
+          transcript={transcript}
+          onQuote={(text) => insert(`> ${text.replaceAll("\n", "\n> ")}\n\n`)}
+        />
       )}
       {draft.files.length > 0 && (
         <div className="flex flex-wrap gap-1 px-2 pt-1">
@@ -907,9 +993,10 @@ export function CodexComposer({
         <VoiceInput
           onInsert={(text) => insert(text)}
           onSend={(text) => {
+            const current = composer.flushInput();
             const value = {
-              ...draft,
-              text: [draft.text, text].filter(Boolean).join(" "),
+              ...current,
+              text: [current.text, text].filter(Boolean).join(" "),
             };
             setDraft(value);
             submit(value).catch((err) => onError(err.message));
@@ -927,7 +1014,7 @@ export function CodexComposer({
           className={textButton}
           onClick={() => {
             setSection(null);
-            edit(`${draft.text} @`);
+            edit(`${composer.flushInput().text} @`);
             field.current?.focus();
           }}
         >
@@ -982,7 +1069,7 @@ export function CodexComposer({
           ))}
         </div>
       )}
-      {predict && prediction && !draft.text && (
+      {predict && prediction && inputMode === "empty" && (
         <button
           type="button"
           className="block w-full truncate px-2 text-left text-muted-foreground"
@@ -995,14 +1082,22 @@ export function CodexComposer({
       <textarea
         ref={field}
         aria-label="Message Codex"
-        data-slash-ignore
+        data-agent-input
         disabled={!restored}
         placeholder="Message Codex"
         maxLength={32_000}
         className={styles.input}
         rows={1}
-        value={draft.text}
-        onChange={(e) => edit(e.target.value)}
+        onChange={(e) => {
+          const input = e.currentTarget;
+          composer.stageInput(input);
+          const next = promptMode(input.value);
+          if (next !== inputMode) setInputMode(next);
+          if (notice) setNotice("");
+          if (dismissed) setDismissed(false);
+          if (highlight) setHighlight(0);
+        }}
+        onBlur={composer.flushInput}
         onPaste={(e) => {
           const pasted = e.clipboardData.getData("text/plain");
           if (!e.clipboardData.files.length && pasted.length > 12_000) {
@@ -1025,15 +1120,10 @@ export function CodexComposer({
             !e.shiftKey &&
             predict &&
             prediction &&
-            !draft.text
+            !e.currentTarget.value
           ) {
             e.preventDefault();
             edit(prediction);
-            return;
-          }
-          if (e.key === "Escape") {
-            setSection(null);
-            setDismissed(true);
             return;
           }
           if (
@@ -1051,9 +1141,10 @@ export function CodexComposer({
             else choose(selection);
             return;
           }
-          if (e.key === "ArrowUp" && !draft.text) {
+          if (e.key === "ArrowUp" && !e.currentTarget.value) {
             const last =
-              lastSubmission.current || latestMessageText(turns, "userMessage");
+              lastSubmission.current ||
+              latestMessageText(getTurns(), "userMessage");
             if (last) {
               e.preventDefault();
               edit(last);
@@ -1068,60 +1159,68 @@ export function CodexComposer({
         }}
       />
       <div className={styles.footer}>
-        <div className={styles.selectors}>
-          <Select
-            open={selector === "model"}
-            onOpenChange={(open) => setSelector(open ? "model" : null)}
-            value={selectedModel || undefined}
-            onValueChange={changeModel}
-          >
-            <SelectTrigger
-              aria-label="Codex model"
-              title="Model (Ctrl+Shift+↑/↓)"
-              aria-keyshortcuts="Control+Shift+ArrowUp Control+Shift+ArrowDown"
-              className={styles.selector}
-            >
-              <SelectValue placeholder="Model">
-                {catalog?.displayName || selectedModel || "Model"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent side="top" align="start">
-              {models.map((m) => (
-                <SelectItem key={m.model} value={m.model}>
-                  {m.displayName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className={styles.separator} aria-hidden="true">
-            ·
-          </span>
-          <Select
-            open={selector === "reasoning"}
-            onOpenChange={(open) => setSelector(open ? "reasoning" : null)}
-            value={selectedEffort || undefined}
-            onValueChange={setEffort}
-          >
-            <SelectTrigger
-              aria-label="Reasoning effort"
-              title="Thinking level (Shift+↑/↓)"
-              aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown"
-              className={styles.selector}
-            >
-              <SelectValue placeholder="Thinking">
-                {selectedEffort || "Thinking"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent side="top" align="start">
-              {effortOptions.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {selectors}
         <div className={styles.actions}>
+          {earlier.length > 0 && (
+            <Popover
+              open={section === "drafts"}
+              onOpenChange={(open) => setSection(open ? "drafts" : null)}
+            >
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={iconButton}
+                  aria-label="Earlier drafts"
+                  title={`Earlier drafts (${earlier.length})`}
+                >
+                  <History size={15} />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                aria-label="Earlier drafts"
+                side="top"
+                align="end"
+                collisionPadding={8}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+                onEscapeKeyDown={closeDrafts}
+                className={`${styles.draftMenu} rounded-xl border-input bg-popover p-1 text-popover-foreground dark:border-input dark:text-popover-foreground`}
+              >
+                <div className="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                  Earlier drafts <span>{earlier.length}</span>
+                </div>
+                <div className="min-h-0 overflow-y-auto overscroll-contain">
+                  {earlier.toReversed().map((text) => (
+                    <div
+                      key={text}
+                      className="flex items-center rounded-lg hover:bg-muted focus-within:bg-muted"
+                    >
+                      <button
+                        type="button"
+                        title={text}
+                        className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left text-xs leading-4"
+                        onClick={() => {
+                          composer.restoreEarlier(text);
+                          closeDrafts();
+                        }}
+                      >
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                          {text}
+                        </span>
+                      </button>
+                      {action(
+                        "Discard earlier draft",
+                        <X size={14} className="text-muted-foreground" />,
+                        () => {
+                          composer.discardEarlier(text);
+                          if (earlier.length === 1) closeDrafts();
+                        },
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           {action("Add attachments", <Paperclip size={15} />, () =>
             setSection(section === "attach" ? null : "attach"),
           )}
@@ -1220,21 +1319,19 @@ export function CodexComposer({
               "Queue after current turn",
               <ListEnd size={15} />,
               enqueue,
-              !draft.text.trim() && !draft.files.length,
+              !hasContent,
             )}
           {action(
             busy ? "Steer Codex" : "Send to Codex",
             <ArrowUp size={16} />,
             () => submit().catch((e) => onError(e.message)),
-            !connected ||
-              sending ||
-              (!draft.text.trim() && !draft.files.length),
+            !connected || sending || !hasContent,
           )}
         </div>
       </div>
     </div>
   );
-}
+});
 
 function fileData(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

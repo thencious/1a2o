@@ -37,18 +37,26 @@ describe("sortRulesByCanonicalOrder", () => {
         systemType: SystemType.COLD_EMAIL,
       },
       { name: "Alpha", enabled: true },
+      { name: "FYI", systemType: SystemType.FYI, enabled: true },
+      { name: "To Reply", systemType: SystemType.TO_REPLY, enabled: true },
     ];
 
     expect(sortRulesByCanonicalOrder(rules).map((rule) => rule.name)).toEqual([
+      "Cold Email",
       "Newsletter",
       "OTP",
-      "Cold Email",
       "Alpha",
+      "To Reply",
+      "FYI",
     ]);
   });
 });
 
 describe("shouldShowSystemRule", () => {
+  it("never supplies a cold screening placeholder to Rules", () => {
+    expect(shouldShowSystemRule(SystemType.COLD_EMAIL)).toBe(false);
+  });
+
   it("keeps standard system rules on the list even when they are missing or off", () => {
     expect(shouldShowSystemRule(SystemType.NOTIFICATION)).toBe(true);
     expect(

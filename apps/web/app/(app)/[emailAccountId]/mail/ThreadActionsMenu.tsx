@@ -204,7 +204,7 @@ export function ThreadActionsMenu({
           {senderEmail ? (
             <DropdownMenuItem onSelect={() => setIsRuleDialogOpen(true)}>
               <WandSparklesIcon className="mr-2 size-4" />
-              Create rule for sender
+              Create automation for sender
             </DropdownMenuItem>
           ) : null}
 

@@ -1,5 +1,5 @@
 import { commandPrompt } from "./command-prompts";
-import { actionCompletion } from "@/utils/ai-routing/dispatch";
+import { ruleCompletion } from "@/utils/automation/rule-completion";
 import "server-only";
 import { z } from "zod";
 import { getConversationInviteContext } from "@/utils/beeper/service";
@@ -9,31 +9,93 @@ import {
   applyContactExtraction,
   contactExtraction,
 } from "@/utils/contacts/conversation-extraction";
-import { lastConversationLines } from "./invite";
+import { lastConversationLines, type InviteLine } from "./invite";
 import { SafeError } from "@/utils/error";
 
 export async function addConversationContacts(
   userId: string,
   chatId: string,
-  options: { limit?: number; text?: string } = {},
+  options: { limit?: number; text?: string; argument?: string } = {},
+) {
+  return savePreparedContacts(
+    userId,
+    await prepareContactDetails(userId, chatId, options),
+    true,
+  );
+}
+
+export type PreparedContacts = Awaited<
+  ReturnType<typeof prepareContactDetails>
+>;
+export async function prepareContactDetails(
+  userId: string,
+  chatId: string | undefined,
+  options: {
+    limit?: number;
+    text?: string;
+    argument?: string;
+    extra?: unknown;
+    history?: InviteLine[];
+    source?: { title: string; text: string; id: string; time: string };
+  },
 ) {
   const limit = options.limit ?? 100;
-  const context = await getConversationInviteContext(userId, chatId, limit);
-  const lines = lastConversationLines(context.messages, limit);
+  const context =
+    chatId && (limit || options.history)
+      ? await getConversationInviteContext(
+          userId,
+          chatId,
+          options.history ? 0 : limit,
+        )
+      : undefined;
+  const lines = options.history
+    ? lastConversationLines(options.history, Number.POSITIVE_INFINITY)
+    : context
+      ? lastConversationLines(context.messages, limit)
+      : options.source
+        ? [
+            {
+              id: options.source.id,
+              senderId: "",
+              sender: "",
+              time: options.source.time,
+              outgoing: false,
+              text: [options.source.title, options.source.text].join("\n"),
+            },
+          ]
+        : [];
+  const participants = context?.participants ?? [];
+  const title = context?.title ?? options.source?.title;
   if (lines.reduce((size, line) => size + line.text.length, 0) > 100_000)
     throw new SafeError(
-      `The last ${limit} lines are too long for one contact import. No contacts were changed.`,
+      "The selected context is too long for one contact import. No contacts were changed.",
     );
   let extraction: z.infer<typeof contactExtraction> = { contacts: [] };
   let extractionError: Error | undefined;
   if (lines.length) {
     try {
-      extraction = await extractConversationContacts(
-        userId,
-        context,
-        lines,
-        options,
-      );
+      const result = await ruleCompletion(userId, {
+        feature: "Messages /add contact extraction",
+        maxTokens: 8192,
+        schema: {
+          name: "conversation_contacts",
+          schema: z.toJSONSchema(contactExtraction),
+        },
+        system: commandPrompt("contacts.extract", options.text),
+        input: {
+          title,
+          userGuidance: options.argument,
+          participants,
+          lines,
+          context: options.extra,
+        },
+      });
+      const parsed = contactExtraction.safeParse(result);
+      if (!parsed.success)
+        throw new SafeError(
+          "The AI did not return usable contact information.",
+        );
+      extraction = parsed.data;
     } catch (error) {
       extractionError =
         error instanceof Error
@@ -41,6 +103,22 @@ export async function addConversationContacts(
           : new SafeError("Contact extraction failed.");
     }
   }
+  const profile = context
+    ? { title: context.title, type: context.type, accountId: context.accountId }
+    : undefined;
+  return { extraction, lines, participants, profile, extractionError };
+}
+
+// Only this action writes. The prompt result can be consumed by another
+// destination without modifying the address book.
+export async function savePreparedContacts(
+  userId: string,
+  prepared: PreparedContacts,
+  includeProfiles: boolean,
+) {
+  const { extraction, lines, participants, profile, extractionError } =
+    prepared;
+  if (extractionError && !includeProfiles) throw extractionError;
   const result = await updateSavedContacts(userId, async (stored) => {
     const directory = await contactDirectory(userId);
     const applied = applyContactExtraction(
@@ -48,17 +126,14 @@ export async function addConversationContacts(
       stored,
       extraction,
       lines,
-      context.participants,
-      {
-        title: context.title,
-        type: context.type,
-        accountId: context.accountId,
-      },
+      participants,
+      profile,
+      includeProfiles,
     );
     if (extractionError) {
       if (!applied.profiles) throw extractionError;
       applied.warnings.push(
-        "Participant profile information was saved; reading additional details from messages failed. Try /add again later for those details.",
+        "Participant profile information was saved. Reading additional details failed. Try the automation again later.",
       );
     }
     return applied;
@@ -70,69 +145,4 @@ export async function addConversationContacts(
     lines: lines.length,
     profiles: result.profiles,
   };
-}
-
-async function extractConversationContacts(
-  userId: string,
-  context: Awaited<ReturnType<typeof getConversationInviteContext>>,
-  lines: ReturnType<typeof lastConversationLines>,
-  options: { text?: string },
-) {
-  const response = await actionCompletion(
-    userId,
-    "http://127.0.0.1:3010/api/v1/chat/completions",
-    {
-      method: "POST",
-      signal: AbortSignal.timeout(180_000),
-      headers: {
-        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "x-inbox-zero-feature": "Messages /add contact extraction",
-        "x-inbox-zero-items": "1",
-      },
-      body: JSON.stringify({
-        model: "nvidia/nemotron-3.5-super-vl:free",
-        max_tokens: 8192,
-        temperature: 0,
-        response_format: {
-          type: "json_schema",
-          json_schema: {
-            name: "conversation_contacts",
-            strict: true,
-            schema: z.toJSONSchema(contactExtraction),
-          },
-        },
-        messages: [
-          {
-            role: "system",
-            content: commandPrompt("contacts.extract", options.text),
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              title: context.title,
-              participants: context.participants,
-              lines,
-            }),
-          },
-        ],
-      }),
-    },
-  );
-  if (!response.ok)
-    throw new SafeError(
-      `Contact extraction failed (HTTP ${response.status}). No contacts were changed.`,
-    );
-  let extraction: z.infer<typeof contactExtraction>;
-  try {
-    const data = await response.json();
-    extraction = contactExtraction.parse(
-      JSON.parse(data.choices?.[0]?.message?.content ?? ""),
-    );
-  } catch {
-    throw new SafeError(
-      "The AI did not return usable contact information. No contacts were changed.",
-    );
-  }
-  return extraction;
 }

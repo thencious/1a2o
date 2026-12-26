@@ -1,5 +1,6 @@
 "use client";
 
+import { ImageViewerContent } from "@/components/ImageViewer";
 import { useOpenedConversationAttachments } from "./OpenedConversationAttachments";
 import Image from "next/image";
 import { useEffect, useState, useRef } from "react";
@@ -226,6 +227,16 @@ function AttachmentPreviewDialogContent({
     };
   }, [url, emailAccountId, tooLarge]);
 
+  if (preview?.type.startsWith("image/")) {
+    return (
+      <ImageViewerContent
+        name={filename}
+        src={preview.url}
+        onDownload={() => file && saveBlob(file, filename)}
+      />
+    );
+  }
+
   return (
     <DialogContent className="flex h-[90vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
       <div className="flex items-center gap-3 border-b py-3 pr-12 pl-4">
@@ -277,16 +288,7 @@ function AttachmentPreviewBody({
         className="size-full border-0"
       />
     );
-  return (
-    <Image
-      fill
-      unoptimized
-      alt={filename}
-      className="object-contain"
-      sizes="(min-width: 1024px) 64rem, 100vw"
-      src={preview.url}
-    />
-  );
+  return <p className="text-muted-foreground text-sm">Preview unavailable</p>;
 }
 
 function AttachmentImagePreview({

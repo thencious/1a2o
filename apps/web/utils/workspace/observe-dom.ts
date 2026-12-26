@@ -20,7 +20,6 @@ export function observeWorkspaceDom(
     const focus = (event: Event) => {
       const element = event.target as HTMLElement;
       if (element?.tagName === "A" && element.closest("aside,nav")) return;
-      if (element?.closest("[data-section-group]")) return;
       if (
         !restoring() &&
         element?.nodeType === 1 &&
@@ -52,6 +51,8 @@ export function observeWorkspaceDom(
         workspaceOwns(container, target as Node)
       ) {
         const element = target as HTMLElement;
+        // Live transcripts and terminals follow new output themselves.
+        if (element.closest('[data-workspace-scroll="managed"]')) return;
         state.scroll.set(element, {
           x: element.scrollLeft,
           y: element.scrollTop,

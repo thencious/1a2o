@@ -6,8 +6,10 @@ import {
   useRevealWorkspace,
   useVisibleWorkspacePathname,
   useWorkspaceHref,
+  useWorkspacePrefetch,
 } from "@/components/WorkspaceRetention";
 import { ReorderableSidebarTabs } from "@/components/ReorderableSidebarTabs";
+import { usePhoneAgents } from "@/hooks/useAndroidApp";
 import { useNavigation } from "@/hooks/useAppNavigation";
 import { useAttention } from "@/hooks/useAttention";
 import type { AttentionTab } from "@/utils/attention/types";
@@ -17,6 +19,7 @@ import {
   BellIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   Clock3Icon,
   FileIcon,
   FolderIcon,
@@ -24,7 +27,7 @@ import {
   type LucideIcon,
   MegaphoneIcon,
   MessagesSquareIcon,
-  MessageSquareIcon,
+  HouseIcon,
   PlusIcon,
   SendIcon,
   SettingsIcon,
@@ -39,6 +42,7 @@ import {
 import type { MailboxLabelCount } from "@/utils/mail-engine/label-count-targets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WorkspaceAlerts } from "@/components/workspace/WorkspaceAlerts";
 import { AppSidebarHeader } from "@/components/AppSidebarHeader";
 import { useSidebarGroups } from "@/components/SidebarTabNavigation";
 import {
@@ -49,6 +53,12 @@ import {
 import type { EmailLabel } from "@/providers/email-label-types";
 import { GmailLabel } from "@/utils/gmail/label";
 import { cn } from "@/utils";
+import { useLabelColors } from "@/providers/LabelColorsProvider";
+import { labelColorId, labelTones } from "@/utils/automation/label-colors";
+import {
+  isCustomLabelColor,
+  LabelSwatch,
+} from "@/components/workspace/LabelChip";
 import { prefixPath } from "@/utils/path";
 import type { OutlookFolder } from "@/utils/outlook/folders";
 import { OUTLOOK_INBOX_SECTIONS } from "@/utils/outlook/inbox-sections";
@@ -212,19 +222,26 @@ export function MailSidebar({
   className,
 }: MailSidebarProps) {
   const navigation = useNavigation();
+  const phoneAgents = usePhoneAgents();
   const revealWorkspace = useRevealWorkspace();
-  const chatHref = useWorkspaceHref(
-    `${prefixPath(emailAccountId, "/assistant")}?accountScope=${unified ? "all" : "single"}`,
+  const shouldPrefetch = useWorkspacePrefetch();
+  const homeHref = useWorkspaceHref(
+    `${prefixPath(emailAccountId, "/home")}?accountScope=${unified ? "all" : "single"}`,
   );
   const { data: attention } = useAttention();
   const pathname = useVisibleWorkspacePathname();
+  const isActiveTab = (href: string) => {
+    const [path] = href.split("?");
+    return pathname === path || pathname.startsWith(`${path}/`);
+  };
   const { groups, toggleGroup } = useSidebarGroups();
   const showTools = groups.tools;
   const mailPath = prefixPath(emailAccountId, "/mail");
   const inboxHref = unified
     ? `${mailPath}?accountScope=all&split=all`
     : hrefFor({ kind: "type", type: "inbox" });
-  const sentIsActive = !activeLabelId && !activeFolderId && activeType === "sent";
+  const sentIsActive =
+    !activeLabelId && !activeFolderId && activeType === "sent";
   const mailFolderHref = (type: string) => {
     if (type === "sent" && sentIsActive) return inboxHref;
     return unified
@@ -301,34 +318,35 @@ export function MailSidebar({
   return (
     <aside
       className={cn(
-        // The padding matches the app sidebar so the shared header lines up.
-        "flex w-[256px] shrink-0 flex-col overflow-hidden border-border border-r bg-sidebar px-2 pt-2 pb-2.5",
+        "flex w-[256px] shrink-0 flex-col overflow-hidden border-border border-r bg-sidebar px-2 pb-2.5",
+        hideToggle ? "pt-2" : "pt-0.5",
         className,
       )}
     >
       <AppSidebarHeader collapsed={collapsed} hideToggle={hideToggle} />
 
       <Button
-        variant="gradient"
+        variant="primaryPill"
         size={collapsed ? "icon" : "default"}
         asChild
         className={
           collapsed
-            ? "mb-2 size-8 shrink-0 self-center rounded-lg"
-            : "mb-3.5 w-full shrink-0 justify-start gap-2 rounded-xl px-3"
+            ? "mb-2 size-8 shrink-0 self-center"
+            : "mb-3.5 w-full shrink-0 justify-start gap-2 px-4"
         }
       >
         <Link
-            href={chatHref}
-            prefetch
-            onNavigate={() => {
-              revealWorkspace?.(chatHref);
-              onNavigate();
-            }}
-            aria-label="Chat"
-          >
-          <MessageSquareIcon className="size-4 shrink-0" />
-          {!collapsed && "Chat"}
+          href={homeHref}
+          prefetch={shouldPrefetch(homeHref)}
+          onNavigate={(event: { preventDefault(): void }) => {
+            if (revealWorkspace?.(homeHref)) event.preventDefault();
+            onNavigate();
+          }}
+          aria-current={isActiveTab(homeHref) ? "page" : undefined}
+          aria-label="Home"
+        >
+          <HouseIcon className="size-4 shrink-0" />
+          {!collapsed && "Home"}
         </Link>
       </Button>
 
@@ -588,17 +606,25 @@ export function MailSidebar({
                 <div className="relative">
                   <NavRow
                     key={item.href}
-                    prefetch
+                    sectionId={item.id}
+                    prefetch={shouldPrefetch(item.href)}
                     href={
-                      item.id === "mail" && pathname === mailPath
-                        ? inboxHref
-                        : item.href
+                      item.id === "agents" && phoneAgents
+                        ? undefined
+                        : item.id === "mail" && pathname === mailPath
+                          ? inboxHref
+                          : item.href
+                    }
+                    onClick={
+                      item.id === "agents" && phoneAgents
+                        ? () => {
+                            onNavigate();
+                            window.location.assign("onea2o://agents");
+                          }
+                        : undefined
                     }
                     onNavigate={onNavigate}
-                    active={
-                      pathname === item.href.split("?")[0] ||
-                      pathname.startsWith(`${item.href.split("?")[0]}/`)
-                    }
+                    active={isActiveTab(item.href)}
                     icon={<item.icon className="size-3.5 shrink-0" />}
                     name={item.name}
                     attentionDot={Boolean(
@@ -607,29 +633,26 @@ export function MailSidebar({
                     count={item.count ?? null}
                     collapsed={collapsed}
                   />
-                  {item.name === "Mail" && (
+                  {item.id === "mail" && (
                     <button
                       type="button"
                       aria-label={`${groups.mail ? "Collapse" : "Expand"} Mail folders`}
+                      data-section-toggle="mail"
                       aria-expanded={groups.mail}
                       onClick={() => toggleGroup("mail")}
                       className={cn(
-                        "flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex size-6 items-center justify-center rounded text-muted-foreground max-lg:size-10 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         collapsed
                           ? "mx-auto"
                           : "absolute right-0.5 top-1/2 -translate-y-1/2",
                       )}
                     >
-                      {groups.mail ? (
-                        <ChevronDownIcon className="size-3" />
-                      ) : (
-                        <ChevronRightIcon className="size-3" />
-                      )}
+                      <SectionChevron expanded={groups.mail} />
                     </button>
                   )}
                 </div>
               ),
-              children: item.name === "Mail" && groups.mail && (
+              children: item.id === "mail" && groups.mail && (
                 <nav
                   aria-label="Mail folders"
                   className={cn(
@@ -644,6 +667,7 @@ export function MailSidebar({
                   ).map(({ name, type, countId, Icon }) => (
                     <NavRow
                       key={type}
+                      sectionId={`mail-${type}`}
                       href={mailFolderHref(type)}
                       onNavigate={onNavigate}
                       active={
@@ -694,8 +718,9 @@ export function MailSidebar({
                     <NavRow
                       key={item.href}
                       href={item.href}
+                      sectionId={item.id}
                       onNavigate={onNavigate}
-                      active={false}
+                      active={isActiveTab(item.href)}
                       icon={<item.icon className="size-3.5 shrink-0" />}
                       name={item.name}
                       count={item.count ?? null}
@@ -721,15 +746,26 @@ export function MailSidebar({
             collapsed={collapsed}
           />
         )}
-        <NavRow
-          onClick={onOpenSettings}
-          onNavigate={onNavigate}
-          active={pathname === "/settings"}
-          icon={<SettingsIcon className="size-4 shrink-0" />}
-          name="Settings"
-          count={null}
-          collapsed={collapsed}
-        />
+        <div
+          className={cn(
+            "grid grid-cols-[minmax(0,1fr)_auto] items-center",
+            collapsed && "-mx-2 [&>button:first-child]:max-w-full",
+          )}
+        >
+          <NavRow
+            onClick={onOpenSettings}
+            onNavigate={onNavigate}
+            active={pathname === "/settings"}
+            icon={<SettingsIcon className="size-4 shrink-0" />}
+            name="Settings"
+            count={null}
+            collapsed={collapsed}
+          />
+          <WorkspaceAlerts
+            placement={hideToggle ? "sheet" : collapsed ? "rail" : "sidebar"}
+            onNavigate={hideToggle ? onNavigate : undefined}
+          />
+        </div>
       </nav>
       {footer}
     </aside>
@@ -755,6 +791,7 @@ function LabelBranch({
   | "onDeleteMailboxItem"
 > & { node: SidebarLabel; hasNestedLabels: boolean; collapsed: boolean }) {
   const { label, children } = node;
+  const selected = useLabelColors()[labelColorId("mail", label.name)];
   const activeDescendantId = children.some((child) =>
     containsLabel(child, props.activeLabelId),
   )
@@ -820,9 +857,22 @@ function LabelBranch({
             icon={
               collapsed ? (
                 <TagIcon
-                  className="size-4 shrink-0"
-                  style={{ color: label.color?.backgroundColor ?? undefined }}
+                  className={cn(
+                    "size-4 shrink-0",
+                    selected &&
+                      !isCustomLabelColor(selected) &&
+                      labelTones[selected],
+                  )}
+                  style={{
+                    color: selected
+                      ? isCustomLabelColor(selected)
+                        ? selected
+                        : undefined
+                      : (label.color?.backgroundColor ?? undefined),
+                  }}
                 />
+              ) : selected ? (
+                <LabelSwatch color={selected} className="size-2.5" />
               ) : (
                 <span
                   className="size-2.5 shrink-0 rounded-full bg-muted-foreground/40"
@@ -860,6 +910,17 @@ function LabelBranch({
   );
 }
 
+function SectionChevron({
+  expanded,
+  rail,
+}: {
+  expanded?: boolean;
+  rail?: boolean;
+}) {
+  const Icon = expanded ? ChevronUpIcon : ChevronDownIcon;
+  return <Icon aria-hidden="true" size={rail ? 18 : 14} className="shrink-0" />;
+}
+
 function GroupHeading({
   section,
   children,
@@ -875,36 +936,35 @@ function GroupHeading({
   onToggle?: () => void;
   collapsed?: boolean;
 }) {
-  // A heading can't fit in the rail, so groups are separated by a rule instead.
-  if (collapsed)
-    return section ? (
+  if (section)
+    return (
       <button
         type="button"
-        data-section-group={section}
+        data-section-item={section}
         aria-label={String(children)}
         aria-expanded={expanded}
         onClick={onToggle}
-        className="mx-auto my-2 rounded p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {expanded ? (
-          <ChevronDownIcon className="size-4" />
-        ) : (
-          <ChevronRightIcon className="size-4" />
+        className={cn(
+          "flex items-center rounded text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          collapsed
+            ? "mx-auto my-2 justify-center p-1 hover:bg-muted"
+            : "w-full justify-between pt-4 pr-[7px] pb-1.5 pl-2.5 max-lg:min-h-10 max-lg:py-0.5",
         )}
+      >
+        {!collapsed && <span className="truncate">{children}</span>}
+        <SectionChevron expanded={expanded} rail={collapsed} />
       </button>
-    ) : (
-      <div className="mx-auto my-2 h-px w-6 bg-border" />
     );
+  if (collapsed) return <div className="mx-auto my-2 h-px w-6 bg-border" />;
 
   return (
-    <div className="flex items-center gap-1 px-2.5 pt-4 pb-1.5">
+    <div className="flex items-center gap-1 px-2.5 pt-4 pb-1.5 max-lg:py-0.5">
       {onToggle ? (
         <button
-          data-section-group={section}
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 cursor-pointer items-center font-medium text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 cursor-pointer items-center max-lg:min-h-10 font-medium text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{children}</span>
         </button>
@@ -920,7 +980,7 @@ function GroupHeading({
           onClick={onToggle}
           tabIndex={-1}
           aria-hidden="true"
-          className="cursor-pointer rounded-md p-0.5 text-muted-foreground hover:text-foreground"
+          className="cursor-pointer rounded-md p-0.5 max-lg:grid max-lg:size-9 max-lg:place-items-center text-muted-foreground hover:text-foreground"
         >
           {expanded ? (
             <ChevronDownIcon className="size-3 shrink-0" />
@@ -934,6 +994,7 @@ function GroupHeading({
 }
 
 function NavRow({
+  sectionId,
   href,
   prefetch,
   onClick,
@@ -947,6 +1008,7 @@ function NavRow({
   collapsed,
   attentionDot,
 }: {
+  sectionId?: string;
   href?: string;
   prefetch?: boolean;
   /** For rows that open something in place rather than navigating. */
@@ -971,7 +1033,11 @@ function NavRow({
     nested,
     collapsed,
   });
-  const className = cn(presentation.className, "relative");
+  const className = cn(
+    presentation.className,
+    "relative",
+    !collapsed && "max-lg:min-h-11",
+  );
   const content = (
     <>
       {presentation.content}
@@ -979,7 +1045,7 @@ function NavRow({
         <span
           role="status"
           aria-label={`${name} needs attention`}
-          className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-400"
+          className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-attention"
         />
       )}
     </>
@@ -990,9 +1056,10 @@ function NavRow({
     row = (
       <Link
         href={href}
+        data-section-item={sectionId}
         prefetch={prefetch}
-        onNavigate={() => {
-          revealWorkspace?.(href);
+        onNavigate={(event: { preventDefault(): void }) => {
+          if (revealWorkspace?.(href)) event.preventDefault();
           onNavigate();
         }}
         aria-current={active ? "page" : undefined}

@@ -93,7 +93,9 @@ export function RuleDialog({
         aria-describedby={undefined}
       >
         <DialogHeader className={ruleId ? "sr-only" : ""}>
-          <DialogTitle>{ruleId ? "Edit Rule" : "Create Rule"}</DialogTitle>
+          <DialogTitle>
+            {ruleId ? "Edit Automation" : "Create Automation"}
+          </DialogTitle>
         </DialogHeader>
         <ErrorBoundary
           key={dialogContentKey}
@@ -154,7 +156,8 @@ function RuleDialogErrorState({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-4 py-4">
       <p className="text-sm text-muted-foreground">
-        An error occurred while opening this rule. Please contact support at{" "}
+        An error occurred while opening this automation. Please contact support
+        at{" "}
         <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
           {SUPPORT_EMAIL}
         </a>{" "}

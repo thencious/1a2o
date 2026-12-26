@@ -31,7 +31,7 @@ export function getMailSidebarRowPresentation({
       {icon}
       {count !== null && (
         // The rail has no room for a number, so unread mail shows as a dot.
-        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-attention" />
       )}
       <span className="sr-only">{name}</span>
     </>

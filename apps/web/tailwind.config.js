@@ -60,12 +60,41 @@ module.exports = {
         "hero-rise": "hero-reveal 0.4s ease-out both",
         "hero-word": "hero-reveal 0.6s ease-out both",
       },
+      boxShadow: {
+        lg: "var(--ui-shadow)",
+        xl: "var(--ui-shadow)",
+      },
+      fontSize: {
+        xs: ["var(--ui-small)", "1rem"],
+        sm: ["var(--ui-body)", "1.25rem"],
+        base: ["var(--ui-heading)", "1.5rem"],
+        lg: ["var(--ui-title)", "1.75rem"],
+      },
       fontFamily: {
         sans: ["var(--font-geist)", ...fontFamily.sans],
         inter: ["var(--font-inter)", ...fontFamily.sans],
         title: ["var(--font-title)", ...fontFamily.sans],
       },
+      borderRadius: {
+        DEFAULT: "var(--ui-radius-sm)",
+        sm: "4px",
+        md: "var(--ui-radius)",
+        lg: "var(--ui-radius)",
+        xl: "var(--ui-radius-panel)",
+        "2xl": "var(--ui-radius-dialog)",
+        full: "var(--ui-pill)",
+      },
       colors: {
+        field: "hsl(var(--field))",
+        action: {
+          DEFAULT: "hsl(var(--action))",
+          foreground: "hsl(var(--action-foreground))",
+          hover: "hsl(var(--action-hover))",
+          active: "hsl(var(--action-active))",
+        },
+        toggle: "hsl(var(--toggle))",
+        "toggle-track": "hsl(var(--toggle-track))",
+        attention: "#f67a64", // 1a2o logo
         // shadcn/ui
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

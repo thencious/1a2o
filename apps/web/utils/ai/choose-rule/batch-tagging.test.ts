@@ -85,6 +85,12 @@ describe("bulk email tagging", () => {
     expect(JSON.parse(request.prompt).emails).toHaveLength(10);
   });
 
+  it("accepts every overlapping category so the rule engine can choose one winner per group", () => {
+    const assignments = [{ emailIndex: 0, ruleIndexes: [4, 0, 1, 2, 3] }];
+    expect(validateBatchAssignments(assignments, 1, 5)).toEqual([
+      { emailIndex: 0, ruleIndexes: [4, 0, 1, 2, 3] },
+    ]);
+  });
   it("rejects incomplete, duplicate, or unoffered model assignments before applying any tags", () => {
     expect(() =>
       validateBatchAssignments([{ emailIndex: 0, ruleIndexes: [0] }], 2, 2),
@@ -102,6 +108,46 @@ describe("bulk email tagging", () => {
     expect(() =>
       validateBatchAssignments([{ emailIndex: 0, ruleIndexes: [2] }], 1, 2),
     ).toThrow();
+  });
+
+  it.each([
+    true,
+    false,
+  ])("applies saved label decisions in rule order even on retry (%s)", async (retry) => {
+    const message = messages[0];
+    const saved = rules.map((rule) => ({
+      ruleId: rule.id,
+      id: rule.id,
+      messageId: message.id,
+      reason: "Local bulk tagging v1",
+      status: "PENDING",
+      actionItems: [rule.actions[0]],
+    }));
+    generate.mockResolvedValue({
+      object: { assignments: [{ emailIndex: 0, ruleIndexes: [0, 1] }] },
+    });
+    prisma.rule.findMany.mockResolvedValue(rules as never);
+    prisma.executedRule.findMany
+      .mockResolvedValueOnce((retry ? saved : []) as never)
+      .mockResolvedValueOnce(saved as never);
+    prisma.$transaction.mockResolvedValue([]);
+    execute.mockResolvedValue("APPLIED");
+    const provider = {
+      getMessagesBatch: vi.fn().mockResolvedValue([message]),
+    } as unknown as EmailProvider;
+    await tagBackfillBatch({
+      emailAccount,
+      messageIds: [message.id],
+      provider,
+      logger,
+    });
+    expect(generate).toHaveBeenCalledTimes(retry ? 0 : 1);
+    expect(
+      execute.mock.calls.map(([entry]) => entry.executedRule.ruleId),
+    ).toEqual(["newsletter", "receipt"]);
+    expect(
+      prisma.executedRule.create.mock.calls.map(([entry]) => entry.data.ruleId),
+    ).toEqual(retry ? [] : ["newsletter", "receipt"]);
   });
 
   it("saves different per-message tag decisions before writes and excludes draft actions", async () => {

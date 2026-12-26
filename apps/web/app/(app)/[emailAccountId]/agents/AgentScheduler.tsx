@@ -12,6 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import { ViewSwitcher } from "@/components/workspace/ViewSwitcher";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -39,6 +40,7 @@ import styles from "./agent-schedule.module.css";
 
 type SchedulerProps = {
   calls: ScheduledCall[];
+  previews: ScheduledCall[];
   metadata?: AgentsMetadata;
   selected?: string;
   select: (id: string) => void;
@@ -57,86 +59,35 @@ export function AgentViews({
   onChange: (active: boolean) => void;
 }) {
   return (
-    <div
-      data-theme="scheduler"
-      className={styles.switcher}
-      role="group"
-      aria-label="Agents view"
-    >
-      <button
-        type="button"
-        aria-pressed={!active}
-        onClick={() => onChange(false)}
-      >
-        Panels <span className={styles.count}>{panels}</span>
-      </button>
-      <button
-        type="button"
-        aria-pressed={active}
-        onClick={() => onChange(true)}
-      >
-        Scheduler <span className={styles.count}>{count}</span>
-      </button>
-    </div>
-  );
-}
-
-export function NewSchedule({
-  panels,
-  metadata,
-  onAdd,
-  disabled,
-}: {
-  panels: AgentPanel[];
-  metadata?: AgentsMetadata;
-  onAdd: (panel: AgentPanel) => void;
-  disabled: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const ready = panels.filter((panel) => panel.chat_id);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={`${styles.primary} ${styles.create}`}
-          aria-label="New task"
-          title="New task"
-          disabled={disabled || !ready.length}
-        >
-          <Plus /> <span>New task</span>
-        </button>
-      </PopoverTrigger>
-      <OptionsPanel align="end" title="Choose an agent">
-        <div className={styles.formTitle}>Choose an agent</div>
-        <div className={styles.menuList}>
-          {ready.map((panel) => {
-            const title =
-              metadata?.chats.find((chat) => chat.id === panel.chat_id)
-                ?.title || panel.chat_title;
-            return (
-              <button
-                key={panel.id}
-                type="button"
-                className={styles.menuItem}
-                title={title}
-                onClick={() => {
-                  setOpen(false);
-                  onAdd(panel);
-                }}
-              >
-                <span>{title}</span>
-              </button>
-            );
-          })}
-        </div>
-      </OptionsPanel>
-    </Popover>
+    <ViewSwitcher
+      label="Agents view"
+      value={active}
+      onChange={onChange}
+      options={[
+        {
+          value: false,
+          label: (
+            <>
+              Panels <span className={styles.count}>{panels}</span>
+            </>
+          ),
+        },
+        {
+          value: true,
+          label: (
+            <>
+              Scheduler <span className={styles.count}>{count}</span>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
 export function AgentScheduler({
   calls,
+  previews,
   metadata,
   refresh,
   selected,
@@ -149,7 +100,8 @@ export function AgentScheduler({
   onSearch: (value: string) => void;
   onBack: () => void;
 }) {
-  const detail = calls.some((call) => call.task.id === selected);
+  const preview = previews.find((call) => call.task.id === selected);
+  const detail = !!preview || calls.some((call) => call.task.id === selected);
   const normalized = query.trim().toLowerCase();
   const results = calls
     .filter(({ title, task, panel }) => {
@@ -168,7 +120,8 @@ export function AgentScheduler({
       (a, b) =>
         byScheduleTime(a.task, metadata) - byScheduleTime(b.task, metadata),
     );
-  const current = results.find((row) => row.task.id === selected) ?? results[0];
+  const current =
+    preview ?? results.find((row) => row.task.id === selected) ?? results[0];
   const currentId = current?.task.id;
 
   return (
@@ -188,7 +141,7 @@ export function AgentScheduler({
           maxSize={65}
           className={styles.list}
         >
-          <label className={styles.search}>
+          <label className={`ui-search ${styles.search}`}>
             <Search />
             <input
               type="search"
@@ -304,6 +257,7 @@ function ScheduleRow({
 export function CompactScheduler({
   panel,
   calls,
+  previews,
   metadata,
   selected,
   select,
@@ -326,27 +280,29 @@ export function CompactScheduler({
   onDefaults: (settings: CallSettings) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const current = calls.find((row) => row.task.id === selected) ?? calls[0];
+  const preview = previews.find((row) => row.task.id === selected);
+  const current =
+    preview ?? calls.find((row) => row.task.id === selected) ?? calls[0];
   if (!current)
     return (
       <div className={styles.blank}>
         <select
-          aria-label="Agent chat"
+          aria-label="Agent"
           value={panel.chat_id}
           disabled={busy}
           onChange={(event) => onChat(event.target.value)}
         >
-          <option value="">Choose chat…</option>
+          <option value="">Choose an agent…</option>
           {panel.chat_id &&
             !metadata?.chats.some((chat) => chat.id === panel.chat_id) && (
               <option value={panel.chat_id}>{panel.chat_title}</option>
             )}
           {metadata?.chats.map((chat) => (
             <option key={chat.id} value={chat.id}>
-              {chat.title} · {chat.id.slice(-8)}
+              {chat.title || "Untitled agent"}
             </option>
           ))}
-          {!panel.chat_id && <option value="__new__">+ New chat</option>}
+          {!panel.chat_id && <option value="__new__">+ New agent</option>}
         </select>
         <button
           type="button"
@@ -362,20 +318,18 @@ export function CompactScheduler({
       </div>
     );
   const { task, index } = current;
-  const label =
-    task.status === "scheduled" && !task.message?.trim()
-      ? "New task"
-      : scheduleStatus(task, metadata);
+  const sameThread = !task.chat_id || task.chat_id === panel.chat_id;
+  const label = scheduleStatus(task, metadata);
   return (
     <AgentScheduleCard
       key={task.id}
-      call={{ ...current, panel }}
+      call={sameThread ? { ...current, panel } : current}
       compact
       metadata={metadata}
       refresh={refresh}
-      onTerminalKey={onTerminalKey}
+      onTerminalKey={sameThread ? onTerminalKey : undefined}
       onClose={onClose}
-      onDefaults={onDefaults}
+      onDefaults={sameThread ? onDefaults : undefined}
       tools={
         <>
           <Popover open={open} onOpenChange={setOpen}>
@@ -383,13 +337,16 @@ export function CompactScheduler({
               <button
                 type="button"
                 aria-label="Choose scheduled call"
+                disabled={!calls.length}
                 className={`${styles.option} ${styles.picker}`}
                 title={label}
               >
                 <span>
-                  {calls.length > 1 ? `${index} / ${calls.length}` : label}
+                  {!preview && calls.length > 1
+                    ? `${index} / ${calls.length}`
+                    : label}
                 </span>
-                <ChevronDown />
+                {calls.length > 0 && <ChevronDown />}
               </button>
             </PopoverTrigger>
             <OptionsPanel align="start" title="Scheduled calls">
@@ -424,7 +381,7 @@ export function CompactScheduler({
           <button
             type="button"
             className={styles.icon}
-            disabled={busy || !panel.chat_id}
+            disabled={busy || !panel.chat_id || !!preview}
             onClick={onAdd}
             aria-label="Add scheduled call (+1 hour)"
             title="Add scheduled call (+1 hour)"

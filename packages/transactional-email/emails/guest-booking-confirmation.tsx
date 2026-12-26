@@ -127,6 +127,6 @@ GuestBookingConfirmationEmail.PreviewProps = {
   timeRange: "10:00 AM – 10:15 AM",
   timezoneLabel: "Asia/Jerusalem",
   guestNote:
-    "Hey Elie, building a B2B email tool, would love to chat about your AI rules approach.",
+    "Hey Elie, building a B2B email tool, would love to chat about how you use AI for automation.",
   meetingLink: "https://meet.google.com/abc-defg-hij",
 } satisfies GuestBookingConfirmationEmailProps;

@@ -142,7 +142,8 @@ class DurableQueueTests(unittest.TestCase):
                 self.assertEqual(added["message"], "")
                 with self.assertRaisesRegex(ValueError, "1 to 168"):
                     bridge.handle("timer", {"cwd": root, "delay": dict(DELAY, windowHours=170)})
-                self.assertEqual(len(timer.tasks), 2)
+                self.assertEqual([call.id for call in timer.tasks], [initial["id"]])
+                self.assertIn(added["id"], gate.previews)
 
     def test_timer_follows_panel_when_open_or_resumed_and_preserves_manual_overrides(self):
         with TemporaryDirectory() as root, patch.dict(os.environ, {
@@ -250,7 +251,7 @@ class DurableQueueTests(unittest.TestCase):
             drain()
             gate.tick(restart())
             self.assertEqual(delivered, ["regular", "weekly"])
-            self.assertEqual([(task.id, task.status) for task in store.load()], [(blank.id, "draft")])
+            self.assertEqual(store.load(), [])
 
 
 if __name__ == "__main__":

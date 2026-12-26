@@ -20,15 +20,17 @@ export function readHealth(path) {
   }
 }
 export function saveHealth(path, state) {
-  writeFileSync(path + ".tmp", JSON.stringify(state), { mode: 0o600 });
-  renameSync(path + ".tmp", path);
+  const temporary = `${path}.tmp`;
+  writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 });
+  renameSync(temporary, path);
 }
-export function observeHealth(previous, accounts, now) {
+export function observeHealth(previous, accounts, now, accountIds = []) {
   const incidents = { ...previous?.incidents };
   const results = accounts ?? [{ id: "monitor", ok: false }];
   if (accounts) {
     const active = new Set(accounts.map((account) => account.id));
-    for (const id of Object.keys(incidents))
+    // Only a full check can retire incidents outside the requested subset.
+    for (const id of accountIds.length ? accountIds : Object.keys(incidents))
       if (!active.has(id)) delete incidents[id];
   }
   for (const { id, email, ok } of results) {

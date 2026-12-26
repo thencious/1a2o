@@ -340,7 +340,7 @@ describe("saveLearnedPatterns", () => {
       logger: createTestLogger(),
     });
 
-    expect(result).toEqual({ error: "Rule not found" });
+    expect(result).toEqual({ error: "Automation not found" });
   });
 
   it("should save multiple patterns successfully", async () => {

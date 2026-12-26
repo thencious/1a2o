@@ -1,25 +1,37 @@
 "use client";
-import { RuleDraftStrip } from "@/components/RuleDraftStrip";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useDefaultCalendarView } from "@/hooks/useWorkspaceViewDefaults";
-import Link from "next/link";
 import {
-  addDays,
-  addMonths,
-  format,
-  isSameMonth,
-  isToday,
-  startOfWeek,
-} from "date-fns";
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+  AlertRetry,
+  WorkspaceAlert,
+} from "@/components/workspace/WorkspaceAlerts";
+import { RuleDraftStrip } from "@/components/RuleDraftStrip";
+import { ViewSwitcher } from "@/components/workspace/ViewSwitcher";
+
+import { useEffect, useRef, useState, useMemo } from "react";
+import {
+  type CalendarView,
+  calendarViews,
+  monthView,
+  useDefaultCalendarView,
+} from "@/hooks/useWorkspaceViewDefaults";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
+import Link from "next/link";
+import { addDays, addMonths, format, startOfDay, startOfWeek } from "date-fns";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { WeekCalendar } from "./WeekCalendar";
+import { WeekCalendar, type CalendarGridProps } from "./WeekCalendar";
+import { MonthCalendarGrid } from "./MonthCalendarGrid";
+import styles from "./calendar.module.css";
 import { DayCalendarTimeline } from "./DayCalendarTimeline";
 import {
   calendarColors,
-  compareMonthEvents,
-  eventOnDay,
+  calendarEventLookup,
   monthDays,
 } from "@/utils/calendar/month-utils";
 import type { MonthEvent } from "@/utils/calendar/month-types";
@@ -29,12 +41,35 @@ import { useCalendarMonth } from "@/hooks/useCalendarMonth";
 import { useCalendarDefaults } from "@/hooks/useCalendarDefaults";
 import { useCalendarEventDrag } from "@/hooks/useCalendarEventDrag";
 import { preferredCalendar } from "@/utils/calendar/defaults";
+import { HomeCalendar } from "../home/HomeCalendar";
 
-export function UnifiedMonthCalendar({ userId }: { userId: string }) {
-  const [month, setMonth] = useState(() => new Date());
+export function UnifiedMonthCalendar({
+  userId,
+  homeTime,
+}: {
+  userId: string;
+  homeTime?: Date;
+}) {
+  const [showCalendars, setShowCalendars] = useState(false);
+  const [month, setMonth] = useState(() => homeTime ?? new Date());
+  const today = homeTime ? format(homeTime, "yyyy-MM-dd") : undefined;
+  const previousDay = useRef(today);
+  useEffect(() => {
+    if (today && previousDay.current !== today) {
+      const previous = previousDay.current;
+      setMonth((day) =>
+        format(day, "yyyy-MM-dd") === previous ? new Date() : day,
+      );
+      previousDay.current = today;
+    }
+  }, [today]);
   const [defaultView] = useDefaultCalendarView();
-  const [weekOverride, setWeek] = useState<boolean>();
-  const week = weekOverride ?? defaultView === "week";
+  const [viewOverride, setView] = useState<CalendarView>();
+  const { value: view, frequency } =
+    calendarViews.find(
+      (item) => item.value === (viewOverride ?? defaultView),
+    ) ?? monthView;
+  const monthly = view === "month";
   const section = useRef<HTMLElement>(null);
   const [editor, setEditor] = useState<{
     key: string;
@@ -48,9 +83,12 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
     deletePrompt?: boolean;
   }>();
   const [agenda, setAgenda] = useState<Date>();
-  const days = week
-    ? Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(month), i))
-    : monthDays(month);
+  // Day and Week share a cache entry, including when stepping through the week.
+  const days = useMemo(() => {
+    if (monthly) return monthDays(month);
+    const start = startOfWeek(month);
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  }, [month, monthly]);
   const params = new URLSearchParams({
     start: days[0].toISOString(),
     end: addDays(days.at(-1)!, 1).toISOString(),
@@ -74,11 +112,20 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
     channel.close();
   }
   const calendars = data?.calendars ?? [];
+  const selectedCalendar = calendars.find(
+    (c) => c.id === editor?.event?.calendarKey,
+  );
   const { data: defaults } = useCalendarDefaults();
   const { hidden } = useCalendarVisibility(calendars);
   const colors = calendarColors(calendars, hidden);
-  const visible = calendars.filter((calendar) => !hidden.includes(calendar.id));
-  const visibleIds = new Set(visible.map((calendar) => calendar.id));
+  const visible = useMemo(
+    () => calendars.filter((calendar) => !hidden.includes(calendar.id)),
+    [calendars, hidden],
+  );
+  const visibleIds = useMemo(
+    () => new Set(visible.map((calendar) => calendar.id)),
+    [visible],
+  );
   const creationCalendars = calendars.filter(
     (calendar) =>
       visibleIds.has(calendar.id) ||
@@ -111,71 +158,58 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
     preferredCalendar(creationCalendars, defaults?.defaultCalendarId ?? null)
       ?.id,
   );
-  const rawEvents = data?.events ?? [];
-  const displayed = drag.previews.reduce(
-    (current, change) => [
-      ...current.filter(
-        (e) =>
-          (e.id !== change.saved.id ||
-            e.calendarKey !== change.saved.calendarKey) &&
-          (change.copy ||
-            e.id !== change.original.id ||
-            e.calendarKey !== change.original.calendarKey),
-      ),
-      change.saved,
-    ],
-    rawEvents,
-  );
-  const events = displayed.filter((event) => visibleIds.has(event.calendarKey));
+  const events = useMemo(() => {
+    const displayed = drag.previews.reduce<MonthEvent[]>(
+      (current, change) => [
+        ...current.filter(
+          (e) =>
+            (e.id !== change.saved.id ||
+              e.calendarKey !== change.saved.calendarKey) &&
+            (change.copy ||
+              e.id !== change.original.id ||
+              e.calendarKey !== change.original.calendarKey),
+        ),
+        change.saved,
+      ],
+      data?.events ?? [],
+    );
+    return displayed.filter((event) => visibleIds.has(event.calendarKey));
+  }, [data?.events, drag.previews, visibleIds]);
   const newEvent = (day: Date, hour = 9, duration = 60, allDay = false) =>
     setEditor({ key: crypto.randomUUID(), day, hour, duration, allDay });
   const openEvent = (event: MonthEvent, day: Date) => {
     setEditor({ key: crypto.randomUUID(), day, event });
   };
-  const forDay = (day: Date) =>
-    events.filter((event) => eventOnDay(event, day)).sort(compareMonthEvents);
-  const chip = (event: MonthEvent, day: Date, full = false) => {
-    const calendar = calendars.find((item) => item.id === event.calendarKey);
-    return (
-      <button
-        key={`${event.calendarKey}:${event.id}`}
-        type="button"
-        {...drag.eventProps(event, day)}
-        data-calendar-key={event.calendarKey}
-        data-calendar-event-id={event.id}
-        title={`${event.title}\n${calendar?.name} · ${calendar?.accountEmail}`}
-        onClick={() => openEvent(event, day)}
-        className={`block w-full truncate rounded px-1.5 py-1 text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${drag.eventProps(event, day).draggable ? "cursor-grab active:cursor-grabbing" : ""} ${full ? "py-2" : ""}`}
-        style={eventStyle(colors[event.calendarKey] ?? 210)}
-      >
-        <span className="mr-1 opacity-75">
-          {event.allDay ? "All day" : format(new Date(event.start), "HH:mm")}
-        </span>
-        {event.title}
-        {event.ruleLabel && (
-          <span className="ml-1 rounded bg-black/15 px-1 text-[10px]">
-            {event.ruleLabel}
-          </span>
-        )}
-        {full && (
-          <span className="ml-2 opacity-70">
-            {calendar?.name} · {calendar?.accountEmail}
-          </span>
-        )}
-      </button>
-    );
+  const forDay = useMemo(
+    () => calendarEventLookup(days, events),
+    [days, events],
+  );
+  const visibleEvents = view === "day" ? forDay(month) : events;
+  const grid: CalendarGridProps = {
+    days,
+    forDay,
+    colors,
+    drag,
+    onDay: setAgenda,
+    onOpen: openEvent,
+    onNew: newEvent,
+    writable: creationCalendars.some((calendar) => calendar.writable),
   };
   const navigate = (offset: number) =>
     setMonth((previous) =>
-      week ? addDays(previous, offset * 7) : addMonths(previous, offset),
+      monthly
+        ? addMonths(previous, offset)
+        : addDays(previous, offset * (view === "week" ? 7 : 1)),
     );
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       const target = e.target;
       if (
         !(target instanceof HTMLElement) ||
-        !section.current?.getClientRects().length ||
-        !location.pathname.endsWith("/calendars") ||
+        (homeTime
+          ? !target.closest('[data-home-section="calendars"]')
+          : !section.current?.getClientRects().length ||
+            !location.pathname.endsWith("/calendars")) ||
         editor ||
         agenda ||
         document.querySelector('[role="dialog"]') ||
@@ -199,17 +233,22 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
             item.calendarKey === focused.dataset.calendarKey,
         );
       const slot = target.closest<HTMLElement>("[data-slot]");
+      const nextView = calendarViews.find(
+        (option) => option.shortcut === key.toUpperCase(),
+      );
       if (key === "c" || key === "n") {
         if (!creationCalendars.some((c) => c.writable)) return;
         newEvent(
           slot ? new Date(Number(slot.dataset.day)) : month,
           slot ? Number(slot.dataset.slot) / 2 : 9,
         );
-      } else if (key === "w" || key === "m") setWeek(key === "w");
+      } else if (!homeTime && nextView) setView(nextView.value);
       else if (key === "t") setMonth(new Date());
-      else if (key === "arrowleft" || key === "arrowright")
-        navigate(key === "arrowleft" ? -1 : 1);
-      else if (
+      else if (key === "arrowleft" || key === "arrowright") {
+        const direction = key === "arrowleft" ? -1 : 1;
+        if (homeTime) setMonth(addDays(month, direction));
+        else navigate(direction);
+      } else if (
         event &&
         (key === "e" || key === "delete" || key === "backspace")
       ) {
@@ -228,12 +267,59 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   });
+  const eventEditor = editor && (
+    <MonthEventEditor
+      key={editor.key}
+      calendars={editor.event ? calendars : creationCalendars}
+      event={editor.event}
+      copyOf={editor.copyOf}
+      initialContent={editor.initialContent}
+      day={editor.day}
+      initialHour={editor.hour}
+      duration={editor.duration}
+      initialAllDay={editor.allDay}
+      deletePrompt={editor.deletePrompt}
+      onClose={() => setEditor(undefined)}
+      onSaved={() => {
+        refreshTasks();
+        setEditor(undefined);
+        mutate();
+      }}
+      onCopy={(event) =>
+        setEditor({
+          key: crypto.randomUUID(),
+          day: editor.day,
+          copyOf: event,
+        })
+      }
+    />
+  );
+  if (homeTime)
+    return (
+      <>
+        <HomeCalendar
+          grid={grid}
+          day={month}
+          now={homeTime}
+          onDay={setMonth}
+          loading={!data && isLoading}
+          error={!!error || !!data?.warnings?.length}
+          retry={() => mutate()}
+        />
+        {eventEditor}
+      </>
+    );
   return (
     <section
       ref={section}
-      aria-label={week ? "Unified weekly calendar" : "Unified monthly calendar"}
+      aria-label={`Unified ${frequency.toLowerCase()} calendar`}
       data-rule-source="calendars"
       data-rule-item={JSON.stringify({
+        eventId: editor?.event?.id,
+        calendarKey: editor?.event?.calendarKey,
+        connectionId: selectedCalendar?.connectionId,
+        calendarId: selectedCalendar?.calendarId,
+        etag: editor?.event?.etag,
         itemId: editor?.event
           ? `${editor.event.calendarKey}:${editor.event.id}`
           : undefined,
@@ -249,36 +335,25 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
         date: (agenda ?? editor?.day ?? month).toISOString(),
         eventId: editor?.event?.id ?? "",
       })}
-      className="mt-6 rounded-xl border bg-background"
+      className={`${styles.workspace} bg-background`}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b p-4">
-        <h2 className="mr-auto text-xl font-semibold" aria-live="polite">
-          {week
-            ? format(days[0], "MMM d, yyyy") +
-              " ? " +
-              format(days[6], "MMM d, yyyy")
-            : format(month, "MMMM yyyy")}
-        </h2>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setMonth(new Date())}
-        >
-          Today
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-pressed={week}
-          title="Switch view (W for week, M for month)"
-          onClick={() => setWeek(!week)}
-        >
-          {week ? "Month view" : "Week view"}
-        </Button>
+      <div className={`${styles.toolbar} border-b`}>
+        <h1 className={`${styles.period} font-semibold`} aria-live="polite">
+          <span className="sr-only">Calendars </span>
+          {calendarHeading(view, month, days)}
+        </h1>
+        <div className={styles.selection}>
+          <ViewSwitcher
+            label="Calendar view"
+            options={calendarViews}
+            value={view}
+            onChange={setView}
+          />
+        </div>
         <Button
           variant="ghost"
           size="icon"
-          aria-label={week ? "Previous week" : "Previous month"}
+          aria-label={`Previous ${view}`}
           onClick={() => navigate(-1)}
         >
           <ChevronLeft className="size-4" />
@@ -286,7 +361,7 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
         <Button
           variant="ghost"
           size="icon"
-          aria-label={week ? "Next week" : "Next month"}
+          aria-label={`Next ${view}`}
           onClick={() => navigate(1)}
         >
           <ChevronRight className="size-4" />
@@ -303,12 +378,15 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
           />
         </Button>
         <Button
+          variant="primaryPill"
           size="sm"
+          className={styles.create}
+          aria-label="New event"
           disabled={!creationCalendars.some((calendar) => calendar.writable)}
           onClick={() => newEvent(month)}
         >
-          <Plus className="mr-1 size-4" />
-          New event
+          <Plus className="size-4" />
+          <span className={styles.actionText}>New event</span>
         </Button>
       </div>
       <RuleDraftStrip
@@ -330,224 +408,130 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
           });
         }}
       />
-      {(drag.message || drag.failure) && (
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
-          {drag.message && <span role="status">{drag.message}</span>}
-          {drag.failure && (
-            <span role="alert" className="text-destructive">
-              {drag.failure.message}{" "}
-              <button
-                type="button"
-                className="underline"
-                disabled={drag.busy}
-                onClick={drag.retry}
-              >
-                Retry
-              </button>
-            </span>
-          )}
-        </div>
+      {drag.failure && !agenda && (
+        <WorkspaceAlert
+          id={`calendar-edit:${drag.failure.input.requestId}`}
+          title={`Could not save ${drag.failure.event.title || "calendar item"}`}
+          description={drag.failure.message}
+          action={<AlertRetry onClick={drag.retry} disabled={drag.busy} />}
+        />
       )}
-      <div className="flex flex-col lg:flex-row">
-        <aside
-          aria-label="Active calendars"
-          className="w-full shrink-0 space-y-3 border-b p-4 lg:w-56 lg:border-b-0 lg:border-r"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium">All accounts</h3>
+      <div className={styles.body}>
+        <aside aria-label="Active calendars" className={styles.accounts}>
+          <div className={styles.accountHeader}>
+            <h2 className="text-sm font-medium">All accounts</h2>
+            <button
+              type="button"
+              aria-expanded={showCalendars}
+              aria-controls="visible-calendars"
+              className="items-center gap-2 text-sm"
+              onClick={() => setShowCalendars(!showCalendars)}
+            >
+              <ChevronDown
+                className={`size-4 ${showCalendars ? "rotate-180" : ""}`}
+              />
+              {isLoading && !calendars.length
+                ? "Loading calendars…"
+                : `Calendars (${visible.length})`}
+            </button>
             <Link
               href="/settings?section=calendars#calendar-settings"
-              className="text-xs text-muted-foreground underline"
+              className="flex items-center text-xs text-muted-foreground underline"
             >
               Manage
             </Link>
           </div>
-          {isLoading && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading calendars…
-            </p>
-          )}
-          {visible.map((calendar) => (
-            <div key={calendar.id} className="flex items-start gap-2 text-sm">
-              <span
-                aria-hidden="true"
-                className="mt-1.5 size-2 shrink-0 rounded-full"
-                style={{
-                  background: `hsl(${colors[calendar.id]} 82% 60%)`,
-                }}
-              />
-              <span className="min-w-0">
-                <span className="block truncate">{calendar.name}</span>
-                <span
-                  className="block truncate text-xs text-muted-foreground"
-                  title={calendar.accountEmail}
-                >
-                  {calendar.accountEmail}
-                </span>
-                {!calendar.writable && (
-                  <span className="text-[10px] text-muted-foreground">
-                    Read-only
-                  </span>
-                )}
-              </span>
-            </div>
-          ))}
-          {!isLoading && !error && !calendars.length && (
-            <p className="text-sm text-muted-foreground">
-              No calendars available. Add or reconnect calendars under User →
-              Settings → Calendars.
-            </p>
-          )}
-          {!isLoading && !!calendars.length && !visible.length && (
-            <p className="text-xs text-muted-foreground">
-              All calendars are archived. Restore them in User → Settings →
-              Calendars.
-            </p>
-          )}
-        </aside>
-        <div className="min-w-0 flex-1">
-          {error && (
-            <div role="alert" className="border-b p-3 text-sm text-destructive">
-              Could not load calendars.{" "}
-              <button
-                type="button"
-                className="underline"
-                onClick={() => mutate()}
+          <div
+            id="visible-calendars"
+            className={styles.accountList}
+            data-expanded={showCalendars || (!isLoading && !visible.length)}
+          >
+            {isLoading && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Loading calendars…
+              </p>
+            )}
+            {visible.map((calendar) => (
+              <div
+                key={calendar.id}
+                className="flex min-w-0 items-start gap-2 text-sm"
               >
-                Retry
-              </button>
-            </div>
-          )}
-          {!!data?.warnings.length && (
-            <div
-              role="status"
-              className="space-y-1 border-b p-3 text-xs text-muted-foreground"
-            >
-              {data.warnings.map((warning) => (
-                <p key={warning}>{warning}</p>
-              ))}
-            </div>
-          )}
-          {week ? (
-            <WeekCalendar
-              days={days}
-              forDay={forDay}
-              colors={colors}
-              drag={drag}
-              onDay={setAgenda}
-              onOpen={openEvent}
-              onNew={newEvent}
-              writable={creationCalendars.some((c) => c.writable)}
-            />
-          ) : (
-            <div className="overflow-x-auto" aria-busy={isLoading}>
-              <div className="min-w-[620px]">
-                <div className="grid grid-cols-7 border-b text-center text-xs text-muted-foreground">
-                  {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
-                    (name) => (
-                      <div key={name} className="py-2">
-                        {name}
-                      </div>
-                    ),
+                <span
+                  aria-hidden="true"
+                  className="mt-1.5 size-2 shrink-0 rounded-full"
+                  style={{
+                    background: `hsl(${colors[calendar.id]} 82% 60%)`,
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate">{calendar.name}</span>
+                  <span
+                    className="block truncate text-xs text-muted-foreground"
+                    title={calendar.accountEmail}
+                  >
+                    {calendar.accountEmail}
+                  </span>
+                  {!calendar.writable && (
+                    <span className="text-[10px] text-muted-foreground">
+                      Read-only
+                    </span>
                   )}
-                </div>
-                <div className="grid grid-cols-7">
-                  {days.map((day) => {
-                    const items = forDay(day);
-                    return (
-                      <div
-                        role="group"
-                        key={day.toISOString()}
-                        {...drag.dropProps(day)}
-                        data-calendar-day={format(day, "yyyy-MM-dd")}
-                        aria-label={format(day, "EEEE, MMMM d, yyyy")}
-                        className={`relative flex min-h-32 min-w-0 flex-col gap-1 border-b border-r p-1.5 [&:nth-child(7n)]:border-r-0 ${isSameMonth(day, month) ? "" : "bg-muted/20"} ${drag.target?.date === format(day, "yyyy-MM-dd") ? "bg-muted/60 outline outline-2 -outline-offset-2 outline-muted-foreground" : ""}`}
-                      >
-                        {drag.target?.date === format(day, "yyyy-MM-dd") && (
-                          <span className="pointer-events-none absolute right-2 top-2 rounded bg-background px-1 text-[10px] text-muted-foreground">
-                            {drag.target.blocked
-                              ? "Read-only · Hold Alt to copy"
-                              : drag.target.copy
-                                ? "Copy here"
-                                : "Move here"}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          aria-label={`Open day ${format(day, "MMMM d, yyyy")}`}
-                          onClick={() => setAgenda(day)}
-                          className={`flex size-7 items-center justify-center rounded-full text-xs ${isToday(day) ? "bg-foreground text-background" : isSameMonth(day, month) ? "text-foreground hover:bg-muted" : "text-muted-foreground"}`}
-                        >
-                          {format(day, "d")}
-                        </button>
-                        {items.slice(0, 3).map((event) => chip(event, day))}
-                        <div className="mt-auto flex h-6 items-center justify-between">
-                          {items.length > 3 ? (
-                            <button
-                              type="button"
-                              onClick={() => setAgenda(day)}
-                              className="px-1 text-xs text-muted-foreground hover:underline"
-                            >
-                              +{items.length - 3} more
-                            </button>
-                          ) : (
-                            <span />
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`New event on ${format(day, "MMMM d, yyyy")}`}
-                            disabled={
-                              !visible.some((calendar) => calendar.writable)
-                            }
-                            onClick={() => newEvent(day)}
-                            className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                          >
-                            <Plus className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                </span>
               </div>
-            </div>
+            ))}
+            {!isLoading && !error && !calendars.length && (
+              <p className="text-sm text-muted-foreground">
+                No calendars available. Add or reconnect calendars under User →
+                Settings → Calendars.
+              </p>
+            )}
+            {!isLoading && !!calendars.length && !visible.length && (
+              <p className="text-xs text-muted-foreground">
+                All calendars are archived. Restore them in User → Settings →
+                Calendars.
+              </p>
+            )}
+          </div>
+        </aside>
+        <div
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          aria-busy={isLoading}
+        >
+          {error && (
+            <WorkspaceAlert
+              id="calendar-load"
+              title="Could not load calendars"
+              action={
+                <AlertRetry onClick={() => mutate()} disabled={isValidating} />
+              }
+            />
           )}
-          {!isLoading && !error && !events.length && (
-            <p className="p-3 text-center text-xs text-muted-foreground">
+          {data?.warnings?.map((warning) => (
+            <WorkspaceAlert
+              key={warning}
+              id={`calendar-warning:${warning}`}
+              variant="warning"
+              title={warning}
+              action={
+                <AlertRetry onClick={() => mutate()} disabled={isValidating} />
+              }
+            />
+          ))}
+          {monthly && (
+            <MonthCalendarGrid {...grid} month={month} calendars={calendars} />
+          )}
+          {view === "week" && <WeekCalendar {...grid} />}
+          {view === "day" && <DailyCalendar grid={grid} date={month} />}
+          {!isLoading && !error && !visibleEvents.length && (
+            <p className="shrink-0 border-t p-2 text-center text-xs text-muted-foreground">
               {visible.length
-                ? `No events in the selected calendars this ${week ? "week" : "month"}.`
+                ? `No events in the selected calendars this ${view}.`
                 : "Restore a calendar in User → Settings → Calendars to show its events."}
             </p>
           )}
         </div>
       </div>
-      {editor && (
-        <MonthEventEditor
-          key={editor.key}
-          calendars={editor.event ? calendars : creationCalendars}
-          event={editor.event}
-          copyOf={editor.copyOf}
-          initialContent={editor.initialContent}
-          day={editor.day}
-          initialHour={editor.hour}
-          duration={editor.duration}
-          initialAllDay={editor.allDay}
-          deletePrompt={editor.deletePrompt}
-          onClose={() => setEditor(undefined)}
-          onSaved={() => {
-            refreshTasks();
-            setEditor(undefined);
-            mutate();
-          }}
-          onCopy={(event) =>
-            setEditor({
-              key: crypto.randomUUID(),
-              day: editor.day,
-              copyOf: event,
-            })
-          }
-        />
-      )}
+      {eventEditor}
       {agenda && !editor && (
         <DayCalendarTimeline
           key={agenda.toISOString()}
@@ -569,10 +553,32 @@ export function UnifiedMonthCalendar({ userId }: { userId: string }) {
   );
 }
 
-function eventStyle(hue: number): CSSProperties {
-  return {
-    background: `hsl(${hue} 40% 19%)`,
-    color: `hsl(${hue} 65% 85%)`,
-    borderLeft: `3px solid hsl(${hue} 82% 60%)`,
-  };
+function DailyCalendar({
+  grid,
+  date,
+}: {
+  grid: CalendarGridProps;
+  date: Date;
+}) {
+  const now = useMinuteClock();
+  const day = startOfDay(date);
+  return (
+    <WeekCalendar key={day.getTime()} {...grid} days={[day]} clock={now} />
+  );
+}
+
+function calendarHeading(view: CalendarView, date: Date, days: Date[]) {
+  if (view === "day") return format(date, "EEE, MMM d, yyyy");
+  if (view === "month") return format(date, "MMMM yyyy");
+  const start = days[0];
+  const end = days[6];
+  const first = format(
+    start,
+    start.getFullYear() !== end.getFullYear() ? "MMM d, yyyy" : "MMM d",
+  );
+  const last = format(
+    end,
+    start.getMonth() === end.getMonth() ? "d, yyyy" : "MMM d, yyyy",
+  );
+  return `${first} – ${last}`;
 }

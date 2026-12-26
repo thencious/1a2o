@@ -160,42 +160,54 @@ describe("global user-data fetching", () => {
 });
 
 describe("service worker updates", () => {
-  it.each([
-    "hidden",
-    "route",
-  ])("activates a waiting worker only at a safe %s moment", async (moment) => {
+  it("requires a click to reload after an update, even after leaving Agents", async () => {
     const { registration, serviceWorker, waiting, reload } =
       setUpDesktopUpdate();
-    const view = render(<GlobalProviders>mail</GlobalProviders>);
+    serwistState.pathname = "/account/agents";
+    const view = render(<GlobalProviders>agents</GlobalProviders>);
     await waitFor(() => expect(registration.update).toHaveBeenCalled());
     vi.useFakeTimers();
     expect(toast.info).not.toHaveBeenCalled();
-    expect(waiting.postMessage).not.toHaveBeenCalled();
     const close = registerOpenComposer();
-    const nextMoment = () => {
-      if (moment === "hidden") {
-        vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-        document.dispatchEvent(new Event("visibilitychange"));
-      } else {
-        serwistState.pathname += "/next";
-        view.rerender(<GlobalProviders>mail</GlobalProviders>);
-      }
+    const hide = () => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
     };
-    act(nextMoment);
+    act(hide);
     expect(waiting.postMessage).not.toHaveBeenCalled();
     close();
-    act(nextMoment);
+    act(hide);
     expect(waiting.postMessage).toHaveBeenCalledExactlyOnceWith({
       type: SKIP_WAITING,
     });
-    // Editing can begin while the worker is activating.
+
     const stopEditing = registerOpenComposer();
     act(() => serviceWorker.dispatchEvent(new Event("controllerchange")));
     act(() => vi.advanceTimersByTime(5000));
     expect(reload).not.toHaveBeenCalled();
     stopEditing();
-    act(nextMoment);
+    serwistState.pathname = "/account/notes";
+    view.rerender(<GlobalProviders>notes</GlobalProviders>);
+    act(hide);
+    expect(reload).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    const action = vi.mocked(toast.info).mock.calls[0][1]?.action as {
+      label: string;
+      onClick: () => void;
+    };
+    expect(action.label).toBe("Reload");
+    action.onClick();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the waiting worker idle while switching tabs in a visible window", async () => {
+    const { registration, waiting, reload } = setUpDesktopUpdate();
+    const view = render(<GlobalProviders>agents</GlobalProviders>);
+    await waitFor(() => expect(registration.update).toHaveBeenCalled());
+    serwistState.pathname = "/account/notes";
+    view.rerender(<GlobalProviders>notes</GlobalProviders>);
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("leaves a waiting worker alone in a browser tab", async () => {
@@ -224,7 +236,7 @@ describe("service worker updates", () => {
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: SKIP_WAITING });
   });
 
-  it("defers controller changes from another window while composing", async () => {
+  it("never reloads after a controller change in another window", async () => {
     const { registration, serviceWorker, reload } = setUpDesktopUpdate();
     const view = render(<GlobalProviders>mail</GlobalProviders>);
     await waitFor(() => expect(registration.update).toHaveBeenCalled());
@@ -236,7 +248,8 @@ describe("service worker updates", () => {
     close();
     serwistState.pathname = "/account/automation";
     view.rerender(<GlobalProviders>mail</GlobalProviders>);
-    expect(reload).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

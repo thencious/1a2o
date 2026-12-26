@@ -484,7 +484,19 @@
       "outputs": [".next/**", "!.next/cache/**", "public/sw.js", "public/sw.js.map", "generated/mcp-app/**"]
     },
     "test": {
-      "env": ["RUN_AI_TESTS"]
+      "env": [
+        "AGENT_NOTICE_SCREENSHOT",
+        "AGENT_QUOTE_SCREENSHOT",
+        "AGENT_READING_DIR",
+        "AGENT_RECOVERY_SCREENSHOT",
+        "AGENT_RENAME_SCREENSHOT",
+        "AGENT_RETRY_SCREENSHOT",
+        "AGENT_RING_DIR",
+        "RUN_AI_TESTS",
+        "SCREENSHOT_BROWSER",
+        "SCREENSHOT_OUTPUT_DIR",
+        "SCREENSHOT_THEME"
+      ]
     },
     "lint": {},
     "check-enums": {},

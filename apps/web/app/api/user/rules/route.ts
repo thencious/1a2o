@@ -42,7 +42,7 @@ export const GET = withEmailAccount(
         error,
       });
       return NextResponse.json(
-        { error: "Failed to fetch rules" },
+        { error: "Failed to fetch automations" },
         { status: 500 },
       );
     }

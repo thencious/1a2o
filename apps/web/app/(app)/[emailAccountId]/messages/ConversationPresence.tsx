@@ -32,7 +32,7 @@ function observePresenceRows(publish: (ids: string[]) => void) {
   const visible = new Map<Element, string[]>();
   let observer: IntersectionObserver | undefined;
   const update = () => publish([...visible.values()].flat());
-  return (row: HTMLButtonElement | null) => {
+  return (row: HTMLElement | null) => {
     if (!row || typeof IntersectionObserver === "undefined") return;
     observer ??= new IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {

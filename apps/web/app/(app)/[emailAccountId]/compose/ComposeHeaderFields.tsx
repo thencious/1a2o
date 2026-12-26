@@ -285,7 +285,7 @@ export function ComposeHeaderFields({
                     {...recipientFieldProps}
                     active={activeRecipientField === field}
                     autoFocus={field === "to" && focusRecipientField}
-                    className="min-h-8"
+                    className="min-h-8 [@media(hover:none)]:min-h-10"
                     name={field}
                     selectedRecipients={recipients[field] ?? ""}
                   />
@@ -296,7 +296,7 @@ export function ComposeHeaderFields({
                     aria-label="Hide recipients"
                     ref={collapseInlineReplyFieldsButtonRef}
                     onClick={closeInlineReplyFields}
-                    className="rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid shrink-0 place-items-center rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:size-10"
                   >
                     <ChevronDownIcon className="size-3 rotate-180" />
                   </button>
@@ -309,7 +309,7 @@ export function ComposeHeaderFields({
                       showCcBcc ? "Hide Cc and Bcc" : "Show Cc and Bcc"
                     }
                     onClick={toggleCcBcc}
-                    className="rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid shrink-0 place-items-center rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:size-10"
                   >
                     <ChevronDownIcon
                       className={cn("size-3", showCcBcc && "rotate-180")}

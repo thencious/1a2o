@@ -1,5 +1,4 @@
 "use server";
-import { runConfiguredCommand } from "@/utils/automation/run-command";
 
 import { z } from "zod";
 import { actionClient, actionClientUser } from "./safe-action";
@@ -17,7 +16,6 @@ import {
 } from "@/utils/messages/scheduled";
 import { getEmailAccountWithAi } from "@/utils/user/get";
 import prisma from "@/utils/prisma";
-import { generateConversationDraft } from "@/utils/messages/reply-draft";
 
 export const runMessageCommandAction = actionClient
   .metadata({ name: "runMessageCommand" })
@@ -146,30 +144,6 @@ export const sendScheduledMessageNowAction = actionClientUser
     ),
   );
 
-export const draftConversationReplyAction = actionClientUser
-  .metadata({ name: "draftConversationReply" })
-  .inputSchema(
-    z.object({
-      chatId: z.string().min(1).max(2000),
-      command: z.string().max(100).default("/draft"),
-      requirements: z.string().max(12_000),
-    }),
-  )
-  .action(({ ctx: { userId }, parsedInput }) =>
-    runConfiguredCommand(
-      userId,
-      parsedInput.command,
-      "messages.reply",
-      (options) =>
-        generateConversationDraft(
-          userId,
-          parsedInput.chatId,
-          parsedInput.requirements,
-          options,
-        ),
-    ),
-  );
-
 const scheduledMessageSchema = z.object({
   chatId: z.string().min(1).max(2000),
   id: z.uuid(),
@@ -189,28 +163,13 @@ export const scheduleLaterMessageAction = actionClientUser
   .metadata({ name: "scheduleLaterMessage" })
   .inputSchema(
     scheduledMessageSchema.extend({
-      command: z.string().max(100).default("/later"),
-      ruleRunId: z
-        .string()
-        .regex(/^[0-9a-f]{64}$/)
-        .optional(),
+      ruleRunId: z.string().regex(/^[0-9a-f]{64}$/),
     }),
   )
   .action(
-    async ({
-      ctx: { userId },
-      parsedInput: { when, command, ruleRunId, ...data },
-    }) => {
+    async ({ ctx: { userId }, parsedInput: { when, ruleRunId, ...data } }) => {
       const schedule = () =>
         scheduleConversationMessage({ userId, ...data, ...when });
-      if (!ruleRunId)
-        return runConfiguredCommand(
-          userId,
-          command,
-          "messages.later",
-          schedule,
-        );
-      // A suggestion from another tab is independent of the user's typed /later binding.
       const run = (await readRuns(userId)).find((r) => r.id === ruleRunId);
       if (
         run?.status !== "draft" ||

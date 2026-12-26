@@ -1,19 +1,20 @@
+import { isAutomationRule } from "./scope";
 import { SystemType } from "@/generated/prisma/enums";
+import { CONVERSATION_STATUS_TYPES } from "@/utils/reply-tracker/conversation-status-config";
 import { isOptInSystemType } from "@/utils/rule/consts";
 
-export const SYSTEM_RULE_ORDER: SystemType[] = [
-  SystemType.TO_REPLY,
-  SystemType.AWAITING_REPLY,
-  SystemType.FYI,
-  SystemType.ACTIONED,
+// Incoming mail checks cold outreach before category matching. A tracked
+// conversation can still change status, even if no ordinary category matched.
+const categories: SystemType[] = [
+  SystemType.COLD_EMAIL,
   SystemType.NEWSLETTER,
   SystemType.MARKETING,
   SystemType.CALENDAR,
   SystemType.RECEIPT,
   SystemType.NOTIFICATION,
   SystemType.OTP,
-  SystemType.COLD_EMAIL,
 ];
+export const SYSTEM_RULE_ORDER = [...categories, ...CONVERSATION_STATUS_TYPES];
 
 type SortableRule = {
   enabled?: boolean | null;
@@ -27,12 +28,13 @@ export function shouldShowSystemRule(
   systemType: SystemType,
   existing?: { enabled?: boolean | null } | null,
 ) {
+  if (!isAutomationRule({ systemType })) return false;
   if (!isOptInSystemType(systemType)) return true;
   return existing?.enabled === true;
 }
 
 export function sortRulesByCanonicalOrder<T extends SortableRule>(
-  rules: T[],
+  rules: readonly T[],
 ): T[] {
   return [...rules].sort((a, b) => {
     const enabledCompare =
@@ -60,9 +62,8 @@ export function sortRulesByCanonicalOrder<T extends SortableRule>(
 }
 
 function getSystemRuleOrderIndex(systemType?: string | null) {
-  if (!systemType) return SYSTEM_RULE_ORDER.length;
-  const index = SYSTEM_RULE_ORDER.indexOf(
-    systemType as (typeof SYSTEM_RULE_ORDER)[number],
-  );
-  return index === -1 ? SYSTEM_RULE_ORDER.length : index;
+  const index = SYSTEM_RULE_ORDER.indexOf(systemType as SystemType);
+  // Custom categories run after the built-in categories, before thread status.
+  if (index < 0) return categories.length;
+  return index < categories.length ? index : index + 1;
 }

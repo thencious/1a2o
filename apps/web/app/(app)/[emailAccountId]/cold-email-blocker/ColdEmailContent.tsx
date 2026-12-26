@@ -6,13 +6,18 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ColdEmailRejected } from "@/app/(app)/[emailAccountId]/cold-email-blocker/ColdEmailRejected";
 import { ColdEmailTest } from "@/app/(app)/[emailAccountId]/cold-email-blocker/ColdEmailTest";
 import { Button } from "@/components/ui/button";
-import { prefixPath } from "@/utils/path";
+import { useState } from "react";
+import { useRules } from "@/hooks/useRules";
+import { SystemType } from "@/generated/prisma/enums";
+import { RuleDialog } from "../assistant/RuleDialog";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import Link from "next/link";
 import { MessageText } from "@/components/Typography";
 
 export function ColdEmailContent({ searchParam }: { searchParam?: string }) {
   const { emailAccountId } = useAccount();
+  const { data, mutate } = useRules(emailAccountId);
+  const setting = data?.find((r) => r.systemType === SystemType.COLD_EMAIL);
+  const [editing, setEditing] = useState(false);
 
   return (
     <Tabs defaultValue="cold-emails" searchParam={searchParam}>
@@ -39,15 +44,27 @@ export function ColdEmailContent({ searchParam }: { searchParam?: string }) {
       </TabsContent>
 
       <TabsContent value="settings" className="mb-10">
-        <MessageText className="my-4">
-          To manage cold email settings, go to the Assistant Rules tab and click
-          Edit on the Cold Email rule.
-        </MessageText>
-        <Button asChild variant="outline">
-          <Link href={prefixPath(emailAccountId, "/automation?tab=rules")}>
-            Go to Assistant Rules
-          </Link>
-        </Button>
+        {setting && !setting.organizationRuleId ? (
+          <>
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              Edit screening settings
+            </Button>
+            {editing && (
+              <RuleDialog
+                ruleId={setting.id}
+                isOpen
+                onClose={() => setEditing(false)}
+                onSuccess={() => mutate()}
+              />
+            )}
+          </>
+        ) : (
+          <MessageText className="my-4">
+            {setting?.organizationRuleId
+              ? "Managed by your organization."
+              : "Enable screening in Cold Emails."}
+          </MessageText>
+        )}
       </TabsContent>
     </Tabs>
   );

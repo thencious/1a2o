@@ -277,7 +277,7 @@ export async function confirmAssistantCreateRuleForAccount({
             ruleId: existingRule.id,
           });
           throw new SafeError(
-            "Rule was created but confirmation state could not be saved. Please refresh and try again.",
+            "Automation was created but confirmation state could not be saved. Please refresh and try again.",
           );
         }
 
@@ -302,7 +302,7 @@ export async function confirmAssistantCreateRuleForAccount({
     });
     logger.error("Failed to confirm assistant create rule", { error });
     throw new SafeError(
-      error instanceof Error ? error.message : "Failed to create rule",
+      error instanceof Error ? error.message : "Failed to create automation",
     );
   }
 
@@ -323,7 +323,7 @@ export async function confirmAssistantCreateRuleForAccount({
       ruleId: rule.id,
     });
     throw new SafeError(
-      "Rule was created but confirmation state could not be saved. Please refresh and try again.",
+      "Automation was created but confirmation state could not be saved. Please refresh and try again.",
     );
   }
 
@@ -1395,7 +1395,7 @@ async function reservePendingAssistantCreateRule({
         chatMessageId: resolvedChatMessageId,
         toolCallId,
       });
-      throw new SafeError("Pending rule creation not found");
+      throw new SafeError("Pending automation creation not found");
     },
     onRaceMessageNotFound: () => {
       throw new SafeError("Chat message not found");

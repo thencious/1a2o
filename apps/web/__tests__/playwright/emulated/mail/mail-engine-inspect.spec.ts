@@ -50,11 +50,7 @@ test("exposes engine diagnostics after metadata coverage", async ({
   expect(inspect.connection).toBe("ready");
   expect(inspect.coverageComplete).toBe(true);
   await expect(
-    page
-      .getByRole("region", { name: "Workspace alerts" })
-      .getByText("Reconnect this account to continue syncing.", {
-        exact: true,
-      }),
+    page.getByRole("button", { name: /^Show \d+ warnings?$/ }),
   ).toHaveCount(0);
 });
 
@@ -123,7 +119,7 @@ test("serves a second tab as a follower of the owner engine", async ({
 test("opens account reconnect from blocked_auth catch-up", async ({
   page,
 }, testInfo) => {
-  const { emailAccountId } = await openMail(page);
+  const { conversations, emailAccountId } = await openMail(page);
   await waitForMetadataCoverage(page);
 
   let changeRequests = 0;
@@ -155,10 +151,19 @@ test("opens account reconnect from blocked_auth catch-up", async ({
   });
   // The idle catch-up runs once a minute, as long as this wait, so one that
   // finished just before the routes went in would leave nothing to block.
+  const before = await conversations.boundingBox();
   await requestMailSync(page);
+  const warningsButton = page.getByRole("button", {
+    name: /^Show \d+ warnings?$/,
+  });
+  await expect(warningsButton).toHaveAttribute("title", /^\d+ warnings? · /, {
+    timeout: 60_000,
+  });
+  expect(await conversations.boundingBox()).toEqual(before);
+  await warningsButton.click();
   await expect(
     page
-      .getByRole("region", { name: "Workspace alerts" })
+      .getByRole("dialog", { name: "Workspace warnings" })
       .getByText("Reconnect this account to continue syncing.", {
         exact: true,
       }),
@@ -193,7 +198,7 @@ test("opens account reconnect from blocked_auth catch-up", async ({
   await page.route("**/api/outlook/linking/auth-url**", fulfillReconnect);
   await capturePlaywrightCheckpoint(page, testInfo, "mail-engine-blocked-auth");
   const reconnect = page
-    .getByRole("region", { name: "Workspace alerts" })
+    .getByRole("dialog", { name: "Workspace warnings" })
     .getByRole("link", { name: "Reconnect", exact: true });
   await expect(reconnect).toHaveAttribute(
     "href",

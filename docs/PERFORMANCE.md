@@ -2,7 +2,7 @@
 
 Run `node scripts/local-openrouter/local.mjs build` at the repository root on an installed Windows workspace. The same path is used by `Build 1a2o.cmd`. The current app stays available while Next compiles and the candidate is checked. Activation moves the tested server from a private port to the app port. The installer keeps control of that process until the handoff and service checks finish.
 
-## Measure a build
+## Inspect an installed build
 
 ```powershell
 node scripts/performance/release.mjs
@@ -20,7 +20,36 @@ A new server starts privately for each install. A local pipe lets the verified i
 
 Under `metrics.shell`, `activateMs` measures moving the verified listener onto the app port and checking its response. `commitMs` measures how long it takes the server to acknowledge the installer after the other services are ready. A missing acknowledgement triggers recovery. These durations are included in `install`. An activation time alone cannot tell you how long requests took while the server loaded the first workspace.
 
-## Local comparison
+## Update timings
+
+On an installed Windows workspace, run the following from the repository root. **This builds and installs a new release.** It runs the same Node command as `Build 1a2o.cmd` and leaves the old server available during compilation. The timing ends before the batch file's manual keypress.
+
+```powershell
+node scripts/performance/measure-update.mjs
+```
+
+The timer writes timestamped build output to stderr and a JSON report to stdout. `readyMs` runs from launching the updater until it reports the new server ready. `commandMs` includes cleanup and process exit. After exit the timer verifies the active release and requests `/api/health` on port 3000. `healthConfirmedMs` includes that extra request. `milestonesMs` gives the elapsed time at each Next.js milestone, while `stagesMs` contains the installer's own stage durations. These measurements exclude reloading an already open tab, sign-in and account data fetching.
+
+### Observations on one Windows PC
+
+Seconds, measured December 17–18, 2026 with Node 24.22.1. The first row is an earlier installer record. The remaining rows used the outer timer in the order shown, with the app running and existing caches intact. Their median was 85.34 seconds to ready and 86.48 seconds through cleanup.
+
+| Run | Build | Package | Validate | Install | Installer total | Launch to ready | Through cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous UI update | 154.00 | 2.80 | 3.77 | 1.34 | 161.93 | — | — |
+| Unchanged rebuild | 88.95 | 2.25 | 3.29 | 1.22 | 95.72 | 95.98 | 97.34 |
+| Sidebar and Settings change | 72.51 | 2.30 | 3.05 | 0.85 | 78.72 | 78.94 | 80.20 |
+| Repeat with the same app code | 78.66 | 2.15 | 3.05 | 1.17 | 85.05 | 85.34 | 86.48 |
+
+A rebuild with no source changes still goes through the full production build. The first unchanged run took 30.2 seconds to reach the Next.js compiler, which then ran for 36.5 seconds. The changed build reached it in 4.8 seconds and spent 47 seconds compiling, 10.8 seconds checking types and about 10 seconds generating pages and the service worker. The repeat took 23.7 seconds to reach the compiler and 34.3 seconds to compile. Most of the wait preceded installation. Cache state, system load and the edited files can change these timings.
+
+An earlier comparison paired an estimated 379 seconds from release timestamps with one 72.6-second internal installer measurement. Those timings used different start points and workloads. They do not establish a speedup.
+
+A separate startup check on the sidebar build took 15.877, 2.195 and 2.206 seconds to get a healthy response from a new private server process. The median was 2.206 seconds. This probe loads an already built release and excludes compilation, installation and browser rendering.
+
+The changed release measured 96.49 MB and the repeat measured 94.43 MB with `node scripts/performance/release.mjs`. Both counts include assets retained for browsers using the preceding release.
+
+## Historical local comparison
 
 Measured on the same Windows workstation with Node 24.22.1. Sizes are decimal, uncompressed bytes. These are local measurements with warm filesystem caches, and will vary with the machine and workload.
 
@@ -31,12 +60,11 @@ Measured on the same Windows workstation with Node 24.22.1. Sizes are decimal, u
 | Logical size across those folders | 56.22 GB | 189.1 MB |
 | Fresh server process to first healthy response, median of 3 | 10.17 s | 2.34 s |
 | Login page JS and CSS, before HTTP compression | 3.22 MB | 2.28 MB |
-| Full update on an existing workspace | ~379 s | 72.6 s |
 | Release pointer written to ready | 18.0 s | 1.53 s |
 
 The size comparison counts regular files without following junctions. Hard links contribute once per path. Shared public assets (19.1 MB), dependencies, database files, user data and build caches are separate. The 56.22 GB figure came from accumulated versions on one machine. A fresh installation does not start with that history.
 
-The earlier update time is an estimate from the release creation timestamp and its ready record. The installer timed 65.0 s for the build including 35.6 s in the compiler and 15.2 s in TypeScript, 2.1 s for packaging, 3.2 s for the probe and 2.25 s for installation. The preceding build took 65.4 s overall. Compiler caches, background load and the files that changed affect these timings. The pointer-to-ready measurement uses the same two timestamps on both versions. That interval includes worker checks while the new server can already respond.
+The pointer-to-ready measurement uses the same two timestamps on both versions. That interval includes worker checks while the new server can already respond.
 
 The fresh-process measurement used a loopback request, with no sign-in or provider traffic. Both comparisons used the same readiness endpoint. The earlier runs were 55.58, 10.17 and 9.82 s. The new runs were 2.341, 2.328 and 2.407 s on `/api/auth/ok`. The lighter `/api/health` used by the launcher took a median 2.23 s. A fresh process can still benefit from the OS file cache.
 
@@ -53,7 +81,7 @@ The route numbers below measure initial JavaScript in raw kilobytes from the pro
 | Tasks and Notes, per route | 2,493 | 1,228 |
 | Calendars | 2,541 | 1,280 |
 | Chat | 3,559 | 2,336 |
-| Rules | 3,723 | 2,549 |
+| Automation | 3,723 | 2,549 |
 
 Shared layouts load workspace navigation and lightweight status. A screen imports its own editor, thread content and action controls as needed. Keep provider SDKs on the server. Importing a screen or SDK in the layout can increase every row in the table.
 
@@ -86,6 +114,10 @@ The store benchmark uses five measured runs after warm-up, in memory, with SQLit
 The two-account regression in `packages/mail-core/src/engine.test.ts` simulates ten minutes with twenty slow folders and a second inbox. On this workstation the run took 10.06 s before the change and 2.41 s afterward. The engine now skips folders with no pending work, yields during long scans and keeps the host responsive between actual page writes. This measures scheduler overhead using a simulated provider clock.
 
 The workspace benchmark checks that the 399 conversations without a changed draft keep their identity and that an unchanged encrypted contact index is read once. In six separate browser runs with sample data, median time to mount the Tasks editor fell from 255 to 182 ms and Notes from 198 to 162 ms. Run `node scripts/editor/offline-browser-test.mjs` with the release directory as its argument to check both editors offline.
+
+### Returning to Agents
+
+After a web build, run `node scripts/local-agents/retention-browser-test.mjs` from the repository root. It uses Edge by default and accepts another Playwright browser channel as its first argument. The browser loads the Agents workspace with simulated sessions and checks that returning from Notes preserves the transcript, image, draft, selection and scroll position. It also checks that a reader following live output sees new messages immediately and that closing a hidden workspace releases both connections.
 
 ## Release layout and recovery
 

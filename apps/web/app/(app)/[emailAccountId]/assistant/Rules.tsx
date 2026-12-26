@@ -23,7 +23,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TableCell } from "@/components/ui/table";
-import { RulesTable, RulesTableRow } from "./RulesTable";
+import { RulePromptCell, RulesTable, RulesTableRow } from "./RulesTable";
+import { TriggerName } from "@/components/RuleHelp";
 import { ActionBadges } from "./ActionBadges";
 import { Switch } from "@/components/ui/switch";
 import { deleteRuleAction, toggleRuleAction } from "@/utils/actions/rule";
@@ -43,7 +44,6 @@ import { useChatCommands } from "@/providers/ChatProvider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useLabels } from "@/hooks/useLabels";
 import { conditionsToString } from "@/utils/condition";
-import { TruncatedTooltipText } from "@/components/TruncatedTooltipText";
 import { getRuleConfig, getDefaultActions } from "@/utils/rule/consts";
 import {
   SYSTEM_RULE_ORDER,
@@ -58,8 +58,10 @@ import {
 export function Rules({
   showAddRuleButton = true,
   children,
+  migrated,
 }: {
   showAddRuleButton?: boolean;
+  migrated?: Record<string, string>;
   children?: ReactNode;
 }) {
   const { data, isLoading, error, mutate } = useRules();
@@ -114,7 +116,7 @@ export function Rules({
 
     if (result?.serverError) {
       toastError({
-        description: `There was an error ${enabled ? "enabling" : "disabling"} the rule. ${result.serverError || ""}`,
+        description: `There was an error ${enabled ? "enabling" : "disabling"} the automation. ${result.serverError || ""}`,
       });
     }
 
@@ -128,6 +130,11 @@ export function Rules({
       const existingRule = existingRules.find(
         (r) => r.systemType === systemType,
       );
+      if (
+        migrated &&
+        (!existingRule || Object.hasOwn(migrated, existingRule.id))
+      )
+        return [];
       if (!shouldShowSystemRule(systemType, existingRule)) return [];
       if (existingRule) return [existingRule];
 
@@ -167,10 +174,12 @@ export function Rules({
       ];
     });
 
-    const userRules = existingRules.filter((rule) => !rule.systemType);
+    const userRules = existingRules.filter(
+      (rule) => !rule.systemType && !Object.hasOwn(migrated ?? {}, rule.id),
+    );
 
     return sortRulesByCanonicalOrder([...systemRulePlaceholders, ...userRules]);
-  }, [data, emailAccountId, provider]);
+  }, [data, emailAccountId, provider, migrated]);
 
   const hasRules = !!rules?.length;
 
@@ -186,7 +195,7 @@ export function Rules({
                     <div className="my-2">
                       <Button size="sm" onClick={onCreateRule}>
                         <PlusIcon className="mr-2 hidden size-4 md:block" />
-                        Add Rule
+                        Add Automation
                       </Button>
                     </div>
                   </div>
@@ -220,6 +229,7 @@ export function Rules({
                         <span>
                           <Switch
                             size="sm"
+                            aria-label={`Enable ${rule.name}`}
                             checked={rule.enabled}
                             disabled={isDisabledByOrg}
                             onCheckedChange={(enabled) =>
@@ -230,7 +240,7 @@ export function Rules({
                       </Tooltip>
                     </TableCell>
                     <TableCell className="font-medium p-2 sm:p-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
                         {rule.name}
                         {isOrgManaged && (
                           <Tooltip content="Managed by Organization">
@@ -240,15 +250,12 @@ export function Rules({
                       </div>
                     </TableCell>
                     <TableCell className="p-2 text-sm sm:p-4">
-                      {rule.runOnThreads ? "New email" : "New thread"}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell max-w-64 p-2 sm:p-4 text-sm text-muted-foreground">
-                      <TruncatedTooltipText
-                        text={conditionsToString(rule)}
-                        maxLength={50}
-                        className="max-w-xs"
+                      <TriggerName
+                        trigger={rule.runOnThreads ? "inbox" : "thread"}
+                        label={rule.runOnThreads ? "New email" : "New thread"}
                       />
                     </TableCell>
+                    <RulePromptCell text={conditionsToString(rule)} />
                     <TableCell className="p-2 sm:p-4">
                       <ActionBadges
                         actions={rule.actions}
@@ -290,7 +297,7 @@ export function Rules({
                                 <DropdownMenuItem
                                   onClick={() => {
                                     setInput(
-                                      `I'd like to edit the "${rule.name}" rule:\n`,
+                                      `I'd like to edit the "${rule.name}" automation:\n`,
                                     );
                                     setOpen((arr) => [...arr, "chat-sidebar"]);
                                   }}
@@ -328,7 +335,7 @@ export function Rules({
                                 <DropdownMenuItem
                                   onClick={async () => {
                                     const yes = confirm(
-                                      `Are you sure you want to delete the rule "${rule.name}"?`,
+                                      `Are you sure you want to delete the automation "${rule.name}"?`,
                                     );
                                     if (yes) {
                                       toast.promise(
@@ -344,7 +351,7 @@ export function Rules({
                                           ) {
                                             throw new Error(
                                               res?.serverError ||
-                                                "There was an error deleting your rule",
+                                                "There was an error deleting your automation",
                                             );
                                           }
 
@@ -359,13 +366,13 @@ export function Rules({
                                           mutate();
                                         },
                                         {
-                                          loading: "Deleting rule...",
-                                          success: "Rule deleted",
+                                          loading: "Deleting automation...",
+                                          success: "Automation deleted",
                                           error: (error: unknown) =>
-                                            `Error deleting rule. ${
+                                            `Error deleting automation. ${
                                               error instanceof Error
                                                 ? error.message
-                                                : "There was an error deleting your rule"
+                                                : "There was an error deleting your automation"
                                             }`,
                                           finally: () => {
                                             mutate();
@@ -416,13 +423,13 @@ function NoRules() {
   return (
     <CardHeader>
       <CardDescription className="flex flex-col items-center gap-4 py-20">
-        You don't have any rules yet.
+        You don't have any automations yet.
         <div>
           <Button asChild size="sm">
             <Link
               href={getOnboardingStepHref(emailAccountId, STEP_KEYS.LABELS)}
             >
-              Set up default rules
+              Set up default automations
             </Link>
           </Button>
         </div>

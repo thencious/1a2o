@@ -9,7 +9,7 @@ vi.mock("./storage", () => ({
   }),
 }));
 import { requestTodoAnalysis } from "./ai";
-it("includes the Markdown time policy in the actual AI request with the configured cutoff", async () => {
+it("only includes the time policy supplied by enabled instructions", async () => {
   const fetchMock = vi.fn(async () => Response.json({ choices: [] }));
   vi.stubGlobal("fetch", fetchMock);
   await requestTodoAnalysis("owner", {
@@ -24,9 +24,7 @@ it("includes the Markdown time policy in the actual AI request with the configur
   )[1];
   const messages = JSON.parse(options.body as string).messages;
   expect(messages[0].content).toContain("Original deadline instructions");
-  expect(messages[0].content).toContain(
-    "currently configured cutoff for this request is **05:00**",
-  );
+  expect(messages[0].content).toContain("Configured cutoff 05:00 local time.");
   expect(messages[0].content).not.toContain("{{LATE_NIGHT_CUTOFF}}");
   expect(messages[1]).toEqual({ role: "user", content: "Example task" });
 });

@@ -6,7 +6,7 @@ import {
   SparklesIcon,
   PenLineIcon,
 } from "lucide-react";
-import { cn } from "@/utils";
+import { RulePanel } from "./RuleSectionCard";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,7 +25,7 @@ function DeleteButton({
     <Button
       size="iconSm"
       variant="ghost"
-      className="mt-1"
+      type="button"
       aria-label={ariaLabel}
       onClick={onClick}
     >
@@ -74,7 +74,7 @@ function OptionsMenu({
         <Button
           size="iconSm"
           variant="ghost"
-          className="mt-1"
+          type="button"
           aria-label="More options"
         >
           <MoreHorizontalIcon className="size-4 text-muted-foreground" />
@@ -123,125 +123,36 @@ function OptionsMenu({
   );
 }
 
-function ActionButtons({
-  onRemove,
-  removeAriaLabel,
-  onAddDelay,
-  onRemoveDelay,
-  hasDelay,
-  onUsePrompt,
-  onUseLabel,
-  isPromptMode,
-  onSetManually,
-  onUseAiDraft,
-  isManualMode,
-  extraOptions,
-}: {
-  onRemove: () => void;
-  removeAriaLabel: string;
-  onAddDelay?: () => void;
-  onRemoveDelay?: () => void;
-  hasDelay?: boolean;
-  onUsePrompt?: () => void;
-  onUseLabel?: () => void;
-  isPromptMode?: boolean;
-  onSetManually?: () => void;
-  onUseAiDraft?: () => void;
-  isManualMode?: boolean;
-  extraOptions?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start">
-      <OptionsMenu
-        onAddDelay={onAddDelay}
-        onRemoveDelay={onRemoveDelay}
-        hasDelay={hasDelay}
-        onUsePrompt={onUsePrompt}
-        onUseLabel={onUseLabel}
-        isPromptMode={isPromptMode}
-        onSetManually={onSetManually}
-        onUseAiDraft={onUseAiDraft}
-        isManualMode={isManualMode}
-        extraOptions={extraOptions}
-      />
-      <DeleteButton onClick={onRemove} ariaLabel={removeAriaLabel} />
-    </div>
-  );
-}
-
-function CardLayout({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col sm:flex-row gap-2">{children}</div>;
-}
-
-function CardLayoutRight({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn("min-w-0 space-y-2 mx-auto w-full", className)}>
-      {children}
-    </div>
-  );
-}
+type RuleStepProps = React.ComponentProps<typeof OptionsMenu> & {
+  onRemove?: () => void;
+  leftContent: React.ReactNode;
+  rightContent: React.ReactNode;
+  removeAriaLabel?: string;
+  actionNumber: number;
+};
 
 export function RuleStep({
   onRemove,
   leftContent,
   rightContent,
-  removeAriaLabel,
-  onAddDelay,
-  onRemoveDelay,
-  hasDelay,
-  onUsePrompt,
-  onUseLabel,
-  isPromptMode,
-  onSetManually,
-  onUseAiDraft,
-  isManualMode,
-  extraOptions,
-}: {
-  onRemove?: () => void;
-  leftContent: React.ReactNode | null;
-  rightContent: React.ReactNode;
-  removeAriaLabel?: string;
-  onAddDelay?: () => void;
-  onRemoveDelay?: () => void;
-  hasDelay?: boolean;
-  onUsePrompt?: () => void;
-  onUseLabel?: () => void;
-  isPromptMode?: boolean;
-  onSetManually?: () => void;
-  onUseAiDraft?: () => void;
-  isManualMode?: boolean;
-  extraOptions?: React.ReactNode;
-}) {
+  removeAriaLabel = "Remove step",
+  actionNumber,
+  ...options
+}: RuleStepProps) {
   return (
-    <div className="flex items-start gap-3">
-      <div className="relative min-w-0 flex-1">
-        <CardLayout>
-          {leftContent && <div className="shrink-0">{leftContent}</div>}
-          <CardLayoutRight>{rightContent}</CardLayoutRight>
-          {onRemove && (
-            <ActionButtons
-              onRemove={onRemove}
-              removeAriaLabel={removeAriaLabel ?? "Remove step"}
-              onAddDelay={onAddDelay}
-              onRemoveDelay={onRemoveDelay}
-              hasDelay={hasDelay}
-              onUsePrompt={onUsePrompt}
-              onUseLabel={onUseLabel}
-              isPromptMode={isPromptMode}
-              onSetManually={onSetManually}
-              onUseAiDraft={onUseAiDraft}
-              isManualMode={isManualMode}
-              extraOptions={extraOptions}
-            />
-          )}
-        </CardLayout>
+    <RulePanel label={`Action ${actionNumber}`}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="min-w-0 flex-1">{leftContent}</div>
+        {onRemove && (
+          <div className="flex shrink-0 items-center">
+            <OptionsMenu {...options} />
+            <DeleteButton onClick={onRemove} ariaLabel={removeAriaLabel} />
+          </div>
+        )}
       </div>
-    </div>
+      <div className="min-w-0 space-y-3 has-[:not(div)]:mt-3">
+        {rightContent}
+      </div>
+    </RulePanel>
   );
 }

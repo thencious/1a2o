@@ -147,7 +147,7 @@ describe("decisionModelChooseRule", () => {
       chooseRule({
         emailAccount: getEmailAccount({ multiRuleSelectionEnabled: true }),
       }),
-    ).rejects.toThrow("does not support multi-rule selection");
+    ).rejects.toThrow("does not support multiple matches");
     expect(runDecisionModelMock).not.toHaveBeenCalled();
   });
 

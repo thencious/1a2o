@@ -23,7 +23,7 @@ describe.runIf(isAiTest)("aiChooseRule", () => {
       logger,
     });
 
-    expect(result).toEqual({ rules: [], reason: "No rules to evaluate" });
+    expect(result).toEqual({ rules: [], reason: "No automations to evaluate" });
   });
 
   test("Should return correct rule when only one rule passed", async () => {

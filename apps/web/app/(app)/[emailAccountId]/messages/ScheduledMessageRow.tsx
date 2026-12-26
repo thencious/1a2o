@@ -1,6 +1,8 @@
 "use client";
 
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { useSchedulerInput } from "./useSchedulerInput";
+import { SchedulerRuleReview } from "./SchedulerRuleReview";
+import { type ReactNode, useRef, useState } from "react";
 import { TZDate } from "@date-fns/tz";
 import { Check, ChevronRight, Clock3, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,18 +27,20 @@ import {
 import { DateField, StepField } from "./MessageLaterDialog";
 
 const iconButton =
-  "grid size-6 shrink-0 place-items-center rounded hover:bg-muted hover:text-foreground disabled:opacity-40";
+  "grid size-6 [@media(hover:none)]:size-9 shrink-0 place-items-center rounded hover:bg-muted hover:text-foreground disabled:opacity-40";
 const textButton =
-  "shrink-0 rounded px-0.5 py-1 hover:text-foreground disabled:opacity-40";
+  "shrink-0 rounded px-0.5 py-1 [@media(hover:none)]:min-h-9 hover:text-foreground disabled:opacity-40";
 
 export function ScheduledMessageRow({
   chatId,
+  conversationId,
   message,
   onSave,
   onRemove,
   onRefresh,
 }: {
   chatId: string;
+  conversationId: string;
   message: ScheduledMessagePreview;
   onSave: (message: ScheduledMessagePreview) => void;
   onRemove: (id: string, sent?: boolean) => void;
@@ -46,10 +50,7 @@ export function ScheduledMessageRow({
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const previewButton = useRef<HTMLButtonElement>(null);
-  const focusEditor = useCallback(
-    (field: HTMLTextAreaElement | null) => field?.focus(),
-    [],
-  );
+  const draft = useSchedulerInput(chatId, conversationId, text, setText);
   const { time, date } = scheduledRowTime(message.sendAt, message.timezone);
   const revision = new Date(message.updatedAt).toISOString();
   const textRevision = useRef(revision);
@@ -91,6 +92,11 @@ export function ScheduledMessageRow({
     setText(null);
     requestAnimationFrame(() => previewButton.current?.focus());
   };
+  async function submitText() {
+    if (busy || !text?.trim() || (await draft.run())) return;
+    if (text === message.text || (await save(text, textRevision.current)))
+      stopEditing();
+  }
   const clock = <Clock3 aria-hidden className="size-3.5" />;
   return (
     <li className="relative flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 whitespace-nowrap">
@@ -140,13 +146,15 @@ export function ScheduledMessageRow({
         <>
           <textarea
             aria-label="Scheduled message text"
-            ref={focusEditor}
+            ref={draft.field}
+            data-slash-ignore=""
+            autoFocus
             rows={1}
             maxLength={12_000}
             className="h-6 min-w-0 flex-1 resize-none rounded border bg-background px-1 leading-5 text-foreground"
             value={text}
             disabled={busy}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => draft.edit(event.target.value)}
             onKeyDown={async (event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Escape") {
@@ -155,27 +163,26 @@ export function ScheduledMessageRow({
               }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                if (
-                  text.trim() &&
-                  (text === message.text ||
-                    (await save(text, textRevision.current)))
-                )
-                  stopEditing();
+                event.stopPropagation();
+                await submitText();
               }
             }}
           />
+          <SchedulerRuleReview review={draft.review} />
+          {draft.busy && (
+            <progress
+              aria-label="Preparing message"
+              className="absolute bottom-0 left-0 h-0.5 w-full"
+            />
+          )}
           <button
             type="button"
-            aria-label="Save scheduled text"
+            aria-label={
+              draft.command ? "Run automation" : "Save scheduled text"
+            }
             className={iconButton}
-            disabled={busy || !text.trim()}
-            onClick={async () => {
-              if (
-                text === message.text ||
-                (await save(text, textRevision.current))
-              )
-                stopEditing();
-            }}
+            disabled={busy || draft.busy || !text.trim()}
+            onClick={submitText}
           >
             <Check className="size-3.5" />
           </button>
@@ -195,11 +202,11 @@ export function ScheduledMessageRow({
           type="button"
           aria-label={`Edit scheduled message: ${message.text}`}
           title={message.text}
-          className="min-w-0 flex-1 truncate py-1 text-left text-foreground hover:underline"
+          className="min-w-0 flex-1 truncate py-1 [@media(hover:none)]:min-h-9 text-left text-foreground hover:underline"
           disabled={busy}
           onClick={() => {
             textRevision.current = revision;
-            setText(message.text);
+            draft.edit(message.text, true);
           }}
         >
           {message.text}
@@ -340,7 +347,7 @@ function TimingPopover({
       <PopoverContent
         align="start"
         side="top"
-        className="max-w-[calc(100vw-1rem)] p-3"
+        className="max-w-[calc(100vw-1rem)] p-3 [@media(hover:none)]:w-[22rem]"
       >
         <form
           className="space-y-2"
@@ -367,7 +374,7 @@ function TimingPopover({
               }}
             />
           ) : (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 max-[370px]:grid-cols-1">
               <StepField
                 label="Hour"
                 value={hours}

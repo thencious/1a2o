@@ -111,9 +111,9 @@ export function AdminUserInfo() {
                   label="Disconnected"
                   value={ea.disconnected ? "Yes" : "No"}
                 />
-                <InfoRow label="Rules" value={String(ea.ruleCount)} />
+                <InfoRow label="Automations" value={String(ea.ruleCount)} />
                 <InfoRow
-                  label="Last Rule Executed"
+                  label="Last Automation Executed"
                   value={
                     ea.lastExecutedRuleAt
                       ? formatDate(ea.lastExecutedRuleAt)

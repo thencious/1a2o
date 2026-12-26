@@ -33,7 +33,26 @@ export interface MonthProvider {
   save(
     calendar: MonthCalendar,
     input: SaveMonthEvent,
-  ): Promise<{ id: string; etag?: string }>;
+  ): Promise<{ id: string; etag?: string; conferenceUrl?: string }>;
+}
+
+function googleConferenceUrl(item: calendar_v3.Schema$Event) {
+  return (
+    item.hangoutLink ??
+    item.conferenceData?.entryPoints?.find(
+      (entry) => entry.entryPointType === "video",
+    )?.uri ??
+    undefined
+  );
+}
+
+function googleSaveResult(event: calendar_v3.Schema$Event) {
+  const conferenceUrl = googleConferenceUrl(event);
+  return {
+    id: event.id!,
+    etag: event.etag ?? undefined,
+    ...(conferenceUrl && { conferenceUrl }),
+  };
 }
 
 export async function createMonthProvider(
@@ -127,18 +146,13 @@ class GoogleMonthProvider implements MonthProvider {
       recurring: Boolean(item.recurringEventId),
       descriptionLocked: false,
       url: item.htmlLink ?? undefined,
-      conferenceUrl:
-        item.hangoutLink ??
-        item.conferenceData?.entryPoints?.find(
-          (entry) => entry.entryPointType === "video",
-        )?.uri ??
-        undefined,
+      conferenceUrl: googleConferenceUrl(item),
     };
   }
   async readEvent(calendar: MonthCalendar, eventId: string) {
     const { data } = await this.client.events.get(
       { calendarId: calendar.calendarId, eventId },
-      { timeout: 20000 },
+      { timeout: 20_000 },
     );
     if (data.status === "cancelled")
       throw new SafeError("The linked event was cancelled.");
@@ -236,7 +250,7 @@ class GoogleMonthProvider implements MonthProvider {
         },
         { headers: { "If-Match": input.etag! }, timeout: 20_000 },
       );
-      return { id: data.id!, etag: data.etag ?? undefined };
+      return googleSaveResult(data);
     }
     const id = input.requestId.replaceAll("-", "");
     try {
@@ -250,7 +264,7 @@ class GoogleMonthProvider implements MonthProvider {
         },
         { timeout: 20_000 },
       );
-      return { id: data.id!, etag: data.etag ?? undefined };
+      return googleSaveResult(data);
     } catch (error) {
       if (Number((error as { code?: number }).code) !== 409) throw error;
       const { data } = await this.client.events.get(
@@ -261,7 +275,7 @@ class GoogleMonthProvider implements MonthProvider {
         throw new SafeError(
           "This event was deleted. Start a new event to create another.",
         );
-      return { id: data.id!, etag: data.etag ?? undefined };
+      return googleSaveResult(data);
     }
   }
   async remove(calendar: MonthCalendar, eventId: string, etag: string) {
@@ -386,8 +400,7 @@ class MicrosoftMonthProvider implements MonthProvider {
     };
   }
   async readEvent(calendar: MonthCalendar, eventId: string) {
-    const path =
-      this.path(calendar.calendarId) + "/events/" + encodeURIComponent(eventId);
+    const path = `${this.path(calendar.calendarId)}/events/${encodeURIComponent(eventId)}`;
     let item = (await this.client
       .api(path)
       .header("Prefer", 'outlook.timezone="UTC"')

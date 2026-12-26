@@ -12,14 +12,15 @@ export type ScheduledCall = {
   index: number;
 };
 
-export function scheduledCalls(
+export function scheduleEntries(
   panels: AgentPanel[],
   tasks: AgentTask[],
   metadata?: AgentsMetadata,
-): ScheduledCall[] {
+) {
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const titles = new Map(metadata?.chats.map((chat) => [chat.id, chat.title]));
-  const result: ScheduledCall[] = [];
+  const calls: ScheduledCall[] = [];
+  const previews: ScheduledCall[] = [];
   for (const panel of panels) {
     let index = 0;
     for (const id of panel.taskIds ?? (panel.taskId ? [panel.taskId] : [])) {
@@ -27,19 +28,41 @@ export function scheduledCalls(
       if (!task || task.status === "cancelled" || task.status === "sent")
         continue;
       byId.delete(id);
-      result.push({
+      // A CLI /resume changes the visible conversation, not a queued call's
+      // recipient. Keep the host ID for edits without inheriting the new chat.
+      const target =
+        task.chat_id && task.chat_id !== panel.chat_id
+          ? {
+              ...panel,
+              chat_id: task.chat_id,
+              chat_title: task.chat_title || "Scheduled conversation",
+              cwd: task.cwd || "",
+              model: "",
+              effort: "Default",
+            }
+          : panel;
+      const call = {
         task,
-        panel,
-        title: titles.get(panel.chat_id) || panel.chat_title,
-        index: ++index,
-      });
+        panel: target,
+        title: titles.get(target.chat_id) || target.chat_title,
+        index: index + 1,
+      };
+      if (isSchedulePreview(task)) {
+        previews.push(call);
+      } else {
+        calls.push(call);
+        index++;
+      }
     }
   }
   // Keep live queue entries visible across panel recovery. Historical failures
   // and abandoned drafts without an owner are not upcoming calls.
   for (const task of byId.values()) {
-    if (["scheduled", "paused", "running", "resuming"].includes(task.status))
-      result.push({
+    if (
+      !isSchedulePreview(task) &&
+      ["scheduled", "paused", "running", "resuming"].includes(task.status)
+    )
+      calls.push({
         task,
         title:
           titles.get(task.chat_id ?? "") ||
@@ -48,7 +71,11 @@ export function scheduledCalls(
         index: 1,
       });
   }
-  return result;
+  return { calls, previews };
+}
+
+export function isSchedulePreview(task: AgentTask) {
+  return !isDelivering(task) && !task.message?.trim();
 }
 
 export type ModelChoice = Pick<AgentPanel, "model" | "effort">;
@@ -166,11 +193,11 @@ export function timingLabel(task: AgentTask) {
 
 export function scheduleStatus(task: AgentTask, metadata?: AgentsMetadata) {
   if (isDelivering(task)) return "Running";
+  if (isSchedulePreview(task)) return "New task";
   if (task.status === "paused") return "Paused";
   if (task.status === "interrupted") return "Interrupted";
   if (task.status === "failed") return "Failed";
   if (task.status === "draft") return "Choose a time";
-  if (!task.message?.trim()) return "Awaiting prompt";
   if (typeof task.delay === "string") return "Scheduled";
   if (task.waitingFor === "invalid") return "Check timing";
   if (!metadata?.weekly || task.waitingFor === "limits")

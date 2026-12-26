@@ -83,9 +83,16 @@ export async function excludeRepliedSendersFromColdEmail({
     select: { value: true },
   });
 
-  if (!candidates.length) return;
-
+  // A case-insensitive database predicate may match wildcard characters.
+  // Keep only exact recipients and save each logical address once.
+  const recipientsByAddress = new Map<string, string>();
   for (const { value } of candidates) {
+    const address = value.trim().toLowerCase();
+    if (senderAddresses.includes(address))
+      recipientsByAddress.set(address, value);
+  }
+  if (!recipientsByAddress.size) return;
+  for (const value of recipientsByAddress.values()) {
     // Written through saveLearnedPattern so exclusion keeps one owner, and keyed
     // on the stored value so it claims the existing row rather than adding one.
     await saveLearnedPattern({
@@ -100,6 +107,6 @@ export async function excludeRepliedSendersFromColdEmail({
   }
 
   logger.info("Excluded replied sender from cold email blocker", {
-    count: candidates.length,
+    count: recipientsByAddress.size,
   });
 }

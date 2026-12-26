@@ -5,51 +5,59 @@ import { Loader2 } from "lucide-react";
 
 import { cn } from "@/utils";
 
+const primaryAction =
+  "bg-action text-action-foreground hover:bg-action-hover active:bg-action-active";
+
 const buttonVariants = cva(
   "inline-flex items-center justify-center rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-nowrap",
   {
     variants: {
       variant: {
-        default:
-          "bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-800",
+        default: primaryAction,
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         destructiveSoft:
-          "border border-red-200 text-red-600 hover:text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50",
+          "border border-destructive/25 text-destructive hover:bg-destructive/10",
         destructiveGhost:
           "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "border border-input bg-background text-foreground hover:bg-muted hover:text-accent-foreground",
+        secondary: "bg-muted text-secondary-foreground hover:bg-accent",
         ghost: "text-foreground hover:bg-accent hover:text-accent-foreground",
         ghostMuted:
           "text-muted-foreground hover:bg-accent hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        green:
-          "bg-green-100 text-green-900 hover:bg-green-100/80 dark:bg-green-800 dark:text-green-50 dark:hover:bg-green-800/80",
-        red: "bg-red-100 text-red-900 hover:bg-red-100/80 dark:bg-red-800 dark:text-red-50 dark:hover:bg-red-800/80",
-        blue: "bg-blue-100 text-blue-900 hover:bg-blue-100/80 dark:bg-blue-800 dark:text-blue-50 dark:hover:bg-blue-800/80",
-        primaryBlack: "bg-primary text-primary-foreground hover:bg-primary/90",
-        gradient:
-          "border border-[hsl(var(--button-gradient-border))] [background-image:var(--button-gradient)] text-white transition-shadow shadow-[0_2px_10.1px_hsl(var(--button-gradient-shadow)/0.2)] hover:shadow-[0_2px_14px_hsl(var(--button-gradient-shadow)/0.32)]",
+        green: "ui-tone-green ui-tint hover:brightness-95",
+        red: "ui-tone-red ui-tint hover:brightness-95",
+        blue: "ui-tone-blue ui-tint hover:brightness-95",
+        primaryBlack: primaryAction,
+        primaryPill: "workspace-primary",
+        gradient: primaryAction,
       },
       size: {
-        default: "h-10 px-4 py-2",
+        default: "h-[var(--ui-touch)] px-4 py-2",
         xs: "h-6 rounded-sm px-1.5 text-xs",
         "xs-2": "h-7 rounded-md px-2 text-xs",
-        sm: "h-9 rounded-md px-3",
+        sm: "h-[var(--ui-control-lg)] rounded-md px-3",
         inline: "h-auto px-1 py-1 text-xs",
         lg: "h-11 rounded-md px-8",
-        icon: "h-10 w-10 flex-shrink-0",
-        iconSm: "h-8 w-8 flex-shrink-0",
-        iconXs: "h-7 w-7 flex-shrink-0",
+        icon: "h-[var(--ui-touch)] w-[var(--ui-touch)] flex-shrink-0",
+        iconSm: "h-[var(--ui-control)] w-[var(--ui-control)] flex-shrink-0",
+        iconXs:
+          "h-[var(--ui-control-sm)] w-[var(--ui-control-sm)] flex-shrink-0",
         icon2xs: "h-6 w-6 flex-shrink-0",
       },
       loading: {
         true: "opacity-50 cursor-not-allowed",
       },
     },
+    compoundVariants: [
+      {
+        variant: ["default", "primaryBlack", "gradient", "primaryPill"],
+        size: ["default", "sm", "lg"],
+        className: "rounded-full",
+      },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
@@ -93,9 +101,14 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {loading || Icon ? (
           <>
             {loading ? (
-              <Loader2 className="mr-2 size-4 animate-spin" />
+              <Loader2
+                className={cn(
+                  "size-4 shrink-0 animate-spin",
+                  !!children && "mr-2",
+                )}
+              />
             ) : Icon ? (
-              <Icon className="mr-2 size-4" />
+              <Icon className={cn("size-4 shrink-0", !!children && "mr-2")} />
             ) : null}
             {children}
           </>

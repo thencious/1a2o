@@ -87,7 +87,7 @@ export function RuleStatsChart({ dateRange, title }: RuleStatsChartProps) {
 
     const config: ChartConfig = {
       value: {
-        label: "Executed Rules",
+        label: "Executed Automations",
       },
       ...fromPairs(
         data.ruleStats.map((rule, index) => [
@@ -101,7 +101,7 @@ export function RuleStatsChart({ dateRange, title }: RuleStatsChartProps) {
     };
 
     const barConfig: ChartConfig = {
-      executed: { label: "Executed Rules", color: COLORS.analytics.blue },
+      executed: { label: "Executed Automations", color: COLORS.analytics.blue },
     };
 
     return {
@@ -142,7 +142,7 @@ export function RuleStatsChart({ dateRange, title }: RuleStatsChartProps) {
               <ShadcnCard className="border-0 shadow-none">
                 <CardHeader className="items-center pb-0">
                   <CardTitle className="text-base font-normal text-muted-foreground">
-                    Rule Execution Distribution
+                    Automation Execution Distribution
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex-1 pb-0">
@@ -176,7 +176,7 @@ export function RuleStatsChart({ dateRange, title }: RuleStatsChartProps) {
         <CardBasic>
           <p>{title}</p>
           <div className="mt-4 h-72 flex items-center justify-center text-muted-foreground">
-            <p>No executed rules found for this period.</p>
+            <p>No executed automations found for this period.</p>
           </div>
         </CardBasic>
       )}

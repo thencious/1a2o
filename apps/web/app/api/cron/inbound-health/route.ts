@@ -11,12 +11,23 @@ export const GET = withError("cron/inbound-health", async (request) => {
   const userId = attentionOwner();
   if (!userId)
     return new Response("Desktop owner unavailable", { status: 503 });
+  const accountIds = request.nextUrl.searchParams.getAll("accountId");
   const accounts = await prisma.emailAccount.findMany({
-    where: { userId, account: { provider: { in: ["google", "microsoft"] } } },
-    select: { id: true, email: true, account: { select: { provider: true } } },
+    where: {
+      userId,
+      ...(accountIds.length ? { id: { in: accountIds } } : {}),
+      account: { provider: { in: ["google", "microsoft"] } },
+    },
+    select: {
+      id: true,
+      email: true,
+      account: { select: { provider: true, disconnectedAt: true } },
+    },
   });
   const results = await Promise.all(
     accounts.map(async ({ id, email, account }) => {
+      if (accountIds.length && account.disconnectedAt)
+        return { id, email, ok: false, needsReconnect: true };
       const read = async () => {
         const provider = await createEmailProvider({
           emailAccountId: id,
@@ -24,7 +35,7 @@ export const GET = withError("cron/inbound-health", async (request) => {
           logger: request.logger,
         });
         await provider.getMailboxSyncPage({
-          after: new Date(Date.now() - 30 * 86400_000),
+          after: new Date(Date.now() - 30 * 86_400_000),
           limit: 1,
         });
       };
@@ -41,7 +52,12 @@ export const GET = withError("cron/inbound-health", async (request) => {
         ]);
         return { id, email, ok: true };
       } catch {
-        return { id, email, ok: false };
+        return {
+          id,
+          email,
+          ok: false,
+          needsReconnect: !!account.disconnectedAt,
+        };
       } finally {
         clearTimeout(timer);
       }

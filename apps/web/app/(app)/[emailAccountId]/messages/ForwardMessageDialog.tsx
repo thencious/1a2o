@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Forward, Search } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  focusDialogOnTouch,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -19,18 +21,14 @@ import { useMessageOutbox } from "./useMessageOutbox";
 export function ForwardMessageDialog({
   message,
   conversations,
-  hasMore,
-  loadingMore,
-  onLoadMore,
+  preload,
   onClose,
   onForwarded,
   onSubmitted,
 }: {
   message: ChatMessage;
   conversations: Conversation[];
-  hasMore: boolean;
-  loadingMore: boolean;
-  onLoadMore: () => void;
+  preload: ComponentProps<typeof ScrollPreload>;
   onClose: () => void;
   onForwarded: (conversation: Conversation) => void;
   onSubmitted: () => void;
@@ -80,15 +78,18 @@ export function ForwardMessageDialog({
         }
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        onOpenAutoFocus={focusDialogOnTouch}
+        className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-lg flex-col gap-3 rounded-xl p-4 sm:p-6 [@media(max-height:440px)]:gap-2 [@media(max-height:440px)]:p-3"
+      >
         <DialogHeader>
           <DialogTitle>Forward message</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="[@media(max-height:440px)]:sr-only">
             Choose a conversation to send a copy of this message and its
             attachments.
           </DialogDescription>
         </DialogHeader>
-        <div className="max-h-24 overflow-y-auto rounded border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+        <div className="max-h-[min(6rem,16dvh)] shrink-0 overflow-y-auto rounded border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
           <p className="whitespace-pre-wrap break-words">{message.text}</p>
           {message.attachments.length > 0 && (
             <p className="mt-1 text-xs">
@@ -99,7 +100,6 @@ export function ForwardMessageDialog({
         <div className="relative">
           <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
           <Input
-            autoFocus
             aria-label="Search forwarding conversations"
             placeholder="Search conversations"
             value={query}
@@ -110,7 +110,7 @@ export function ForwardMessageDialog({
         <div
           role="listbox"
           aria-label="Forward to conversation"
-          className="max-h-72 overflow-y-auto space-y-1"
+          className="min-h-14 max-h-72 space-y-1 overflow-y-auto overscroll-contain"
         >
           {items.map((item) => (
             <button
@@ -134,28 +134,19 @@ export function ForwardMessageDialog({
               </span>
             </button>
           ))}
-          {!items.length && (
+          {!items.length && !preload.next && (
             <p className="p-3 text-center text-sm text-muted-foreground">
               No matching conversations.
             </p>
           )}
-          {hasMore && (
-            <Button
-              variant="ghost"
-              className="w-full"
-              disabled={loadingMore || busy}
-              onClick={onLoadMore}
-            >
-              {loadingMore ? "Loading…" : "Load more conversations"}
-            </Button>
-          )}
+          <ScrollPreload {...preload} busy={preload.busy || busy} />
         </div>
         {failure && (
           <p role="alert" className="text-sm text-destructive">
             {failure}
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex shrink-0 justify-end gap-2">
           <Button
             variant="ghost"
             onClick={() => {

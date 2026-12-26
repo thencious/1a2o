@@ -47,8 +47,8 @@ export default function RequestAccessPage() {
                 <CardTitle>Sender categories</CardTitle>
                 <CardDescription>
                   Sender Categories is a feature that allows you to categorize
-                  emails by sender, and take bulk actions or apply rules to
-                  them.
+                  emails by sender, and take bulk actions or apply automations
+                  to them.
                 </CardDescription>
               </CardHeader>
               <CardContent>

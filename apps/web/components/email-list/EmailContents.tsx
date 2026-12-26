@@ -32,6 +32,7 @@ import {
 import { queueAttachmentDownload } from "@/utils/attachments/download-queue";
 import { getAttachmentImagePreview } from "@inboxzero/mail-ui/image-preview";
 import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
+import { useInlineImageViewer } from "@/components/ImageViewer";
 
 const NO_INLINE_ATTACHMENTS: ParsedMessage["inline"] = [];
 const INLINE_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
@@ -222,7 +223,9 @@ export function HtmlEmail({
     darkBackgroundHsl,
     allowRemoteImages,
   ]);
+  const { showImage, imageViewer } = useInlineImageViewer();
   const callbacks = {
+    onPreviewImage: showImage,
     onForwardMessage,
     onNavigateMessage,
     onReplyMessage,
@@ -258,6 +261,7 @@ export function HtmlEmail({
           callbacks={callbacks}
         />
       )}
+      {imageViewer}
     </div>
   );
 }

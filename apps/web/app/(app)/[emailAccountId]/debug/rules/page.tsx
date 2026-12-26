@@ -27,12 +27,12 @@ export default function DebugRulesPage() {
     toggleAllRulesAction.bind(null, emailAccountId),
     {
       onSuccess: () => {
-        toastSuccess({ description: "Rules updated successfully" });
+        toastSuccess({ description: "Automations updated successfully" });
         mutate();
       },
       onError: (result) => {
         toastError({
-          title: "Failed to update rules",
+          title: "Failed to update automations",
           description: result.error.serverError || "Unknown error",
         });
       },
@@ -49,7 +49,7 @@ export default function DebugRulesPage() {
 
   return (
     <PageWrapper>
-      <PageHeading>Rules</PageHeading>
+      <PageHeading>Automation</PageHeading>
 
       <LoadingContent loading={isLoading} error={error}>
         <div className="mt-6 space-y-6">
@@ -63,10 +63,10 @@ export default function DebugRulesPage() {
               />
               <Label htmlFor="toggle-all-rules" className="font-medium">
                 {allRulesEnabled
-                  ? "All rules enabled"
+                  ? "All automations enabled"
                   : someRulesEnabled
-                    ? "Some rules enabled"
-                    : "All rules disabled"}
+                    ? "Some automations enabled"
+                    : "All automations disabled"}
               </Label>
             </div>
             <Button

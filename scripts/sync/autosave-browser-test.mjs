@@ -46,8 +46,11 @@ try {
     const editor = frame.locator(".cm-content");
     await editor.waitFor();
     if(workspace==='notes') {
+      await expect(frame.locator(".note-row.selected")).toHaveCount(0);
+      await expect(editor).not.toContainText("Autosave fixture");
+      await frame.locator('[data-note-id="item"]').click();
       await frame.getByRole('button',{name:'Version history',exact:true}).click();
-      await expect(frame.locator('dialog')).toContainText('Recovered text');
+      await expect(frame.getByRole('dialog')).toContainText('Recovered text');
       await page.screenshot({path:resolve(output,`notes-history-${scenario}.png`)});
       await frame.getByRole('button',{name:'Close',exact:true}).click();
     }
@@ -69,6 +72,15 @@ try {
     await page.waitForTimeout(650);
     for (let index = 0; index < await page.evaluate(() => window.saves.length); index++) await acknowledge(index);
     await page.evaluate(() => { window.saves = []; window.sources.clear(); });
+    if (scenario === "stale-refresh") {
+      // An acknowledgement with a fresh revision but identical contents must
+      // leave the editor and list mounted when the user returns to this tab.
+      const row = await frame.locator(workspace === "tasks" ? ".task-title" : ".note-row").first().elementHandle();
+      remote = { ...remote, revision: "unchanged-content" };
+      await child.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await child.waitForFunction(({ key, revision }) => localStorage.getItem(key) === revision, { key: revisionKey, revision: remote.revision });
+      assert(await row.evaluate(element => element.isConnected), "Replaced an unchanged workspace list");
+    }
     if (scenario === "save-snapshot") {
       await append(" first");
       await page.waitForFunction(() => window.saves.length === 1);

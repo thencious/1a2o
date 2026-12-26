@@ -198,6 +198,16 @@ describe("RuleForm", () => {
     );
 
     expect(screen.getByDisplayValue("Claude")).toBeTruthy();
+    const options = screen.getByRole("button", {
+      name: "More options for trigger",
+    });
+    fireEvent.click(options);
+    expect(options.textContent).toContain("2 filters");
+    expect(screen.getByRole("group", { name: "Prompt settings" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("group", { name: /^Action [1-4]$/ }),
+    ).toHaveLength(4);
+    fireEvent.click(options);
     expect(
       screen.getByDisplayValue("Secure link to log in to Claude.ai"),
     ).toBeTruthy();
@@ -226,9 +236,10 @@ describe("RuleForm", () => {
         }}
       />,
     );
-    fireEvent.change(screen.getByRole("combobox", { name: "Trigger" }), {
-      target: { value: "thread" },
-    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Trigger" }));
+    fireEvent.click(
+      screen.getByRole("option", { name: "New thread · this inbox" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mockUpdateRuleAction).toHaveBeenCalledTimes(1));
     expect(mockUpdateRuleAction.mock.calls[0][1]).toMatchObject({
@@ -260,10 +271,18 @@ describe("RuleForm", () => {
     fireEvent.change(screen.getByDisplayValue("Only quotes"), {
       target: { value: "Flag new quotes" },
     });
-    fireEvent.change(trigger, { target: { value: "thread" } });
+    fireEvent.click(trigger);
+    fireEvent.click(
+      screen.getByRole("option", { name: "New thread · this inbox" }),
+    );
     expect(onWorkspaceTrigger).not.toHaveBeenCalled();
     for (const type of ["mail.command", "mail.hotkey"]) {
-      fireEvent.change(trigger, { target: { value: type } });
+      fireEvent.click(trigger);
+      fireEvent.click(
+        screen.getByRole("option", {
+          name: type === "mail.command" ? "Typed text" : "Hotkey",
+        }),
+      );
       expect(onWorkspaceTrigger).toHaveBeenLastCalledWith(
         type,
         "Follow up",

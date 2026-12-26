@@ -1,7 +1,13 @@
 "use client";
 
 import { useContext, useEffect, useRef, useState } from "react";
-import { CodexArtifactContext, fileName, mediaKind } from "./artifact-files";
+import { useWorkspaceSession } from "@/components/WorkspaceSessions";
+import {
+  CodexArtifactContext,
+  fileName,
+  mediaKind,
+  previewableFile,
+} from "./artifact-files";
 import { CodexMedia, OpenFolder } from "./CodexMedia";
 
 export function CodexArtifact({
@@ -12,6 +18,22 @@ export function CodexArtifact({
   path: string;
   label?: React.ReactNode;
   inlineMedia?: boolean;
+}) {
+  if (!previewableFile(path))
+    return <OpenFolder path={path} label={label || fileName(path)} />;
+  return (
+    <ArtifactPreview path={path} label={label} inlineMedia={inlineMedia} />
+  );
+}
+
+function ArtifactPreview({
+  path,
+  label,
+  inlineMedia,
+}: {
+  path: string;
+  label?: React.ReactNode;
+  inlineMedia: boolean;
 }) {
   const files = useContext(CodexArtifactContext);
   const container = useRef<HTMLSpanElement>(null);
@@ -35,53 +57,66 @@ export function CodexArtifact({
     observer.observe(container.current);
     return () => observer.disconnect();
   }, [inlineMedia, request]);
-  useEffect(() => {
-    if (!files || !request) return;
-    let disposed = false;
-    let url: string | undefined;
-    setError("");
-    setLoading(true);
-    files
-      .read(path)
-      .then((result) => {
-        if (disposed) return;
-        const bytes = Uint8Array.from(atob(result.data), (ch) =>
-          ch.charCodeAt(0),
-        );
-        const blob = new Blob([bytes], { type: result.mime });
-        const text = /\.(csv|md|txt)$/i.test(result.name)
-          ? new TextDecoder().decode(bytes.slice(0, 128_000))
-          : undefined;
-        url = URL.createObjectURL(blob);
-        setFile({
-          url,
-          name: result.name,
-          mime: result.mime,
-          text: result.preview ?? text,
+  useWorkspaceSession(
+    container,
+    files && request ? `${request}:${path}` : null,
+    () => {
+      let disposed = false;
+      let url: string | undefined;
+      setError("");
+      setLoading(true);
+      files!
+        .read(path)
+        .then((result) => {
+          if (disposed) return;
+          if (
+            typeof result?.name !== "string" ||
+            !result.name ||
+            typeof result.mime !== "string" ||
+            typeof result.data !== "string"
+          ) {
+            throw new Error("Incomplete file preview.");
+          }
+          const bytes = Uint8Array.from(atob(result.data), (ch) =>
+            ch.charCodeAt(0),
+          );
+          const blob = new Blob([bytes], { type: result.mime });
+          const text = /\.(csv|md|txt)$/i.test(result.name)
+            ? new TextDecoder().decode(bytes.slice(0, 128_000))
+            : undefined;
+          url = URL.createObjectURL(blob);
+          setFile({
+            url,
+            name: result.name,
+            mime: result.mime,
+            text: result.preview ?? text,
+          });
+        })
+        .catch((e) => {
+          if (!disposed) setError((e as Error).message);
+        })
+        .finally(() => {
+          if (!disposed) setLoading(false);
         });
-      })
-      .catch((e) => {
-        if (!disposed) setError((e as Error).message);
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
-    return () => {
-      disposed = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [files, path, request]);
+      return () => {
+        disposed = true;
+        if (url) URL.revokeObjectURL(url);
+      };
+    },
+  );
   const kind = file && mediaKind(file.name, file.mime);
   if (file && kind)
     return (
-      <CodexMedia
-        key={file.url}
-        src={file.url}
-        path={path}
-        name={file.name}
-        kind={kind}
-        alt={typeof label === "string" ? fileName(label) : undefined}
-      />
+      <span ref={container} className="contents">
+        <CodexMedia
+          key={file.url}
+          src={file.url}
+          path={path}
+          name={file.name}
+          kind={kind}
+          alt={typeof label === "string" ? fileName(label) : undefined}
+        />
+      </span>
     );
   return (
     <span ref={container} className="inline-grid max-w-full gap-1 align-top">

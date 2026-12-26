@@ -1,0 +1,193 @@
+[
+  { "name": "Follow up with someone tomorrow" },
+  { "name": "Start a relationship note" },
+  {
+    "name": "Draft a friendly first message",
+    "includes": ["Robin", "Harbor Design"]
+  },
+  {
+    "name": "Catch new contacts with no usable name",
+    "except": "Nora Bell · +1 202 555 0146"
+  },
+  { "name": "Make a compact contact card" },
+  { "name": "Set a reminder to reconnect in a month" },
+  { "name": "Make a task for an introduction" },
+  { "name": "Ask for an email address politely", "includes": ["Nia"] },
+  {
+    "name": "Check new work contacts missing an email",
+    "except": "Nico Lake · Stone Workshop · nico@example.org"
+  },
+  { "name": "Prepare for a first call", "includes": ["Elm"] },
+  { "name": "Start a meeting note for this person" },
+  {
+    "name": "Review a contact with multiple email addresses",
+    "except": "Jules Cole · jules@example.org · +1 202 555 0104"
+  },
+  { "name": "Create a draft catch-up call for next week" },
+  { "name": "Write a check-in after a long gap", "includes": ["Mina"] },
+  { "name": "Remember someone from an event" },
+  {
+    "name": "Identify shared inboxes",
+    "except": "Ali Ridge · ali@example.org · Ridge Equipment"
+  },
+  { "name": "Draft a meeting request", "includes": ["Jordan"] },
+  { "name": "Make a call task due in three hours" },
+  {
+    "name": "Flag a contact with multiple phone numbers",
+    "except": "Dara Quinn · +1 202 555 0145 · dara@example.org"
+  },
+  { "name": "Prepare an email subject and greeting", "includes": ["Lena"] },
+  { "name": "Check a reference before hiring" },
+  { "name": "Save a supplier record" },
+  {
+    "name": "Check placeholder names on new or edited contacts",
+    "except": "Jasmine Cooper · +1 202 555 0170",
+    "additional": [
+      {
+        "trigger": "contacts.changed",
+        "example": "FirstName LastName · jan@example.org",
+        "except": "Jan Lopez · jan@example.org"
+      }
+    ]
+  },
+  { "name": "Make a research task before contacting someone" },
+  { "name": "Draft a thank-you for a specific favor", "includes": ["Aurora"] },
+  { "name": "Create a private record of what someone prefers" },
+  {
+    "name": "Review new contacts from LinkedIn",
+    "except": "Ellis Ross · WhatsApp · North Studio"
+  },
+  { "name": "Write a request for a quote", "includes": ["150"] },
+  { "name": "Create a checklist for a new client" },
+  {
+    "name": "Find records with a phone number in the name field",
+    "except": "Nadia Mills · +1 202 555 0103"
+  },
+  {
+    "name": "Prepare a contact introduction for a colleague",
+    "includes": ["Aki"]
+  },
+  { "name": "Capture a lead with a next step" },
+  {
+    "name": "Collect accounts from the same person for review",
+    "except": "Kai Nguyen · LinkedIn"
+  },
+  { "name": "Record a call outcome" },
+  { "name": "Make a negotiation checklist", "includes": ["240"] },
+  {
+    "name": "Check edited contacts with no email or phone",
+    "except": "Ren Chen · Horizon Design · ren@example.org",
+    "additional": [
+      {
+        "trigger": "contacts.changed",
+        "example": "Sam Orchard · North Studio",
+        "except": "Sam Orchard · North Studio · +1 202 555 0184"
+      },
+      {
+        "trigger": "contacts.changed",
+        "example": "Avery Hill",
+        "except": "Avery Hill · avery@example.org · +1 202 555 0186"
+      }
+    ]
+  },
+  { "name": "Plan a 15-minute welcome call" },
+  { "name": "Write a gentle follow-up on a proposal", "includes": ["Harbor"] },
+  { "name": "Start a collaborator page" },
+  {
+    "name": "Keep new recruiter contacts easy to revisit",
+    "except": "Sue Nash · Software Engineer · Nook Systems"
+  },
+  { "name": "Review a contact after a job change" },
+  { "name": "Sketch an interview question set", "includes": ["River"] },
+  { "name": "Save the current contact details before an edit" },
+  { "name": "Organize a contact’s referrals" },
+  {
+    "name": "Find contacts using a generic billing address",
+    "except": "North Office · events@example.org"
+  },
+  { "name": "Make a speaking invitation", "includes": ["Lantern"] },
+  { "name": "Track a referral I received" },
+  { "name": "Prepare a portfolio request", "includes": ["lighting"] },
+  { "name": "Start a note for a contractor" },
+  {
+    "name": "Review a contact with several email domains",
+    "except": "Wren Reed · wren@example.com · reed@example.com"
+  },
+  { "name": "Prepare a calendar hold for a longer consultation" },
+  { "name": "Record a project team member’s role" },
+  { "name": "Turn a networking goal into a task", "includes": ["Quiet Forms"] },
+  { "name": "Create a quick directory entry", "includes": ["Ria Green"] },
+  { "name": "Record the context for a personal gift" },
+  { "name": "Create a reminder for a guest’s visit" },
+  { "name": "Keep track of a mentoring relationship" },
+  { "name": "Ask for the best way to stay in touch", "includes": ["Eva"] },
+  {
+    "name": "Keep a record of new guilds",
+    "except": "Emil Cook · Ceramics Guild · emil@example.org"
+  },
+  { "name": "Write a request for feedback", "includes": ["Drift"] },
+  { "name": "Make a task to verify a phone number" },
+  { "name": "Capture a media contact" },
+  { "name": "Plan a short interview slot" },
+  { "name": "Organize business card follow-up" },
+  { "name": "Prepare a partner update", "includes": ["Brook"] },
+  {
+    "name": "Find organization-only records",
+    "except": "Ella Lake · Lake Print Services Ltd · ella@example.org"
+  },
+  { "name": "Prepare to reconnect after a conference" },
+  { "name": "Ask for an updated address book entry", "includes": ["Nolan"] },
+  { "name": "Start an alumni contact note" },
+  {
+    "name": "Review a shared support channel",
+    "except": "Alder Studio · sales@example.org"
+  },
+  { "name": "Generate a concise relationship summary", "includes": ["Tern"] },
+  { "name": "Save a business opportunity from a conversation" },
+  { "name": "Create a reminder for a promised sample" },
+  { "name": "Prepare a reference request", "includes": ["designer"] },
+  { "name": "Make a project handoff checklist", "includes": ["gallery.pdf"] },
+  {
+    "name": "Set up a note for wholesale contacts",
+    "except": "Sana Pike · Pine Retail"
+  },
+  {
+    "name": "Draft a request for permission to share details",
+    "includes": ["Suri"]
+  },
+  { "name": "Track a new contact’s trial period" },
+  { "name": "Create a named call sheet" },
+  { "name": "Prepare a warm event reminder", "includes": ["Oak"] },
+  { "name": "Record a press request as a task" },
+  { "name": "Prepare a question for a mentor", "includes": ["ceramics"] },
+  { "name": "Build a volunteer role note" },
+  { "name": "Review a business relationship after 90 days" },
+  {
+    "name": "Flag a company contact without an email or phone",
+    "except": "Seth Hall · West Studio · +1 202 555 0184"
+  },
+  {
+    "name": "Prepare a personal congratulations message",
+    "includes": ["Spring Craft"]
+  },
+  { "name": "Make a note for an expert I can consult" },
+  {
+    "name": "Draft a gentle introduction after a referral",
+    "includes": ["Leah"]
+  },
+  { "name": "Save a record of preferred pronunciation" },
+  { "name": "Create a review task for a sponsorship lead" },
+  { "name": "Prepare a neutral apology", "includes": ["Eastbank"] },
+  { "name": "Draft a calendar hold for a studio tour" },
+  { "name": "Track a recommendation from this person" },
+  { "name": "Record a loan of equipment" },
+  { "name": "Prepare a testimonial request", "includes": ["Indigo"] },
+  { "name": "Prepare questions for a stockist", "includes": ["Alder"] },
+  { "name": "Keep a record of a contact’s availability" },
+  {
+    "name": "Draft an invitation to participate in research",
+    "includes": ["20"]
+  },
+  { "name": "Make a name badge preview" },
+  { "name": "Prepare a thank-you task for a volunteer" }
+]

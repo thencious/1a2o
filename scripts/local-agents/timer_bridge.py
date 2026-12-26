@@ -8,6 +8,7 @@ import threading
 import time
 import subprocess
 from dataclasses import asdict
+from conversation_history import terminal_conversation
 from schedule_defaults import ScheduleDefaults, model_catalog
 from weekly_schedule import ScheduleGate, WeeklyLimits, is_weekly, schedule_weekly, validate_weekly, waiting_for
 
@@ -106,12 +107,133 @@ def limits():
 
 def describe(task):
     result = asdict(task)
+    if task.id in gate.previews:
+        result["status"] = "draft"
+        return result
     inherited = schedule_defaults.inherited(task)
     if inherited:
         result["inherited"] = inherited
     if is_weekly(task):
         result["waitingFor"] = waiting_for(task.delay, gate.limits, time.time())
     return result
+
+def set_timing(task, args, reset, reset_error):
+    """Resolve a preview's deadline once, without creating a delivery."""
+    now = time.time()
+    delay = args.get("delay")
+    due = args.get("due")
+    if due is not None and due <= now + 1:
+        raise ValueError("Choose a future schedule time.")
+    if isinstance(delay, dict):
+        delay, due = validate_weekly(delay), None
+    elif due is not None:
+        delay = default_delay(due, now)
+    elif delay:
+        seconds = parse_delay(delay)
+        if seconds <= 0:
+            raise ValueError("Choose a future delay. Scheduling never sends immediately.")
+        due = now + seconds
+    elif reset and reset.send_at > now:
+        due = reset.send_at
+        delay = default_delay(due, now)
+    else:
+        if task.status != "draft" and task.message.strip():
+            raise ValueError(reset_error or "Choose a future delay.")
+        delay = ""
+    task.default_timer = bool(due and not args.get("delay") and not args.get("due"))
+    task.default_due = due if task.default_timer else None
+    task.delay, task.due = delay, due
+    task.remaining = max(0, due - now) if due else 0
+    task.error = "" if delay else reset_error
+    if task.status == "paused":
+        task.due = None
+
+
+def save_prompt(task, *, arm, immediate=False):
+    """A blank editor can hold options but never belongs to the durable queue."""
+    queued = task in scheduler.tasks
+    if not task.message.strip():
+        if queued:
+            index = scheduler.tasks.index(task)
+            scheduler.tasks.pop(index)
+            try:
+                scheduler.save()
+            except Exception:
+                scheduler.tasks.insert(index, task)
+                raise
+        if task.status != "paused":
+            task.status = "draft"
+            task.delivery_id = ""
+        task.message = ""
+        task.retry_at, task.turn_id = 0, ""
+        gate.previews[task.id] = task
+        return describe(task)
+
+    if not queued:
+        scheduler.tasks.append(task)
+    try:
+        if immediate:
+            scheduler.start(task)
+        elif not arm or task.status == "paused":
+            scheduler.save()
+        elif is_weekly(task):
+            schedule_weekly(scheduler, task, task.delay)
+        elif task.due and task.due > time.time():
+            scheduler.start(task, deadline=task.due)
+        else:
+            # An expired preview must not fire when the user later starts typing.
+            task.error = task.error or "Choose a future delay."
+            task.status, task.delay, task.due = "draft", "", None
+            task.default_timer, task.default_due = False, None
+            scheduler.save()
+    except Exception:
+        if not queued:
+            scheduler.tasks.remove(task)
+        raise
+    gate.previews.pop(task.id, None)
+    return asdict(task)
+
+
+def update_prompt(method, args, task, reset, reset_error):
+    if task and task.status in {"running", "resuming"}:
+        raise ValueError("This task is already running. Wait for it before sending again.")
+    if task and task.status == "scheduled" and task.delay == "0:00":
+        raise ValueError("This call is already being delivered.")
+    new_task = task is None
+    if new_task:
+        task = Task(default_timer=False)
+    previous = vars(task).copy()
+    try:
+        for key in ("chat_id", "chat_title", "cwd", "model", "effort", "message", "cwd_manual"):
+            if key in args:
+                setattr(task, key, args[key])
+        if method == "timer" and new_task:
+            task.model, task.effort = "", "Default"
+            # An appended panel may carry the previous call's text. Only the
+            # deadline and the live panel defaults are inherited by a new slot.
+            if args.get("id") or args.get("due") is not None:
+                task.message = ""
+            # Opening the same empty editor twice only needs one reference.
+            for slot in args.get("taskIds") or ():
+                draft = gate.previews.get(slot)
+                if draft and draft.chat_id == task.chat_id and slot not in scheduler.editing:
+                    task.id = slot
+                    break
+        if method == "timer":
+            set_timing(task, args, reset, reset_error)
+        if method != "edit" or task.cwd != previous["cwd"]:
+            if not task.cwd or not Path(task.cwd).is_dir():
+                raise ValueError("Choose an existing working folder.")
+        if method == "send":
+            if not task.message.strip():
+                raise ValueError("Enter a prompt before sending.")
+            task.default_timer, task.default_due = False, None
+            task.status, task.delay, task.due = "draft", "0:00", None
+        return save_prompt(task, arm=method != "edit" or task.id in gate.previews, immediate=method == "send")
+    except Exception:
+        vars(task).update(previous)
+        raise
+
 
 def handle(method, args):
     global chats, refreshed
@@ -132,11 +254,18 @@ def handle(method, args):
         if not managed:
             raise RuntimeError("The shared Codex socket is occupied by a server outside daemon management.")
         return True
+    if method == "terminal_conversation":
+        client = ProxyClient(executable, timeout=3)
+        try:
+            return terminal_conversation(client, args["prefix"])
+        finally:
+            client.close()
     if method == "terminal_result":
         reply = terminal_replies.get(args["deliveryId"])
         if reply:
             reply.put(args.get("error", ""))
         return True
+    reset, reset_error = None, ""
     if method in {"metadata", "timer"}:
         snapshot, reset_error = limit_snapshot
         reset = scheduler_reset(snapshot)
@@ -162,84 +291,24 @@ def handle(method, args):
             client.close()
     if method == "state":
         schedule_defaults.refresh(scheduler.tasks)
-        return [describe(task) for task in scheduler.tasks]
-    task = next((task for task in scheduler.tasks if task.id == args.get("taskId")), None)
-    if method in {"timer", "send"}:
-        if method == "timer":
-            if isinstance(args.get("delay"), dict):
-                validate_weekly(args["delay"])
-            elif args.get("delay") and parse_delay(args["delay"]) <= 0:
-                raise ValueError("Choose a future delay. Scheduling never sends immediately.")
-            if args.get("due") is not None and args["due"] <= time.time() + 1:
-                raise ValueError("Choose a future schedule time.")
-        if args.get("taskId") and not task and method == "timer":
+        return [describe(task) for task in (*scheduler.tasks, *gate.previews.values())]
+    task_id = args.get("taskId")
+    task = gate.previews.get(task_id) or next((t for t in scheduler.tasks if t.id == task_id), None)
+    if not task and task_id:
+        if method in {"timer", "send"}:
             raise ValueError("This schedule has already finished. Add a new call to schedule again.")
-        if task and task.status in {"running", "resuming"}:
-            raise ValueError("This task is already running. Wait for it before sending again.")
-        if method == "send" and task and task.status == "scheduled" and task.delay == "0:00":
-            raise ValueError("This message is already queued.")
-        new_task = task is None
-        was_paused = not new_task and task.status == "paused"
-        if new_task:
-            task = Task(default_timer=False)
-        cwd = args.get("cwd", task.cwd)
-        if not cwd or not Path(cwd).is_dir():
-            raise ValueError("Choose an existing working folder.")
-        for key in ["chat_id", "chat_title", "cwd", "model", "effort", "message", "cwd_manual"]:
-            if key in args:
-                setattr(task, key, args[key])
-        if new_task:
-            # A timer inherits the live editor until the user pins an override.
-            # The transport includes panel settings even when opening a blank slot.
-            if method == "timer":
-                task.model, task.effort = "", "Default"
-            # The transport suggests the previous prompt along with its +1h
-            # deadline. Adding a slot must never queue that prompt a second time.
-            if method == "timer" and args.get("due") is not None:
-                task.message = ""
-            scheduler.tasks.append(task)
-        if method == "send":
-            task.default_timer, task.default_due, task.delay = False, None, "0:00"
-            scheduler.start(task)
-        elif isinstance(args.get("delay"), dict):
-            schedule_weekly(scheduler, task, args["delay"])
-        elif args.get("due") is not None:
-            task.default_timer, task.default_due = False, None
-            task.delay = default_delay(args["due"], time.time())
-            scheduler.start(task, validate=False, deadline=args["due"])
-        elif args.get("delay"):
-            task.default_timer, task.default_due = False, None
-            task.delay = args["delay"]
-            scheduler.start(task, validate=False)
-        elif reset:
-            task.default_timer, task.default_due = True, reset.send_at
-            task.delay = default_delay(reset.send_at, time.time())
-            scheduler.start(task, validate=False, deadline=reset.send_at)
-        elif new_task:
-            # A draft can still be given a manual delay or a weekly policy
-            # while the first account limits reading is unavailable.
-            task.status, task.delay, task.error = "draft", "", reset_error
-            scheduler.save()
-        else:
-            raise ValueError(reset_error)
-        if method == "timer" and was_paused and not is_weekly(task):
-            # Editing when a call will run should never unpause it.
-            scheduler.pause(task)
-        return asdict(task)
+        return None
+    if method in {"timer", "send", "edit"}:
+        if method == "edit" and not task:
+            return None
+        return update_prompt(method, args, task, reset, reset_error)
     if not task:
         return None
-    if method == "edit":
-        if task.status in {"running", "resuming"} or (task.status == "scheduled" and task.delay == "0:00"):
-            raise ValueError("This call is already being delivered.")
-        if "cwd" in args and args["cwd"] != task.cwd and (not args["cwd"] or not Path(args["cwd"]).is_dir()):
-            raise ValueError("Choose an existing working folder.")
-        for key in ["message", "effort", "model", "cwd", "chat_id", "chat_title"]:
-            if key in args:
-                setattr(task, key, args[key])
-        scheduler.save()
-    elif method == "editing":
+    if method == "editing":
         gate.editing(scheduler, task.id, args.get("active"))
     elif method == "pause":
+        if task.id in gate.previews:
+            return describe(task)
         if is_weekly(task):
             if task.status in {"scheduled", "paused"}:
                 task.status = "scheduled" if task.status == "paused" else "paused"
@@ -248,7 +317,10 @@ def handle(method, args):
         else:
             scheduler.resume(task) if task.status == "paused" else scheduler.pause(task)
     elif method == "cancel":
-        scheduler.cancel(task)
+        if gate.previews.pop(task.id, None) is not None:
+            task.status = "cancelled"
+        else:
+            scheduler.cancel(task)
         gate.editing(scheduler, task.id, False)
     return asdict(task)
 

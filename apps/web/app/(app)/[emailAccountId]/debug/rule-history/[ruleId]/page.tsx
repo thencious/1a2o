@@ -63,10 +63,10 @@ export default async function RuleHistoryPage(props: {
 
   return (
     <div className="container mx-auto p-4">
-      <PageHeading>Rule History: {rule.name}</PageHeading>
+      <PageHeading>Automation History: {rule.name}</PageHeading>
       {ruleHistory.length === 0 ? (
         <p className="mt-4 text-muted-foreground">
-          No history found for this rule.
+          No history found for this automation.
         </p>
       ) : (
         <div className="mt-6 space-y-4">
@@ -99,7 +99,7 @@ export default async function RuleHistoryPage(props: {
               <CardContent>
                 <div className="space-y-3">
                   <div>
-                    <h4 className="mb-1 font-semibold">Rule Details</h4>
+                    <h4 className="mb-1 font-semibold">Automation Details</h4>
                     <dl className="grid grid-cols-1 gap-1 text-sm">
                       <div className="flex gap-2">
                         <dt className="font-medium">Name:</dt>

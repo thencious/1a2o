@@ -1,18 +1,21 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { useState } from "react";
 import useSWR from "swr";
-import useSWRInfinite from "swr/infinite";
-import { getIntegrationToolSpec } from "@/utils/mcp/tool-specs";
-import { Button } from "@/components/ui/button";
+import { useConversationPages } from "@/hooks/useConversationPages";
+import { retargetMailAction } from "@/utils/automation/rule-editor";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { useAccounts } from "@/hooks/useAccounts";
 import { workflowsUrl } from "@/hooks/useWorkflows";
 import type { AgentsState } from "@/utils/agents/types";
-import type { ConversationPage } from "@/utils/beeper/types";
-import {
-  canUseCurrentMailbox,
-  needsConversation,
-} from "@/utils/automation/action-catalog";
+import { usesConversationTarget } from "@/utils/automation/action-catalog";
 import {
   actionDomain,
   type Domain,
@@ -21,21 +24,23 @@ import {
 import { isMicrosoftProvider } from "@/utils/email/provider-types";
 import type { RuleTargetOptions } from "@/app/api/user/automation/targets/route";
 
-export const field =
-  "block w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm font-normal";
+export const field = "ui-field block w-full font-normal";
 type Option = { id: string; title: string };
 type Props = {
   source: Domain;
   action: RuleAction;
+  destinationOnly?: boolean;
+  caption?: string;
   onChange: (next: RuleAction) => void;
 };
 
 export function RuleDestination(props: Props) {
   const { action } = props;
-  if (needsConversation(action.kind))
+  if (usesConversationTarget(action))
     return <ConversationDestination {...props} />;
   switch (actionDomain(action.kind)) {
     case "mail":
+      if (props.source === "mail" && !action.target) return null;
       return <MailDestination {...props} />;
     case "agents":
       return <AgentDestination {...props} />;
@@ -107,45 +112,16 @@ function MailDestination({ action, source, onChange }: Props) {
   const options = data?.emailAccounts
     .filter((a) => !move || isMicrosoftProvider(a.account?.provider))
     .map((a) => ({ id: a.id, title: a.email }));
-  // A folder, message or integration project is only meaningful in its own account.
-  const remoteFields = getIntegrationToolSpec(
-    action.integration?.name,
-    action.integration?.tool,
-  )
-    ?.args.filter((arg) => arg.control.type === "remote-select")
-    .flatMap((a) => [a.key, a.displayValueKey]);
-  const implicit = source === "mail" && canUseCurrentMailbox(action.kind);
+  const fixed = source === "mail";
+  const from = action.kind === "mail.draft" || action.kind === "mail.send";
   return (
     <OptionField
-      label={
-        action.kind === "mail.draft" || action.kind === "mail.send"
-          ? "From"
-          : "Mailbox"
-      }
+      label={fixed ? "Fixed mailbox" : from ? "From" : "Mailbox"}
       options={options}
       error={error}
-      empty={implicit ? "Current mailbox" : undefined}
+      empty={fixed ? "Use triggering mailbox" : undefined}
       value={action.target}
-      onChange={(id) =>
-        onChange({
-          ...action,
-          target: id || undefined,
-          messageId: undefined,
-          channel: undefined,
-          folder: undefined,
-          approved: undefined,
-          integration: action.integration
-            ? {
-                ...action.integration,
-                args: Object.fromEntries(
-                  Object.entries(action.integration.args).filter(
-                    ([k]) => !remoteFields?.includes(k),
-                  ),
-                ),
-              }
-            : undefined,
-        })
-      }
+      onChange={(id) => onChange(retargetMailAction(action, id))}
     />
   );
 }
@@ -186,7 +162,9 @@ function ItemDestination({
         title: i.title || (task ? "Untitled task" : "Untitled note"),
       }))}
       error={error}
-      empty={task && source === "tasks" ? "Current task" : undefined}
+      empty={
+        source === tab ? (task ? "Current task" : "Current note") : undefined
+      }
       onChange={(target) =>
         onChange({
           ...action,
@@ -197,59 +175,79 @@ function ItemDestination({
     />
   );
 }
-function ConversationDestination({ source, action, onChange }: Props) {
-  const { data, error, size, setSize, isValidating } =
-    useSWRInfinite<ConversationPage>(
-      (i, previous: ConversationPage | null) => {
-        const url = "/api/user/messages/conversations";
-        if (i === 0) return url;
-        if (!previous?.hasMore || !previous.cursor) return null;
-        return `${url}?cursor=${encodeURIComponent(previous.cursor)}`;
-      },
-      { revalidateFirstPage: false, revalidateOnFocus: false },
-    );
-  const options = data?.flatMap((page) =>
-    page.items
-      .filter(
-        (c) =>
-          !c.readOnly ||
-          action.kind === "messages.label" ||
-          action.kind === "contacts.extract",
-      )
-      .map((c) => ({
-        id: c.id,
-        title: `${c.title} · ${c.network} · ${c.account}`,
-      })),
+function ConversationDestination({
+  source,
+  action,
+  onChange,
+  destinationOnly,
+  caption,
+}: Props) {
+  const { conversations, preload, isLoading, error } = useConversationPages();
+  const options = conversations.filter(
+    (item) =>
+      !item.readOnly ||
+      action.kind === "messages.label" ||
+      (action.kind === "contacts.save" && action.fromPrompt),
   );
-  const last = data?.at(-1);
+  const current = !destinationOnly && source === "messages";
+  const label = caption ?? (destinationOnly ? "Forward to" : "Conversation");
+  const missing =
+    action.target && !options.some((item) => item.id === action.target);
+  let placeholder = "Choose…";
+  if (error) placeholder = "Could not load conversations";
+  else if (isLoading || (!options.length && preload.next))
+    placeholder = "Loading…";
+  else if (!options.length) placeholder = "No destinations available";
   return (
-    <div className="min-w-0">
-      <OptionField
-        label="Conversation"
-        value={action.target}
-        options={
-          options && Array.from(new Map(options.map((o) => [o.id, o])).values())
+    <div className="min-w-0 space-y-1 text-sm font-medium">
+      <span>{label}</span>
+      <Select
+        value={action.target || (current ? "__current__" : "")}
+        required={!current}
+        onValueChange={(target) =>
+          onChange({
+            ...action,
+            target: target === "__current__" ? undefined : target,
+          })
         }
-        error={error}
-        empty={source === "messages" ? "Current conversation" : undefined}
-        onChange={(target) =>
-          onChange({ ...action, target: target || undefined })
-        }
-      />
-      {last?.hasMore && last.cursor && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={isValidating}
-          onClick={() => setSize(size + 1)}
+      >
+        <SelectTrigger
+          aria-label={label}
+          className="h-9 bg-background font-normal"
         >
-          Load more conversations
-        </Button>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent
+          align="start"
+          className="w-[var(--radix-select-trigger-width)]"
+        >
+          {current && (
+            <SelectItem value="__current__">Current conversation</SelectItem>
+          )}
+          {missing && action.target && (
+            <SelectItem value={action.target} disabled>
+              {preload.next || isLoading
+                ? "Selected conversation"
+                : "Previously selected · unavailable"}
+            </SelectItem>
+          )}
+          {options.map((item) => (
+            <SelectItem key={item.id} value={item.id}>
+              {item.title} · {item.network} · {item.account}
+            </SelectItem>
+          ))}
+          <ScrollPreload {...preload} eager={!!missing} />
+        </SelectContent>
+      </Select>
+      {!!error && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Could not refresh conversations.
+        </p>
       )}
     </div>
   );
 }
+
 function EventDestination({ source, action, onChange }: Props) {
   const today = new Date();
   const [month, setMonth] = useState(

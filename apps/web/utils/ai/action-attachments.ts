@@ -63,7 +63,7 @@ export async function resolveActionAttachments({
   });
 
   if (attachments.length === 0) {
-    logger.warn("Selected rule attachments could not be resolved", {
+    logger.warn("Selected automation attachments could not be resolved", {
       messageId: email.id,
       ruleId: executedRule.ruleId,
       selectedAttachmentCount: allSelected.length,

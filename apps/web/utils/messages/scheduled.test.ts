@@ -4,6 +4,7 @@ import { sendMessage, writableBeeperChat } from "@/utils/beeper/service";
 import { createScopedLogger } from "@/utils/logger";
 import {
   processDueScheduledMessages,
+  cancelScheduledMessage,
   scheduleConversationMessage,
   sendScheduledMessageNow,
   updateScheduledMessage,
@@ -34,6 +35,28 @@ const logger = createScopedLogger("scheduled-message-test");
 describe("scheduled conversation messages", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+  });
+
+  it("cancels a rule-selected delivery only when its chat, owner and revision still match", async () => {
+    const selection = {
+      chatId: message.chatId,
+      revision: message.updatedAt.toISOString(),
+    };
+    prisma.scheduledMessage.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      cancelScheduledMessage("owner", id, selection),
+    ).rejects.toThrow(/no longer/);
+    expect(prisma.scheduledMessage.updateMany).toHaveBeenCalledWith({
+      where: {
+        id,
+        userId: "owner",
+        chatId: message.chatId,
+        updatedAt: message.updatedAt,
+        status: { in: ["PENDING", "FAILED"] },
+      },
+      data: { status: "CANCELED" },
+    });
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it("keeps an explicit future command queued with its original chat and text", async () => {

@@ -10,6 +10,7 @@ export type BeeperContact = {
   company?: string;
   position?: string;
   connectedOn?: string;
+  lastEditedAt?: number;
   names?: string[];
   emails?: string[];
   phoneNumbers?: string[];

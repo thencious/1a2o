@@ -19,9 +19,9 @@
     },
     {
       "file": "bulk-unsubscribe.png",
-      "sha256": "c30d6b299aac73ad18ccc3ef08ba0f54ab20528e2c05f0c029d6f45aa05fcde1",
+      "sha256": "866868273b6ccaa504c1ae1348282c5b9c97337da0f91005f9d5fcd2fabae262",
       "data": "fictional-fixture",
-      "navigation": "Composited desktop sidebar"
+      "navigation": "Rendered workspace sidebar with sample account"
     },
     {
       "file": "calendar-day.png",
@@ -91,9 +91,9 @@
     },
     {
       "file": "rules.png",
-      "sha256": "b6f2ecaa3d51a2057785250a826e65e2eb5d13bc0a00d96a212431bd5546baa5",
+      "sha256": "419c1fa4885eddc8f04b08e2456878ee51f9fe6ae0d7d027831bb7af2d11075e",
       "data": "fictional-fixture",
-      "navigation": "Composited desktop sidebar"
+      "navigation": "Rendered workspace sidebar with sample account"
     },
     {
       "file": "tasks-mobile.png",
@@ -109,7 +109,7 @@
     },
     {
       "file": "usage.png",
-      "sha256": "e40f10cfd3eb8a70e0f44aaf14aff0b3b0870d8c3c98c0e04b61428b1f9eba7f",
+      "sha256": "b1e095f702b96e711727fbaf53ecbc833c7d292d6d29b85512f7ea293c3c3b2f",
       "data": "fictional-fixture",
       "navigation": "Rendered workspace sidebar with sample account"
     }

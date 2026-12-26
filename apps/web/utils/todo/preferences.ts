@@ -1,4 +1,5 @@
 import "server-only";
+import { taskSignals } from "./task-signals";
 import { taskPolicy } from "./task-rules";
 import { getTodoState } from "./storage";
 import { taskCalendarProposal } from "./calendar-matching";
@@ -16,7 +17,8 @@ export async function getTodoPreferences(userId: string) {
     defaultCalendar: state.defaultCalendar,
     calendarMode:
       state.calendarMode ?? (state.defaultCalendar ? "default" : null),
-    policy: taskPolicy(state.taskRules),
+    policy,
+    signals: await taskSignals(userId, tasks),
     ntfyTopic: state.ntfyTopic,
     ntfyTokenConfigured: Boolean(state.ntfyToken),
     timezone: state.timezone,
@@ -25,7 +27,7 @@ export async function getTodoPreferences(userId: string) {
       const task = tasks.find((item) => item.id === prompt.taskId);
       return (
         task &&
-        taskCalendarProposal(task, policy, state.timezone)?.hash ===
+        taskCalendarProposal(task, state.timezone)?.hash ===
           prompt.proposal.hash
       );
     }),

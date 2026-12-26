@@ -88,6 +88,44 @@ describe("private checklist snapshots", () => {
     );
     expect((await getTodoState("owner", "notes")).tasks).toHaveLength(1);
   });
+  it("syncs empty and populated folders without turning them into notes for rules or chat", async () => {
+    const folder = {
+      id: "folder-a",
+      kind: "note-folder",
+      title: "Project",
+      notes: "",
+      createdAt: 2,
+    };
+    const full = { includeFolders: true };
+    const empty = await saveTodoState(
+      "owner",
+      "initial",
+      [folder],
+      "notes",
+      full,
+    );
+    expect((await getTodoState("owner", "notes")).tasks).toEqual([]);
+    expect((await getTodoState("owner", "notes", full)).tasks).toEqual([
+      folder,
+    ]);
+    const note = { ...task, noteFolderId: folder.id };
+    const stored = await saveTodoState(
+      "owner",
+      empty.revision,
+      [note],
+      "notes",
+    );
+    await appendWorkspaceItem("owner", { ...task, id: "from-task" }, "notes");
+    const view = await getTodoState("owner", "notes");
+    expect(view.revision).not.toBe(stored.revision);
+    expect(view.tasks.map((item) => item.id)).toEqual(["from-task", note.id]);
+    expect((await getTodoState("owner", "notes", full)).tasks).toEqual([
+      ...view.tasks,
+      folder,
+    ]);
+    await saveTodoState("owner", view.revision, [task], "notes", full);
+    expect((await getTodoState("owner", "notes", full)).tasks).toEqual([task]);
+  });
   it("preserves both items when simultaneous transfers race", async () => {
     await Promise.all([
       appendWorkspaceItem("owner", { ...task, id: "first" }, "tasks"),

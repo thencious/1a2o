@@ -1,3 +1,9 @@
+import { mailLabelReader } from "@/utils/automation/mail-labels";
+import { mailboxBook } from "@/utils/automation/workspace-store";
+import { sentMailSource } from "@/utils/automation/mail-sent";
+import { enqueueObserved } from "@/utils/automation/event-queue";
+import { drainObserved } from "@/utils/automation/background";
+import { mailObservations } from "@/utils/automation/mail-event";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { ParsedMessage } from "@/utils/types";
 import { aiDetermineThreadStatus } from "@/utils/ai/reply/determine-thread-status";
@@ -46,6 +52,33 @@ export async function handleOutboundReply({
     return;
   }
 
+  const book = await mailboxBook(emailAccount.userId, []);
+  if (book) {
+    const { userId } = emailAccount;
+    const at = internalDateToDate(message.internalDate, {
+      fallbackToNow: false,
+    }).getTime();
+    const only = ["mail.inbox", "mail.sent"] as const;
+    const readLabels = mailLabelReader(provider, book.rules, emailAccount.id);
+    const sent = mailObservations(
+      message,
+      emailAccount,
+      "Outgoing",
+      at,
+      await readLabels(message),
+    );
+    await enqueueObserved(userId, "mail", book, sent);
+    await drainObserved(userId, "mail", book, logger, {
+      only,
+      prepare: {
+        "mail.inbox": sentMailSource(userId, book, logger, {
+          mailboxId: emailAccount.id,
+          provider,
+        }),
+      },
+    });
+    return;
+  }
   const enabledStatuses = await getEnabledStatuses({
     emailAccountId: emailAccount.id,
   });
@@ -109,7 +142,6 @@ export async function handleOutboundReply({
       threadMessages: threadMessagesForLLM,
       userSentLastEmail: true,
     });
-
     logger.info("AI determined thread status", { status: aiResult.status });
 
     if (!enabledStatuses.includes(aiResult.status)) {

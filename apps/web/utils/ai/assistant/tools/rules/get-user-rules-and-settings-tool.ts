@@ -85,7 +85,7 @@ export const getUserRulesAndSettingsTool = ({
       } catch (error) {
         logger.error("Failed to load rules and settings", { error });
         return {
-          error: "Failed to load rules and settings",
+          error: "Failed to load automations and settings",
         };
       }
     },

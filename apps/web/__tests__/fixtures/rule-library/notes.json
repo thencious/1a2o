@@ -1,0 +1,234 @@
+[
+  {
+    "name": "Turn a tagged checkbox into a task",
+    "except": "# Renovation\n\n- [ ] Look through color swatches"
+  },
+  { "name": "Summarize a long note in place", "includes": ["Larch"] },
+  {
+    "name": "Extract a checklist from meeting notes",
+    "includes": ["Mia", "Leo", "Monday"],
+    "checklist": 2
+  },
+  { "name": "Make a task from the selected passage" },
+  {
+    "name": "Start meeting notes with a template",
+    "except": "Packing checklist"
+  },
+  { "name": "Find unresolved questions", "includes": ["Mira"] },
+  {
+    "name": "Turn rough notes into a polished copy",
+    "includes": ["Lian", "36"]
+  },
+  { "name": "Remember to revisit an idea next week" },
+  {
+    "name": "Highlight decisions and their reasons",
+    "includes": ["Harbor Hall", "West Pier"]
+  },
+  { "name": "Write a short title for an untidy note", "includes": ["Solace"] },
+  { "name": "Save a dated journal prompt" },
+  { "name": "Turn a reading note into flashcards", "includes": ["green"] },
+  {
+    "name": "Create a follow-up task after meeting notes",
+    "except": "Workshop agenda · Ideas for possible discussion"
+  },
+  { "name": "Turn a plan into a project brief", "includes": ["Luna"] },
+  {
+    "name": "Make a table from a list",
+    "includes": ["Bruno", "Ada", "6", "8"]
+  },
+  {
+    "name": "Capture an important task from a checkbox",
+    "except": "# Store opening\n\n- [ ] Update the playlist"
+  },
+  { "name": "Check for contradictions", "includes": ["180"] },
+  { "name": "Create a short shareable version", "includes": ["Hazel"] },
+  {
+    "name": "Save research links as a resource list",
+    "includes": ["example.org/layout"]
+  },
+  { "name": "Start a weekly review page", "except": "Ideas for next week" },
+  {
+    "name": "Make a task due in 24 hours from a Tomorrow checkbox",
+    "except": "# Personal reminders\n\n- [ ] Check the shelf"
+  },
+  { "name": "Write an email from a note", "includes": ["Jade"] },
+  { "name": "Find statements that need a source", "includes": ["38"] },
+  {
+    "name": "Turn interview notes into research themes",
+    "includes": ["Export"]
+  },
+  {
+    "name": "Create a task for each explicit promise",
+    "except": "# Group meeting\n\n- [ ] Mia will send a welcome email"
+  },
+  { "name": "Draft a five-minute presentation", "includes": ["Willow"] },
+  { "name": "Add a glossary of unfamiliar terms", "includes": ["Kerf"] },
+  {
+    "name": "Prepare a research note with a prefix",
+    "except": "Kitchen shopping list"
+  },
+  { "name": "Save the latest project status separately" },
+  {
+    "name": "Write a clearer explanation for a beginner",
+    "includes": ["Kerning"]
+  },
+  { "name": "Create a packing checklist", "includes": ["compass"] },
+  {
+    "name": "Distill customer feedback into improvements",
+    "includes": ["search"]
+  },
+  {
+    "name": "Turn a tagged question into a research task",
+    "except": "# Materials\n\n- [ ] Send the sample to Lee"
+  },
+  { "name": "Learn from a lecture with a self-test", "includes": ["88"] },
+  { "name": "Save dates as a chronological list", "includes": ["17"] },
+  { "name": "Add structure to a recipe", "includes": ["200"] },
+  { "name": "Review a proposal before sending", "includes": ["200"] },
+  {
+    "name": "Draft a copy with personal details removed",
+    "includes": ["X471"],
+    "redact": true
+  },
+  {
+    "name": "Collect links I mean to read",
+    "except": "# Reading list\n\n- [ ] Borrow a physical book"
+  },
+  { "name": "Start a call log with a hotkey" },
+  { "name": "Turn observations into an experiment plan", "includes": ["cm"] },
+  { "name": "Add an outline for a new project", "except": "Personal journal" },
+  { "name": "Find parts that need clarification", "includes": ["premium"] },
+  { "name": "Keep a list of open dependencies", "includes": ["Jae"] },
+  {
+    "name": "Turn a tagged call into a task",
+    "except": "# Client list\n\n- [ ] Send the brochure to Niko"
+  },
+  { "name": "Capture a bug report as a task", "includes": ["DX79"] },
+  { "name": "Make a travel itinerary", "includes": ["NC214", "Nice"] },
+  { "name": "Format a recipe shopping list", "includes": ["250"] },
+  { "name": "Write a client handover", "includes": ["sign.pdf"] },
+  { "name": "Draft a lightweight project risk log", "includes": ["rain"] },
+  { "name": "Save a quote without rewriting it" },
+  {
+    "name": "Find things worth discussing at the next meeting",
+    "includes": ["walnut"]
+  },
+  { "name": "Get a second look at a draft in two days" },
+  { "name": "Write a summary for a child", "includes": ["magnet"] },
+  { "name": "Add a lesson plan template", "except": "Materials for a lesson" },
+  {
+    "name": "Turn a journal entry into reflection prompts",
+    "includes": ["garden"]
+  },
+  {
+    "name": "Capture ideas for a later version",
+    "except": "# Product ideas\n\n- [ ] Fix the current display"
+  },
+  { "name": "Find redundant material", "includes": ["clarity"] },
+  {
+    "name": "Extract a repeatable troubleshooting guide",
+    "includes": ["P708"]
+  },
+  { "name": "Save a change log entry" },
+  { "name": "Translate selected text into English", "includes": ["FX908"] },
+  {
+    "name": "Turn a customer story into a release note",
+    "includes": ["Smart Sort"]
+  },
+  {
+    "name": "Capture a book note in a consistent format",
+    "except": "Borrow from the library"
+  },
+  { "name": "Find the main argument and its support", "includes": ["27"] },
+  {
+    "name": "Prepare a meeting invitation draft",
+    "includes": ["Elm Workshop", "Saturday", "11"]
+  },
+  {
+    "name": "Make a to-buy list from tagged lines",
+    "except": "# Renovation\n\n- [ ] Compare grout samples"
+  },
+  { "name": "Organize a collection into categories", "includes": ["Zebra"] },
+  { "name": "Collect estimates into a budget table", "includes": ["190"] },
+  {
+    "name": "Build a style guide from editing feedback",
+    "includes": ["Northstar"]
+  },
+  { "name": "Make an outline before revising", "includes": ["compost"] },
+  { "name": "Start a lab notebook record", "except": "Shopping for the lab" },
+  { "name": "Prepare a comparison of research sources", "includes": ["Khan"] },
+  { "name": "Find a memorable quote", "includes": ["1978"] },
+  {
+    "name": "Plan a follow-up after an interview",
+    "except": "Interview preparation · Questions to ask next week"
+  },
+  {
+    "name": "Turn meeting outcomes into a status board",
+    "includes": ["Quinn"]
+  },
+  { "name": "Prepare a short audio script", "includes": ["Drift"] },
+  {
+    "name": "Start a client discovery page",
+    "except": "Proposal for Studio Blue"
+  },
+  { "name": "Turn a note into a 45-minute work block" },
+  { "name": "Review a math or data note for units", "includes": ["420"] },
+  {
+    "name": "Make a packing task from an equipment checkbox",
+    "except": "# Studio visit\n\n- [ ] Confirm the location"
+  },
+  {
+    "name": "Prepare a script for a difficult conversation",
+    "includes": ["kiln"]
+  },
+  {
+    "name": "Convert test observations to issues",
+    "includes": ["S41"],
+    "checklist": 1
+  },
+  { "name": "Set up a field observation template", "except": "Office meeting" },
+  {
+    "name": "Review a reading note after one week",
+    "except": "Research notes on urban parks"
+  },
+  { "name": "Prepare an FAQ draft", "includes": ["21"] },
+  { "name": "Make a study plan from difficult topics", "includes": ["ratio"] },
+  {
+    "name": "Draft alt text from an image description",
+    "includes": ["Riverside"]
+  },
+  { "name": "Sort workshop materials by station", "includes": ["brush"] },
+  { "name": "Start an incident report", "except": "Routine service check" },
+  { "name": "Extract words for a language notebook", "includes": ["finestra"] },
+  {
+    "name": "Check a proposal against stated constraints",
+    "includes": ["390"]
+  },
+  {
+    "name": "Prepare a release announcement checklist",
+    "except": "Desktop edition changes"
+  },
+  {
+    "name": "Make a task to verify a citation",
+    "except": "# Article notes\n\n- [ ] Revise the headline"
+  },
+  { "name": "Make a scene list from a story", "includes": ["Hana"] },
+  {
+    "name": "Prepare a list of things to photograph",
+    "includes": ["West Gate"]
+  },
+  { "name": "Create a dated practice entry" },
+  {
+    "name": "Distill a personal decision into trade-offs",
+    "includes": ["train"]
+  },
+  { "name": "Turn an interview into a quote bank", "includes": ["Nadia"] },
+  {
+    "name": "Add monthly reflection prompts to a review note",
+    "except": "Notes for the next quarter"
+  },
+  {
+    "name": "Extract a color palette from a design note",
+    "includes": ["F47A32"]
+  }
+]

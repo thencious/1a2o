@@ -151,7 +151,7 @@ export function SyncToExtensionSetting() {
   return (
     <SettingCard
       title="Sync to browser extension"
-      description="Sync your rules to the 1a2o Tabs browser extension. Each label rule becomes a tab in Gmail."
+      description="Sync your automations to the 1a2o Tabs browser extension. Each automation that applies a label becomes a tab in Gmail."
       right={
         <Dialog open={open} onOpenChange={handleOpenChange}>
           <DialogTrigger asChild>
@@ -163,13 +163,13 @@ export function SyncToExtensionSetting() {
             <DialogHeader>
               <DialogTitle>Sync tabs to extension</DialogTitle>
               <DialogDescription>
-                Select which label rules to sync as Gmail tabs.
+                Select which automations with labels to sync as Gmail tabs.
               </DialogDescription>
             </DialogHeader>
 
             {allTabs.length === 0 ? (
               <p className="py-4 text-sm text-muted-foreground">
-                No rules with label actions found.
+                No automations with label actions found.
               </p>
             ) : (
               <div className="space-y-2 py-2">

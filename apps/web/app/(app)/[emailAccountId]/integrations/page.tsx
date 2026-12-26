@@ -121,9 +121,9 @@ function Capabilities() {
             </FeatureIcon>
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Rule actions</ItemTitle>
+            <ItemTitle>Automation actions</ItemTitle>
             <ItemDescription>
-              Rules can write back, like adding a Todoist task.
+              Automations can write back, like adding a Todoist task.
             </ItemDescription>
           </ItemContent>
         </Item>

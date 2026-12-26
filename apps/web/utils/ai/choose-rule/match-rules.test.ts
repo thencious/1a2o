@@ -26,10 +26,7 @@ import {
   createTestLogger,
 } from "@/__tests__/helpers";
 import { ConditionType } from "@/utils/config";
-import {
-  getColdEmailRule,
-  isColdEmailRuleEnabled,
-} from "@/utils/cold-email/cold-email-rule";
+import { isColdEmailRuleEnabled } from "@/utils/cold-email/cold-email-rule";
 import { isColdEmail } from "@/utils/cold-email/is-cold-email";
 import { decisionModelChooseRule } from "@/utils/decision-model/choose-rule";
 import { getDecisionModelConfig } from "@/utils/decision-model/decision-model";
@@ -48,7 +45,6 @@ vi.mock("@/utils/reply-tracker/check-sender-reply-history", () => ({
   checkSenderReplyHistory: vi.fn(),
 }));
 vi.mock("@/utils/cold-email/cold-email-rule", () => ({
-  getColdEmailRule: vi.fn(),
   isColdEmailRuleEnabled: vi.fn(),
 }));
 vi.mock("@/utils/cold-email/is-cold-email", () => ({
@@ -1131,6 +1127,39 @@ describe("findMatchingRule", () => {
     expect(result.reasoning).toBe("");
   });
 
+  it.each([
+    ["AI", false],
+    ["USER", true],
+    ["LABEL_ADDED", true],
+  ] as const)("learning off handles %s patterns correctly", async (source, expected) => {
+    const rule = getRule({ groupId: "group1" });
+    prisma.group.findMany.mockResolvedValue([
+      getGroup({
+        id: "group1",
+        items: [
+          getGroupItem({
+            source,
+            type: GroupItemType.FROM,
+            value: "test@example.com",
+          }),
+        ],
+        rule,
+      }),
+    ]);
+    const result = await findMatchingRules({
+      rules: [rule],
+      message: getMessage({
+        headers: getHeaders({ from: "test@example.com" }),
+      }),
+      emailAccount: getEmailAccount(),
+      provider,
+      modelType: "default",
+      logger,
+      learning: false,
+    });
+    expect(result.matches.some((m) => m.rule.id === rule.id)).toBe(expected);
+  });
+
   it("matches a group rule", async () => {
     const rule = getRule({ groupId: "group1" });
 
@@ -2070,19 +2099,40 @@ describe("findMatchingRules - Integration Tests", () => {
     vi.clearAllMocks();
   });
 
+  it("cannot reintroduce a cold rule or action excluded by the caller", async () => {
+    const rule = getRule({ id: "cold", systemType: SystemType.COLD_EMAIL });
+    const args = {
+      message: getMessage(),
+      provider,
+      emailAccount: getEmailAccount(),
+      modelType: "default" as const,
+      logger,
+    };
+    vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
+    vi.mocked(isColdEmail).mockResolvedValue({
+      isColdEmail: true,
+      reason: "ai",
+      aiReason: "Unsolicited",
+    });
+    const absent = await findMatchingRules({ ...args, rules: [] });
+    expect(absent.matches).toEqual([]);
+    expect(isColdEmail).not.toHaveBeenCalled();
+    const allowed = await findMatchingRules({ ...args, rules: [rule] });
+    expect(allowed.matches[0].rule).toBe(rule);
+    expect(prisma.rule.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
   it("should detect and return cold email when enabled", async () => {
     const coldEmailRule = getRule({
       id: "cold-email-rule",
       systemType: SystemType.COLD_EMAIL,
     });
 
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: true,
       reason: "ai",
     });
-    vi.mocked(prisma.rule.findUniqueOrThrow).mockResolvedValue(coldEmailRule);
 
     const rules = [coldEmailRule];
     const message = getMessage({
@@ -2099,7 +2149,6 @@ describe("findMatchingRules - Integration Tests", () => {
       logger,
     });
 
-    expect(getColdEmailRule).toHaveBeenCalledWith(emailAccount.id);
     expect(isColdEmailRuleEnabled).toHaveBeenCalledWith(coldEmailRule);
     expect(isColdEmail).toHaveBeenCalledWith({
       email: expect.any(Object),
@@ -2130,7 +2179,6 @@ describe("findMatchingRules - Integration Tests", () => {
       exclude: false,
     };
 
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: true,
@@ -2140,7 +2188,6 @@ describe("findMatchingRules - Integration Tests", () => {
         groupItem,
       },
     });
-    vi.mocked(prisma.rule.findUniqueOrThrow).mockResolvedValue(coldEmailRule);
 
     const result = await findMatchingRules({
       rules: [coldEmailRule],
@@ -2166,7 +2213,7 @@ describe("findMatchingRules - Integration Tests", () => {
       },
     ]);
     expect(result.reasoning).toBe(
-      "The sender matches a learned pattern for this rule.",
+      "The sender matches a learned pattern for this automation.",
     );
   });
 
@@ -2181,7 +2228,6 @@ describe("findMatchingRules - Integration Tests", () => {
       from: "test@example.com",
     });
 
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(false);
 
     const rules = [coldEmailRule, normalRule];
@@ -2199,7 +2245,6 @@ describe("findMatchingRules - Integration Tests", () => {
       logger,
     });
 
-    expect(getColdEmailRule).toHaveBeenCalledWith(emailAccount.id);
     expect(isColdEmailRuleEnabled).toHaveBeenCalledWith(coldEmailRule);
     expect(isColdEmail).not.toHaveBeenCalled();
 
@@ -2218,7 +2263,6 @@ describe("findMatchingRules - Integration Tests", () => {
       from: "test@example.com",
     });
 
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: false,
@@ -3064,7 +3108,6 @@ describe("findMatchingRules - decisionModel rule selection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getDecisionModelConfig).mockResolvedValue(decisionModel);
-    vi.mocked(getColdEmailRule).mockResolvedValue(null);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(false);
   });
 
@@ -3132,14 +3175,12 @@ describe("findMatchingRules - decisionModel rule selection", () => {
       id: "cold-email-rule",
       systemType: SystemType.COLD_EMAIL,
     });
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: true,
       reason: "ai",
       aiReason: "Unsolicited sales pitch",
     });
-    vi.mocked(prisma.rule.findUniqueOrThrow).mockResolvedValue(coldEmailRule);
 
     const result = await findMatchingRules({
       rules: [coldEmailRule, getAiRule()],
@@ -3165,7 +3206,6 @@ describe("findMatchingRules - decisionModel rule selection", () => {
       systemType: SystemType.COLD_EMAIL,
     });
     const aiRule = getAiRule();
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: false,
@@ -3201,7 +3241,6 @@ describe("findMatchingRules - decisionModel rule selection", () => {
       id: "cold-email-rule",
       systemType: SystemType.COLD_EMAIL,
     });
-    vi.mocked(getColdEmailRule).mockResolvedValue(coldEmailRule);
     vi.mocked(isColdEmailRuleEnabled).mockReturnValue(true);
     vi.mocked(isColdEmail).mockResolvedValue({
       isColdEmail: false,

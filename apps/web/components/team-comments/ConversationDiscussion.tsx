@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAction } from "next-safe-action/hooks";
@@ -68,7 +69,7 @@ export function ConversationDiscussionView({
 }: ConversationDiscussionProps & {
   discussion: ReturnType<typeof useConversationDiscussion>;
 }) {
-  const { summary, comments, revoked, refresh, loadMoreComments } = discussion;
+  const { summary, comments, revoked, refresh, preload } = discussion;
   const { executeAsync: deleteComment } = useAction(deleteCommentAction);
   const { executeAsync: setAccess } = useAction(setParticipantAccessAction);
   const { executeAsync: stop } = useAction(stopSharingAction);
@@ -152,7 +153,7 @@ export function ConversationDiscussionView({
     <section className="space-y-4 pt-4 pb-6" aria-label="Internal discussion">
       <LoadingContent
         loading={summary.isLoading || comments.isLoading}
-        error={summary.error ?? comments.error}
+        error={summary.error ?? (comments.data ? undefined : comments.error)}
       >
         {data && comments.data && (
           <>
@@ -260,12 +261,12 @@ export function ConversationDiscussionView({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <div className="space-y-4" aria-live="polite">
-              {comments.data.nextCursor && (
-                <Button size="xs-2" variant="ghost" onClick={loadMoreComments}>
-                  Load older comments
-                </Button>
-              )}
+            <div
+              className="max-h-[65vh] overflow-y-auto space-y-4"
+              aria-live="polite"
+              ref={startAtLatestComment}
+            >
+              <ScrollPreload {...preload} edge="top" />
               {comments.data.comments.map((comment) => (
                 <article className="group space-y-1" key={comment.id}>
                   <div className="flex items-center gap-2">
@@ -373,4 +374,8 @@ function CommentBody({ body, names }: { body: string; names: string[] }) {
       part
     ),
   );
+}
+
+function startAtLatestComment(box: HTMLDivElement | null) {
+  if (box) box.scrollTop = box.scrollHeight;
 }

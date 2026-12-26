@@ -4,8 +4,12 @@
   const bootstrap = JSON.parse(
     document.getElementById("inbox-todo-bootstrap").textContent,
   );
-  const { key: taskKey, revision: revisionKey, dirty: dirtyKey, baseline: baselineKey } =
-    window.WorkspaceRuntime.storage.tasks;
+  const {
+    key: taskKey,
+    revision: revisionKey,
+    dirty: dirtyKey,
+    baseline: baselineKey,
+  } = window.WorkspaceRuntime.storage.tasks;
   const aiKey = "open-inbox-zero.todo.ai";
   let revision = bootstrap.revision,
     last = JSON.stringify(bootstrap.tasks),
@@ -19,26 +23,36 @@
       : null;
   let refreshBusy = false;
   try {
-    const local = localStorage.getItem(taskKey);
-    if (!local) {
-      localStorage.setItem(taskKey, last);
-      localStorage.setItem(revisionKey, revision);
-      localStorage.setItem(baselineKey, last);
-    } else {
+    if (!window.WorkspaceRuntime.seedCleanCopy("tasks", bootstrap)) {
+      const local = localStorage.getItem(taskKey);
       revision = localStorage.getItem(revisionKey) || revision;
       last = localStorage.getItem(baselineKey) || last;
       if (localStorage.getItem(dirtyKey) === "true") pending = local;
     }
   } catch {}
   const call = window.WorkspaceRuntime.connectFrame({
-    timeout: (type) => type === "analyze" ? 270_000 : type === "save" ? 30_000 : 180_000,
-    timeoutMessage: (type) => type === "analyze"
-      ? "Deadline analysis timed out; check Usage before retrying."
-      : "Checklist backup is temporarily unavailable.",
-    onNotice: (message) => calendarStatus(message),
+    timeout: (type) =>
+      type === "analyze" || type === "confirm-title"
+        ? 270_000
+        : type === "save"
+          ? 30_000
+          : 180_000,
+    timeoutMessage: (type) =>
+      type === "analyze"
+        ? "Deadline analysis timed out; check Usage before retrying."
+        : "Checklist backup is temporarily unavailable.",
+    onNotice: openCalendarControl,
   });
   const status = (text) => window.WorkspaceRuntime.showStatus("tasks", text);
-  async function flush() {
+  let saving;
+  function flush() {
+    if (!saving)
+      saving = writePending().finally(() => {
+        saving = undefined;
+      });
+    return saving;
+  }
+  async function writePending() {
     clearTimeout(timer);
     timer = null;
     if (busy || pending === null || conflict) return;
@@ -91,11 +105,7 @@
     refreshBusy = true;
     const requestedRevision = revision;
     try {
-      const response = await fetch("/api/user/todo/state", {
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error("Could not refresh Tasks.");
-      const state = await response.json();
+      const state = await window.WorkspaceRuntime.fetchSnapshot("tasks");
       if (state.revision === revision) return;
       const { mergeWorkspaceItems } = await import("./workspace-data.mjs");
       if (busy || revision !== requestedRevision) {
@@ -104,24 +114,30 @@
       }
       const merged = mergeWorkspaceItems(
         JSON.parse(last),
-        JSON.parse(pending || localStorage.getItem(taskKey) || "[]"),
+        JSON.parse(pending || localStorage.getItem(taskKey) || last),
         state.tasks,
       );
+      const serialized = JSON.stringify(merged);
+      // Compare with this editor's snapshot. Another window may already have
+      // written the incoming revision to localStorage.
+      const changed = serialized !== (pending ?? last);
       revision = state.revision;
       last = JSON.stringify(state.tasks);
       conflict = false;
       localStorage.setItem(revisionKey, revision);
       localStorage.setItem(baselineKey, last);
-      localStorage.setItem(taskKey, JSON.stringify(merged));
-      pending = JSON.stringify(merged) === last ? null : JSON.stringify(merged);
+      localStorage.setItem(taskKey, serialized);
+      pending = serialized === last ? null : serialized;
       if (pending) timer = setTimeout(flush, 500);
       else localStorage.removeItem(dirtyKey);
-      window.dispatchEvent(
-        new CustomEvent("zenro-tasks-merge", { detail: merged }),
-      );
+      if (changed) {
+        window.dispatchEvent(
+          new CustomEvent("zenro-tasks-merge", { detail: merged }),
+        );
+      }
       checkCalendars(merged);
     } catch (error) {
-      status(`Saved on this device ? ${error.message}`);
+      status(`Saved on this device · ${error.message}`);
     } finally {
       refreshBusy = false;
     }
@@ -131,8 +147,12 @@
       if (event.data?.workspace === "tasks") refreshExternal();
       if (event.data?.workspace === "task-preferences") {
         Object.assign(preferences, event.data.preferences);
-        localStorage.setItem("still.alerts.v1", JSON.stringify({topic: preferences.ntfyTopic || ""}));
+        localStorage.setItem(
+          "still.alerts.v1",
+          JSON.stringify({ topic: preferences.ntfyTopic || "" }),
+        );
         checkedCalendars.clear();
+        checkCalendars(JSON.parse(localStorage.getItem(taskKey) || "[]"));
       }
     };
   window.addEventListener("onea2o-cloud-merge", (event) => {
@@ -176,23 +196,37 @@
         timer = setTimeout(flush, 500);
       }
     },
+    signals: () => preferences.signals || [],
     ntfyTopic: () => preferences.ntfyTopic || "",
     policy: () =>
       bootstrap.preferences?.policy || {
-        autoAnalyze: true,
         estimateWork: true,
-        calendarTimed: true,
-        calendarAllDay: true,
-        urgentEnabled: true,
-        urgentHours: 12,
-        remindersEnabled: true,
-        reminderLeadMinutes: 0,
         manualOverrides: true,
       },
     aiEnabled: () =>
       bootstrap.aiAvailable && localStorage.getItem(aiKey) !== "false",
     setAI(enabled) {
       localStorage.setItem(aiKey, String(enabled));
+    },
+    async confirmTitle(taskId, confirmedAt, allowAnalysis, updateRequest) {
+      // A confirmation can overtake the debounced backup. Join its write
+      // and save a newer pending edit before running rules on the server.
+      if (saving) await saving;
+      if (pending !== null) await flush();
+      if (
+        conflict ||
+        !JSON.parse(last).some(
+          (t) =>
+            t.id === taskId && (t.confirmedAt || t.createdAt) === confirmedAt,
+        )
+      )
+        throw new Error("Waiting for the task to save. Retry after sync.");
+      return call("confirm-title", {
+        taskId,
+        confirmedAt,
+        allowAnalysis,
+        updateRequest,
+      });
     },
     async analyze(request) {
       const result = await call("analyze", { request });
@@ -212,7 +246,9 @@
       reminderBusy = true;
       reminderChecked = Date.now();
       try {
-        return await call("reminders", {});
+        const status = await call("reminders", {});
+        if (status?.signals) preferences.signals = status.signals;
+        return status;
       } finally {
         reminderBusy = false;
       }
@@ -228,44 +264,37 @@
       "still.alerts.v1",
       JSON.stringify({ topic: preferences.ntfyTopic }),
     );
-  function calendarStatus(message, taskId, explain = false) {
-    const element = document.getElementById("todo-calendar-status");
-    if (!element) return;
-    element.hidden = false;
-    element.textContent = message;
-    if (!explain) return;
-    const link = (label, href, activate) => {
-      const anchor = document.createElement("a");
-      anchor.textContent = label;
-      anchor.href = href;
-      anchor.onclick = (event) => {
-        event.preventDefault();
-        activate();
-      };
-      return anchor;
-    };
-    const rulesUrl = new URL(parent.location.href);
-    rulesUrl.pathname = `${rulesUrl.pathname.split("/todo")[0]}/automation`;
-    rulesUrl.search = "?domain=tasks";
-    rulesUrl.hash = "";
-    element.append(
-      " Check ",
-      link("task timing", "#due-date", () =>
-        window.dispatchEvent(
-          new CustomEvent("onea2o-task-timing", { detail: { taskId } }),
-        ),
-      ),
-      ", ",
-      link("rules", rulesUrl.href, () => parent.location.assign(rulesUrl.href)),
-      " and ",
-      link("default calendar", "#todo-default-calendar", () => {
-        document.getElementById("settings-open").click();
-        document
-          .getElementById("todo-default-calendar")
-          .scrollIntoView({ block: "center" });
-        document.getElementById("todo-calendar-mode").focus();
-      }),
-      ".",
+  function openCalendarControl({ control, taskId, title }) {
+    if (control === "timing" || control === "open" || control === "create") {
+      window.dispatchEvent(
+        new CustomEvent("onea2o-task-timing", {
+          detail: { taskId, control, title },
+        }),
+      );
+      if (
+        control === "open" &&
+        document.documentElement.dataset.editorItem !== taskId
+      )
+        refreshExternal();
+    } else if (control === "calendar") {
+      document.getElementById("settings-open").click();
+      document
+        .getElementById("todo-default-calendar")
+        .scrollIntoView({ block: "center" });
+      document.getElementById("todo-calendar-mode").focus();
+    }
+  }
+
+  // Each check reports a complete snapshot, including any outstanding issues
+  // on unchanged tasks. A background poll with identical results stays silent.
+  let lastCalendarWarnings = "[]";
+  function reportCalendarWarnings(warnings) {
+    const snapshot = JSON.stringify(warnings);
+    if (snapshot === lastCalendarWarnings) return;
+    lastCalendarWarnings = snapshot;
+    parent.postMessage(
+      { channel: "inbox-todo", type: "calendar-warnings", warnings },
+      location.origin,
     );
   }
   async function writableCalendars() {
@@ -361,6 +390,8 @@
   async function checkCalendars(tasks) {
     if (calendarBusy || busy || pending !== null) return;
     calendarBusy = true;
+    const eligible = new Set();
+    const warnings = [];
     try {
       for (const task of tasks) {
         if (
@@ -372,14 +403,7 @@
               )))
         )
           continue;
-        const policy = { ...InboxTodoHost.policy(), ...task.rulePolicy };
-        if (
-          task.deadlineOverride ||
-          task.aiEvidence?.arguments?.calendar_explicit_time
-            ? !policy.calendarTimed
-            : !policy.calendarAllDay
-        )
-          continue;
+        eligible.add(task.id);
         const signature = JSON.stringify([
           task.title,
           task.aiEvidence?.arguments,
@@ -387,40 +411,50 @@
           task.deadlineOverride,
           task.deadline,
         ]);
-        if (checkedCalendars.get(task.id) === signature) continue;
-        try {
-          let result = await call("calendar", { taskId: task.id });
-          if (result.kind === "needs-calendar") {
-            const target = await chooseCalendar(task);
-            if (!target) {
-              checkedCalendars.set(task.id, signature);
-              continue;
-            }
-            result = await call("calendar", { taskId: task.id, target });
+        let check = checkedCalendars.get(task.id);
+        if (check?.signature !== signature) {
+          try {
+            check = { signature, warning: await syncTaskCalendar(task) };
+            checkedCalendars.set(task.id, check);
+          } catch (error) {
+            // Leave failures uncached so the next pass retries this task.
+            checkedCalendars.delete(task.id);
+            check = { warning: error.message || "Calendar check will retry." };
           }
-          checkedCalendars.set(task.id, signature);
-          if (result.kind === "created") transferChannel?.postMessage({ workspace: "calendars" });
-          calendarStatus(
-            result.kind === "created"
-              ? "Calendar event saved."
-              : result.kind === "duplicate"
-                ? "Calendar match found - review the update dialog."
-                : result.kind === "disabled"
-                  ? result.reason === "off"
-                    ? "Calendar creation is turned off."
-                    : "No calendar event was added."
-                  : "Calendar checked.",
-            task.id,
-            result.kind === "disabled",
-          );
-        } catch (error) {
-          calendarStatus(error.message || "Calendar check will retry.");
+        }
+        if (check.warning) {
+          warnings.push({
+            taskId: task.id,
+            title: task.title,
+            message: check.warning,
+          });
         }
       }
+      for (const id of checkedCalendars.keys()) {
+        if (!eligible.has(id)) checkedCalendars.delete(id);
+      }
+      reportCalendarWarnings(warnings);
     } finally {
       calendarBusy = false;
     }
   }
+
+  async function syncTaskCalendar(task) {
+    const taskId = task.id;
+    let result = await call("calendar", { taskId });
+    if (result.kind === "needs-calendar") {
+      const target = await chooseCalendar(task);
+      if (!target) return;
+      result = await call("calendar", { taskId, target });
+    }
+    if (result.kind === "created")
+      transferChannel?.postMessage({ workspace: "calendars" });
+    // The server also clears pending suggestions when a deadline is removed.
+    if (task.deadlineOverride && !task.deadline) return;
+    if (result.kind === "disabled" && result.reason !== "off")
+      return "No calendar event was added.";
+  }
+
   async function savePreferences(input) {
     const result = await call("preferences-save", {
       ...input,
@@ -444,12 +478,6 @@
     area.innerHTML =
       '<p>Automatically add AI-detected events and deadlines. Date-only tasks become all-day events. Existing events and tasks are checked before adding.</p><label for="todo-calendar-mode">Task calendars</label><select id="todo-calendar-mode"><option value="default">Use a default calendar</option><option value="ask">Choose for each new task</option><option value="off">Keep tasks off calendar</option></select><label for="todo-default-calendar">Default calendar for tasks</label><select id="todo-default-calendar"><option value="">Choose a default calendar</option></select><div class="settings-actions"><button id="todo-save-calendar">Save calendar</button></div><p id="todo-calendar-settings-status" role="status"></p>';
     dialog.append(heading, area);
-    const notice = document.createElement("p");
-    notice.id = "todo-calendar-status";
-    notice.hidden = true;
-    notice.setAttribute("role", "status");
-    notice.style.cssText = "font-size:11px;color:#aaa;margin:0 0 8px";
-    document.querySelector(".editor-box").before(notice);
     const modeSelect = document.getElementById("todo-calendar-mode");
     modeSelect.value =
       preferences.calendarMode ||
@@ -582,14 +610,12 @@
     if (!list) return;
     const storageKey = "open-inbox-zero.todo.sections.v1";
     const defaults = {
-      overdue: 0.22,
-      urgent: 0.22,
+      urgent: 0.6,
       important: 1,
       unimportant: 1,
       completed: 0.18,
     };
     const labels = {
-      overdue: "Overdue",
       urgent: "Urgent",
       important: "Important",
       unimportant: "Unimportant",
@@ -602,6 +628,9 @@
       for (const key of Object.keys(defaults))
         if (Number.isFinite(stored?.[key]) && stored[key] >= 0)
           weights[key] = stored[key];
+      // Keep the space assigned to both sections when reading an old layout.
+      if (Number.isFinite(stored?.overdue) && stored.overdue > 0)
+        weights.urgent += stored.overdue;
     } catch {}
     const sections = () =>
       [...list.children].filter((element) =>

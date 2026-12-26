@@ -133,7 +133,7 @@ describe("assertNoSenderOnlyOverlap", () => {
         rule: { from: "person@example.com" },
       }),
     ).rejects.toThrow(
-      'Cannot create this rule because it overlaps the existing "Existing sender rule" rule on sender scope person@example.com.',
+      'Cannot create this automation because it overlaps the existing "Existing sender rule" automation on sender scope person@example.com.',
     );
   });
 });

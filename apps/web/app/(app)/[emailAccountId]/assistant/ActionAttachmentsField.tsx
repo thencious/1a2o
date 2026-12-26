@@ -157,7 +157,7 @@ export function ActionAttachmentsField({
             onChange={onChange}
             triggerLabel="Select files"
             title="Select files to always attach"
-            description="Choose files that this rule should always attach after you save."
+            description="Choose files that this automation should always attach after you save."
             allowFolderSelection={false}
           />
         </div>

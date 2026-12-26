@@ -12,6 +12,7 @@ import {
   ItemSeparator,
 } from "@/components/ui/item";
 import { toastError } from "@/components/Toast";
+import { isAutomationRule } from "@/utils/rule/scope";
 import { useRules } from "@/hooks/useRules";
 import { importRulesAction } from "@/utils/actions/rule";
 import { formatUtcDate } from "@/utils/date";
@@ -28,7 +29,7 @@ export function RuleImportExportSetting({
     if (!data) return;
 
     const exportData = data
-      .filter((rule) => !rule.organizationRuleId)
+      .filter((rule) => !rule.organizationRuleId && isAutomationRule(rule))
       .map((rule) => ({
         name: rule.name,
         instructions: rule.instructions,
@@ -60,7 +61,7 @@ export function RuleImportExportSetting({
       }));
 
     if (exportData.length === 0) {
-      toastError({ description: "No personal rules to export." });
+      toastError({ description: "No personal automations to export." });
       return;
     }
 
@@ -70,13 +71,13 @@ export function RuleImportExportSetting({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `inbox-zero-rules-${formatUtcDate(new Date())}.json`;
+    a.download = `1a2o-automations-${formatUtcDate(new Date())}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    toast.success("Rules exported successfully");
+    toast.success("Automations exported successfully");
   }, [data]);
 
   const importRules = useCallback(
@@ -90,7 +91,7 @@ export function RuleImportExportSetting({
         const rulesArray = Array.isArray(rules) ? rules : rules.rules;
 
         if (!Array.isArray(rulesArray) || rulesArray.length === 0) {
-          toastError({ description: "Invalid rules file format" });
+          toastError({ description: "Invalid automation file format" });
           return;
         }
 
@@ -130,7 +131,7 @@ export function RuleImportExportSetting({
       <ItemSeparator />
       <Item size="sm">
         <ItemContent>
-          <ItemTitle>Import / Export Rules</ItemTitle>
+          <ItemTitle>Import / Export Automations</ItemTitle>
         </ItemContent>
         <ItemActions>
           <input
@@ -139,7 +140,7 @@ export function RuleImportExportSetting({
             accept=".json"
             onChange={importRules}
             className="hidden"
-            aria-label="Import rules from JSON file"
+            aria-label="Import automations from JSON file"
           />
           <Button
             size="sm"

@@ -6,14 +6,7 @@ const PageHeading = forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
 >(({ className, ...props }, ref) => (
-  <h1
-    ref={ref}
-    className={cn(
-      "font-title text-2xl leading-7 text-primary dark:text-foreground sm:truncate lg:text-3xl",
-      className,
-    )}
-    {...props}
-  />
+  <h1 ref={ref} className={cn("ui-title sm:truncate", className)} {...props} />
 ));
 PageHeading.displayName = "PageHeading";
 
@@ -35,7 +28,10 @@ const SectionHeader = forwardRef<
 >(({ className, ...props }, ref) => (
   <h4
     ref={ref}
-    className={cn("font-title text-base leading-7 text-foreground", className)}
+    className={cn(
+      "text-base font-semibold leading-7 text-foreground",
+      className,
+    )}
     {...props}
   />
 ));
@@ -47,10 +43,7 @@ const SectionDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn(
-      "mt-1 text-sm leading-6 text-slate-700 dark:text-foreground",
-      className,
-    )}
+    className={cn("mt-1 text-sm leading-6 text-muted-foreground", className)}
     {...props}
   />
 ));
@@ -62,7 +55,7 @@ const MessageText = forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn("text-sm text-slate-700 dark:text-foreground", className)}
+    className={cn("text-sm text-foreground", className)}
     {...props}
   />
 ));
@@ -117,10 +110,7 @@ const TextLink = forwardRef<HTMLAnchorElement, LinkProps>(
   ({ className, ...props }, ref) => (
     <Link
       ref={ref}
-      className={cn(
-        "font-semibold text-blue-600 hover:underline dark:text-primary",
-        className,
-      )}
+      className={cn("font-semibold text-primary hover:underline", className)}
       {...props}
     />
   ),

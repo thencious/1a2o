@@ -12,6 +12,7 @@ const commands = new Map([
   ["redis-http", "local-redis-http[.]ts"],
   ["agents", "local-agents[\\\\/]server[.]mjs"],
   ["workspace-sync", "sync[\\\\/]worker[.]mjs"],
+  ["phone-agents", "phone-agents[\\\\/]worker[.]mjs"],
   ["mobile-network", "network-proxy[.]mjs"],
   ["ai-worker", "ai-worker[.]mjs"],
   ["mail-jobs", "mail-jobs[.]mjs"],
@@ -79,6 +80,22 @@ export async function serviceProcess(entry, { stop = false } = {}) {
 }
 
 export const workers = [
+  {
+    name: "phone-agents",
+    script: "../phone-agents/worker.mjs",
+    status: "phone-agents/worker.json",
+    inputs: [
+      "../phone-agents/chat.mjs",
+      "../phone-agents/local.mjs",
+      "../phone-agents/host.mjs",
+      "../phone-agents/storage.mjs",
+      "../../apps/web/utils/agents/phone/protocol.mjs",
+      "../../apps/web/utils/agents/conversation-index.ts",
+      "../../apps/web/utils/storage/files.mjs",
+      "../../apps/web/utils/todo/cloud-sync-core.mjs",
+      "../../.context/phone-agents/config.enc",
+    ],
+  },
   {
     name: "workspace-sync",
     script: "../sync/worker.mjs",

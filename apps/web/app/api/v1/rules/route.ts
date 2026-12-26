@@ -61,7 +61,7 @@ export const POST = withAccountApiKey(
     });
 
     if (!rule) {
-      throw new Error("Created rule could not be loaded");
+      throw new Error("Created automation could not be loaded");
     }
 
     return NextResponse.json({ rule: serializeRule(rule) }, { status: 201 });

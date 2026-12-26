@@ -38,7 +38,7 @@ export function ResetAnalyticsSection({
               toast.promise(() => executeResetAnalytics(), {
                 loading: "Resetting analytics...",
                 success: () =>
-                  "Analytics reset! Visit the Unsubscriber or Analytics page and click the 'Load More' button to reload your data.",
+                  "Analytics reset. Visit Analytics or Bulk Unsubscriber to refresh your data.",
                 error: (err: unknown) =>
                   `Error resetting analytics: ${
                     err instanceof Error ? err.message : "Unknown error"

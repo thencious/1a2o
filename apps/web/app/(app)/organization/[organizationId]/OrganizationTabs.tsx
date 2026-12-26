@@ -33,7 +33,7 @@ export function OrganizationTabs({ organizationId }: OrganizationTabsProps) {
       ? [
           {
             id: "rules",
-            label: "Rules",
+            label: "Automation",
             href: `/organization/${organizationId}/rules`,
           },
           {

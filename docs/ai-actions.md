@@ -31,22 +31,22 @@ Models must support the inputs and tools the action needs. Dictation supports Op
 
 ## Messages and calendars
 
-- Apply conversation rules
-- Apply calendar rules
+- Apply conversation automations
+- Apply calendar automations
 - Find calendar availability
 
-## Mail and rules
+## Mail and automation
 
-- Match incoming mail to rules and tags
+- Match or write content for an automation
+- Match mail to automations and labels
 - Tag older mail in batches
-- Generate rule action details
+- Generate action details for an automation
 - Detect cold email
-- Determine thread status
 - Clean up the inbox
 - Categorize a sender
 - Categorize senders in bulk
 - Detect recurring patterns
-- Create rules from a description
+- Create automations from a description
 - Create inbox splits from a description
 - Interpret an unsubscribe page
 - Choose where to file a document

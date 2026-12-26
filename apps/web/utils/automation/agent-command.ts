@@ -3,12 +3,9 @@ import { randomUUID } from "node:crypto";
 import { env } from "@/env";
 import { localAgentsRequest } from "@/utils/agents/service";
 import type { AgentsState } from "@/utils/agents/types";
-import { readAttention } from "@/utils/attention/store";
-import { listConversations } from "@/utils/beeper/service";
-import { getCalendarMonth } from "@/utils/calendar/month-service";
-import { contactDirectory } from "@/utils/contacts/directory";
-import { mergeContacts } from "@/utils/contacts/merge";
-import { getTodoState } from "@/utils/todo/storage";
+import { templatePattern, resolveField } from "./operation-input";
+import { contextForTrigger } from "./context-query";
+import { tabContext } from "./context";
 import { SafeError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
 import {
@@ -16,6 +13,7 @@ import {
   type RuleEvent,
   type RuleAction,
   domainNames,
+  expand,
 } from "./workspace";
 
 // The local bridge requires an Origin header, which the browser-style Node constructor cannot set.
@@ -24,50 +22,6 @@ const BridgeSocket: new (
   options: { origin: string },
 ) => WebSocket = require("ws");
 
-async function recent(userId: string, domain: Domain, logger: Logger) {
-  switch (domain) {
-    case "tasks":
-    case "notes":
-      return (await getTodoState(userId, domain)).tasks
-        .filter((t) => !t.completedAt)
-        .sort(
-          (a, b) =>
-            Number(b.updatedAt || b.createdAt) -
-            Number(a.updatedAt || a.createdAt),
-        )
-        .slice(0, 5)
-        .map((t) => ({ title: t.title, text: t.notes.slice(0, 500) }));
-    case "mail":
-      return Object.values((await readAttention(userId)).events)
-        .filter((x) => x.tab === "mail")
-        .sort((a, b) => b.at - a.at)
-        .slice(0, 5)
-        .map((x) => ({ from: x.title, subject: x.body }));
-    case "messages":
-      return (await listConversations(userId)).items
-        .slice(0, 5)
-        .map((x) => ({ title: x.title, preview: x.preview.slice(0, 500) }));
-    case "calendars":
-      return (
-        await getCalendarMonth(
-          userId,
-          new Date().toISOString(),
-          new Date(Date.now() + 7 * 86_400_000).toISOString(),
-          logger,
-        )
-      ).events
-        .slice(0, 5)
-        .map((x) => ({ title: x.title, start: x.start, end: x.end }));
-    case "agents":
-      return Object.values((await readAttention(userId)).agents)
-        .slice(0, 5)
-        .map((x) => ({ title: x.title, status: x.status }));
-    case "contacts":
-      return mergeContacts((await contactDirectory(userId)).accounts)
-        .slice(0, 5)
-        .map((x) => ({ name: x.name, apps: x.profiles.map((p) => p.network) }));
-  }
-}
 export async function commandText(
   userId: string,
   action: RuleAction,
@@ -76,21 +30,33 @@ export async function commandText(
   logger: Logger,
   manual = false,
 ) {
-  const instruction = action.text?.trim();
+  const fields: Record<string, unknown> = {};
+  const instruction =
+    action.kind === "agents.send"
+      ? (action.text ?? "")
+          .replace(templatePattern, (_, key: string) => {
+            fields[key] = resolveField(key, event);
+            return `[reference: ${key}]`;
+          })
+          .trim()
+      : expand(action.text, event);
   if (!instruction) throw new SafeError("Enter a command.");
-  const context: Record<string, unknown> = {};
-  for (const tab of new Set(action.context ?? [])) {
-    context[domainNames[tab]] =
-      tab === source && !manual
-        ? {
-            title: event.title,
-            text: event.text.slice(0, 5000),
-            start: event.start,
-            sender: event.sender,
-            account: event.account,
-          }
-        : await recent(userId, tab, logger);
-  }
+  const tabs = contextForTrigger(action.context ?? [], event);
+  const useItem = tabs.includes(source) && !manual;
+  const context: Record<string, unknown> = await tabContext(
+    userId,
+    tabs.filter((d) => !useItem || d !== source),
+    logger,
+  );
+  if (Object.keys(fields).length) context.fields = fields;
+  if (useItem)
+    context[domainNames[source]] = {
+      title: event.title,
+      text: event.text.slice(0, 5000),
+      start: event.start,
+      sender: event.sender,
+      account: event.account,
+    };
   if (!Object.keys(context).length) return instruction;
   return (
     instruction +

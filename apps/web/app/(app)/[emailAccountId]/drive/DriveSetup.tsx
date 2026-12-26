@@ -862,7 +862,7 @@ function SetupRulesForm({
           reason: "server_error",
         });
         toastError({
-          title: "Error saving rules",
+          title: "Error saving automations",
           description: result.serverError,
         });
       } else {

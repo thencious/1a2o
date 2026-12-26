@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
-import { createPairingCode, consumePairingCode } from "./tokens";
+import {
+  createPairingCode,
+  consumePairingCode,
+  pairingDeviceId,
+} from "./tokens";
 vi.mock("@/utils/prisma");
 describe("single-use Android pairing", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -8,6 +12,8 @@ describe("single-use Android pairing", () => {
     prisma.verificationToken.upsert.mockResolvedValue({} as never);
     const result = await createPairingCode("owner");
     expect(result.code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(result.deviceId).toBe(pairingDeviceId(result.code));
+    expect(result.deviceId).not.toContain(result.code);
     const record = prisma.verificationToken.upsert.mock.calls[0][0].create;
     expect(record.identifier).not.toContain(result.code);
     expect(record.token).toBe("android-pair:owner");

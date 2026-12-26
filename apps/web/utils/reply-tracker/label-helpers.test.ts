@@ -222,6 +222,7 @@ describe("applyThreadStatusLabel", () => {
       }),
     ).resolves.toBeUndefined();
 
+    expect(mockProvider.removeThreadLabels).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining("Failed to apply thread status label"),
     );
@@ -418,7 +419,7 @@ describe("applyThreadStatusLabel", () => {
     expect(mockProvider.labelMessage).not.toHaveBeenCalled();
   });
 
-  test("finishes removing conflicting labels before adding the target label", async () => {
+  test("adds the winner before removing competing labels and serializes provider writes", async () => {
     // Outlook rewrites a message's full category list, so overlapping writes
     // to the same message conflict or drop each other's changes.
     const calls: string[] = [];
@@ -441,7 +442,7 @@ describe("applyThreadStatusLabel", () => {
       logger,
     });
 
-    expect(calls).toEqual(["remove:start", "remove:end", "add"]);
+    expect(calls).toEqual(["add", "remove:start", "remove:end"]);
   });
 
   test("removes exactly 3 labels (all except target)", async () => {

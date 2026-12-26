@@ -22,8 +22,7 @@ async function load<T>(url: string): Promise<T> {
   return response.json();
 }
 const endpoint = "/api/user/ai-actions";
-const inputStyle =
-  "min-h-8 max-w-full rounded-md border border-border bg-background px-2 text-sm";
+const inputStyle = "ui-field min-h-8 max-w-full px-2 py-1";
 export function AIActionSettings() {
   const { data, error, mutate } = useSWR(endpoint, load<Options>);
   const [filter, setFilter] = useState("");

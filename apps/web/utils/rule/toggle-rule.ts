@@ -7,11 +7,13 @@ import { resolveLabelNameAndId } from "@/utils/label/resolve-label";
 import { assertRuleIsNotOrgManaged } from "@/utils/organizations/rules";
 import {
   getRuleConfig,
+  getActionTypesForCategoryAction,
   getSystemRuleActionTypes,
   isOptInSystemType,
 } from "@/utils/rule/consts";
 import {
   setRuleEnabled,
+  createSystemRule,
   upsertSystemRule,
   type RuleActionCreateData,
 } from "@/utils/rule/rule";
@@ -19,6 +21,7 @@ import { getDefaultMailSplitDrafts } from "@/utils/split-inbox/default-splits";
 import { setDefaultMailSplits } from "@/utils/split-inbox/default-splits.server";
 
 export async function toggleRule({
+  createLabelOnly = false,
   ruleId,
   systemType,
   enabled,
@@ -26,6 +29,7 @@ export async function toggleRule({
   provider,
   logger,
 }: {
+  createLabelOnly?: boolean;
   ruleId: string | undefined;
   systemType: SystemType | undefined;
   enabled: boolean;
@@ -52,6 +56,8 @@ export async function toggleRule({
   });
 
   if (existingRule) {
+    if (createLabelOnly)
+      throw new SafeError("Mailbox settings changed. Refresh and try again.");
     const updatedRule = await setRuleEnabled({
       ruleId: existingRule.id,
       emailAccountId,
@@ -81,7 +87,9 @@ export async function toggleRule({
   });
 
   const ruleConfig = getRuleConfig(systemType);
-  const actionTypes = getSystemRuleActionTypes(systemType, provider);
+  const actionTypes = createLabelOnly
+    ? getActionTypesForCategoryAction({ categoryAction: "label" })
+    : getSystemRuleActionTypes(systemType, provider);
 
   const actions: RuleActionCreateData[] = [];
 
@@ -113,7 +121,7 @@ export async function toggleRule({
     }
   }
 
-  const upsertedRule = await upsertSystemRule({
+  const entry = {
     name: ruleConfig.name,
     instructions: ruleConfig.instructions,
     actions,
@@ -121,8 +129,10 @@ export async function toggleRule({
     systemType,
     runOnThreads: ruleConfig.runOnThreads,
     enabled,
-    logger,
-  });
+  };
+  const upsertedRule = createLabelOnly
+    ? await createSystemRule(entry)
+    : await upsertSystemRule({ ...entry, logger });
 
   if (!upsertedRule) {
     logger.error("Failed to upsert system rule");

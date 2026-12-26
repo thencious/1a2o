@@ -247,7 +247,7 @@ describe("confirmAssistantCreateRule", () => {
         logger,
       }),
     ).rejects.toThrow(
-      "Rule was created but confirmation state could not be saved. Please refresh and try again.",
+      "Automation was created but confirmation state could not be saved. Please refresh and try again.",
     );
 
     expect(createRuleMock).toHaveBeenCalledTimes(1);

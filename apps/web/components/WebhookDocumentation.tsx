@@ -56,7 +56,7 @@ export function WebhookPayloadDocumentation() {
     executedRule: {
       id: "exec_rule_123",
       ruleId: "rule_456",
-      reason: "Email matched rule: Archive contracts",
+      reason: "Email matched automation: Archive contracts",
       automated: true,
       createdAt: "2024-01-15T10:30:00.000Z",
     },
@@ -67,7 +67,7 @@ export function WebhookPayloadDocumentation() {
   return (
     <div className="space-y-4">
       <MutedText>
-        When a rule with a webhook action is triggered, we'll send a POST
+        When an automation with a webhook action is triggered, we'll send a POST
         request to your URL with the following payload:
       </MutedText>
 
@@ -117,22 +117,24 @@ export function WebhookPayloadDocumentation() {
           </div>
 
           <div>
-            <h5 className="font-medium mb-2">Rule Execution Fields</h5>
+            <h5 className="font-medium mb-2">Automation Execution Fields</h5>
             <div className="space-y-1">
               <MutedText>
                 <code>id</code> - Execution ID
               </MutedText>
               <MutedText>
-                <code>ruleId</code> - Rule that was triggered
+                <code>ruleId</code> - Automation that was triggered
               </MutedText>
               <MutedText>
-                <code>reason</code> - Why the rule was triggered
+                <code>reason</code> - Why the automation was triggered
               </MutedText>
               <MutedText>
-                <code>automated</code> - Whether rule ran automatically
+                <code>automated</code> - Whether the automation ran
+                automatically
               </MutedText>
               <MutedText>
-                <code>createdAt</code> - When the rule was executed (ISO 8601)
+                <code>createdAt</code> - When the automation was executed (ISO
+                8601)
               </MutedText>
             </div>
           </div>

@@ -14,8 +14,19 @@ import {
   type ContextType,
 } from "react";
 import { observeWorkspaceDom } from "@/utils/workspace/observe-dom";
+import { WorkspaceSessions } from "@/components/WorkspaceSessions";
+import {
+  AgentSurface,
+  TaskSurface,
+  NoteSurface,
+} from "@/components/WorkspaceSurface";
 import { WorkspacePageContext } from "@/components/WorkspacePageContext";
-import { usePathname, useSearchParams } from "next/navigation";
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+  useSelectedLayoutSegments,
+} from "next/navigation";
 import {
   PathnameContext,
   SearchParamsContext,
@@ -48,7 +59,7 @@ type Entry = { node: ReactNode; route: RouteSnapshot };
 type Entries = ReadonlyMap<string, Entry>;
 type Locations = ReadonlyMap<string, string>;
 type Register = (key: string, entry: Entry) => void;
-type Navigation = { activePathname: string; reveal: (href: string) => void };
+type Navigation = { activePathname: string; reveal: (href: string) => boolean };
 const Pages = createContext<Entries | null>(null);
 const RegisterPage = createContext<Register | null>(null);
 const RememberedLocations = createContext<Locations | null>(null);
@@ -60,7 +71,19 @@ export function WorkspaceRetentionProvider({
   children: ReactNode;
 }) {
   const [entries, setEntries] = useState<Entries>(() => new Map());
+  const mounted = useRef(entries);
+  useLayoutEffect(() => {
+    mounted.current = entries;
+  }, [entries]);
   const pathname = usePathname();
+  const segments = useSelectedLayoutSegments();
+  const [serverAccount, serverTab] =
+    segments?.filter((part) => !part.startsWith("(")) ?? [];
+  const historyVisit =
+    !!serverTab &&
+    pathname.startsWith(`/${serverAccount}/`) &&
+    pathname === workspaceSection(pathname) &&
+    pathname !== `/${serverAccount}/${serverTab}`;
   const search = useSearchParams().toString();
   const href = pathname + (search ? `?${search}` : "");
   const section = workspaceSection(pathname);
@@ -80,20 +103,62 @@ export function WorkspaceRetentionProvider({
     (href: string) => {
       const to = href.split(/[?#]/, 1)[0];
       setPending(to === pathname ? null : { from: pathname, to });
+      const from = mounted.current.get(pathname)?.route;
+      const target = mounted.current.get(to)?.route;
+      const accountId = from?.params?.emailAccountId;
+      const query = target?.search?.toString();
+      // A return visit needs only a history entry. A second Next navigation
+      // can replace the whole document if its route request expires or fails.
+      if (
+        target &&
+        typeof accountId === "string" &&
+        target.params?.emailAccountId === accountId &&
+        to.startsWith(`/${accountId}/`) &&
+        pathname === workspaceSection(pathname) &&
+        to === workspaceSection(to) &&
+        href === to + (query ? `?${query}` : "")
+      ) {
+        if (to !== pathname) window.history.pushState(null, "", href);
+        return true;
+      }
+      return false;
     },
     [pathname],
   );
-  const register = useCallback((key: string, entry: Entry) => {
-    setEntries((previous) =>
-      previous.get(key)?.node === entry.node &&
-      previous.get(key)?.route.account === entry.route.account &&
-      previous.get(key)?.route.search === entry.route.search &&
-      previous.get(key)?.route.params === entry.route.params &&
-      previous.get(key)?.route.layout === entry.route.layout
-        ? previous
-        : new Map(previous).set(key, entry),
-    );
-  }, []);
+  const register = useCallback(
+    (key: string, entry: Entry) => {
+      setEntries((previous) => {
+        const current = previous.get(key);
+        // Native history updates pathname and search without replacing the
+        // server route. Never register its children under a different tab.
+        if (historyVisit) {
+          if (!current) return previous;
+          if (
+            current.route.account === entry.route.account &&
+            current.route.search === entry.route.search
+          ) {
+            return previous;
+          }
+          return new Map(previous).set(key, {
+            ...current,
+            route: {
+              ...current.route,
+              account: entry.route.account,
+              search: entry.route.search,
+            },
+          });
+        }
+        return current?.node === entry.node &&
+          current?.route.account === entry.route.account &&
+          current?.route.search === entry.route.search &&
+          current?.route.params === entry.route.params &&
+          current?.route.layout === entry.route.layout
+          ? previous
+          : new Map(previous).set(key, entry);
+      });
+    },
+    [historyVisit],
+  );
   useLayoutEffect(() => {
     setLocations((previous) =>
       previous.get(section) === href
@@ -109,14 +174,34 @@ export function WorkspaceRetentionProvider({
     <RegisterPage.Provider value={register}>
       <VisibleWorkspace.Provider value={navigation}>
         <RememberedLocations.Provider value={locations}>
-          <Pages.Provider value={entries}>{children}</Pages.Provider>
+          <Pages.Provider value={entries}>
+            {historyVisit && !entries.has(pathname) && (
+              <RestoreMissingWorkspace href={href} />
+            )}
+            {children}
+          </Pages.Provider>
         </RememberedLocations.Provider>
       </VisibleWorkspace.Provider>
     </RegisterPage.Provider>
   );
 }
+// After a manual refresh, Back can lead to an old history entry whose
+// in-memory panel no longer exists. Ask Next for that route once.
+function RestoreMissingWorkspace({ href }: { href: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(href, { scroll: false });
+  }, [href, router]);
+  return null;
+}
+
 export function useRevealWorkspace() {
   return useContext(VisibleWorkspace)?.reveal;
+}
+export function useWorkspacePrefetch() {
+  const locations = useContext(RememberedLocations);
+  return (href: string) =>
+    locations?.get(workspaceSection(href.split(/[?#]/, 1)[0])) !== href;
 }
 export function useVisibleWorkspacePathname() {
   const pathname = usePathname();
@@ -176,25 +261,29 @@ export function WorkspaceRetentionOutlet({
   const activePathname = useContext(VisibleWorkspace)?.activePathname;
   if (!entries) return children;
   return (
-    <>
-      <div
-        className="contents"
-        style={
-          activePathname && entries.has(activePathname)
-            ? { display: "none" }
-            : undefined
-        }
-      >
-        {children}
-      </div>
-      {[...entries].map(([key, entry]) => (
-        <WorkspacePanel
-          key={key}
-          entry={entry}
-          active={key === activePathname}
-        />
-      ))}
-    </>
+    <AgentSurface.Provider>
+      <TaskSurface.Provider>
+        <NoteSurface.Provider>
+          <div
+            className="contents"
+            style={
+              activePathname && entries.has(activePathname)
+                ? { display: "none" }
+                : undefined
+            }
+          >
+            {children}
+          </div>
+          {[...entries].map(([key, entry]) => (
+            <WorkspacePanel
+              key={key}
+              entry={entry}
+              active={key === activePathname}
+            />
+          ))}
+        </NoteSurface.Provider>
+      </TaskSurface.Provider>
+    </AgentSurface.Provider>
   );
 }
 const WorkspacePanel = memo(function WorkspacePanel({
@@ -252,9 +341,11 @@ const WorkspacePanel = memo(function WorkspacePanel({
             <PathParamsContext.Provider value={entry.route.params}>
               <LayoutRouterContext.Provider value={entry.route.layout}>
                 <EmailAccountSnapshotProvider value={entry.route.account}>
-                  <Activity mode={active ? "visible" : "hidden"}>
-                    {entry.node}
-                  </Activity>
+                  <WorkspaceSessions>
+                    <Activity mode={active ? "visible" : "hidden"}>
+                      {entry.node}
+                    </Activity>
+                  </WorkspaceSessions>
                 </EmailAccountSnapshotProvider>
               </LayoutRouterContext.Provider>
             </PathParamsContext.Provider>

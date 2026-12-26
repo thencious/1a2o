@@ -137,7 +137,9 @@ export function combinedMailThreadsQuery(input: {
   return { type: input.isUnread ? "unread" : "inbox" };
 }
 
-function useLabelsByAccount(accountIds: string[]): Record<string, EmailLabels> {
+export function useLabelsByAccount(
+  accountIds: string[],
+): Record<string, EmailLabels> {
   const { fetcher, cache, mutate } = useSWRConfig();
   const { data: accounts, mutate: refreshAccounts } = useAccounts(
     accountIds.length > 0,

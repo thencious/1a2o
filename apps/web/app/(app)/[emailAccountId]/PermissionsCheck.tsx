@@ -7,7 +7,7 @@ import { checkPermissionsAction } from "@/utils/actions/permissions";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
-import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { Button } from "@/components/ui/button";
 import { prefixPath } from "@/utils/path";
 
@@ -83,7 +83,7 @@ export function PermissionsCheck() {
   if (!isAccountOwner || disconnectedAt || !missingPermissions) return null;
 
   return (
-    <AppAlertBanner
+    <WorkspaceAlert
       id={`permissions:${emailAccountId}`}
       variant="warning"
       title="Mailbox permissions required"

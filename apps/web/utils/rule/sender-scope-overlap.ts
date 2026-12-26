@@ -107,7 +107,7 @@ export function formatSenderOnlyOverlapError({
   ruleName,
   overlappingSenders,
 }: SenderOnlyOverlapConflict) {
-  return `Cannot create this rule because it overlaps the existing "${ruleName}" rule on sender scope ${overlappingSenders.join(", ")}. Update the existing rule instead of creating a duplicate.`;
+  return `Cannot create this automation because it overlaps the existing "${ruleName}" automation on sender scope ${overlappingSenders.join(", ")}. Update the existing automation instead of creating a duplicate.`;
 }
 
 function isSenderOnlyScope(

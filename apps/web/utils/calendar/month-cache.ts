@@ -23,6 +23,7 @@ const monthSchema = z.object({
   events: z.array(
     z.object({
       ruleLabel: z.string().nullable().optional(),
+      ruleLabels: z.array(z.string()).optional(),
       id: z.string(),
       calendarKey: z.string(),
       title: z.string(),

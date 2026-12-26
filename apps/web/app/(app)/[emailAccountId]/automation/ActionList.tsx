@@ -1,96 +1,151 @@
 "use client";
 import { Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { RuleHelp } from "@/components/RuleHelp";
+
 import { Button } from "@/components/ui/button";
-import type { Domain, RuleAction } from "@/utils/automation/workspace";
+import {
+  maxActions,
+  timerTrigger,
+  type Domain,
+  type Workflow,
+  type RuleAction,
+} from "@/utils/automation/workspace";
 import { blankAction } from "@/utils/automation/examples";
 import { RuleStep } from "../assistant/RuleStep";
 import { ActionFields } from "./ActionFields";
+import type { LabelEditorColors } from "./RuleLabel";
+import { isLabelAction } from "@/utils/automation/rule-labels";
+import { RuleGroupPicker } from "./RuleGroupPicker";
 import { ActionPicker } from "./ActionPicker";
 
 type Props = {
   source: Domain;
-  actions: RuleAction[];
-  promptAbove?: boolean;
-  instruction?: () => void;
-  label?: { active: boolean; field: ReactNode };
-  onChange: (actions: RuleAction[], withLabel: boolean) => void;
+  draft: Workflow;
+  rules: Workflow[];
+  inferred: boolean;
+  colors: LabelEditorColors;
+  mailboxId?: string;
+  onChange: (actions: RuleAction[]) => void;
 };
 export function ActionList({
   source,
-  actions,
-  promptAbove,
-  instruction,
-  label,
+  draft,
+  rules,
+  inferred,
+  colors,
+  mailboxId,
   onChange,
 }: Props) {
-  const withLabel = label?.active ?? false;
-  const length = actions.length + Number(withLabel);
-  const labelKind =
-    source === "messages" ? "messages.label" : "calendars.label";
+  const { actions } = draft;
+  const length = actions.length;
   return (
-    <div className="space-y-4">
-      {label?.active && (
-        <RuleStep
-          leftContent={
-            <ActionPicker
-              source={source}
-              value={labelKind}
-              onChange={(action) => onChange([action, ...actions], false)}
-            />
-          }
-          rightContent={label.field}
-          onRemove={actions.length ? () => onChange(actions, false) : undefined}
-        />
-      )}
+    <div className="space-y-3">
       {actions.map((action, index) => {
         const change = (next: RuleAction) =>
-          onChange(
-            actions.map((a, i) => (i === index ? next : a)),
-            withLabel,
+          onChange(actions.map((a, i) => (i === index ? next : a)));
+        const replace = (next: RuleAction) =>
+          change(
+            action.requirePrevious ? { ...next, requirePrevious: true } : next,
           );
-        const without = () => actions.filter((_, i) => i !== index);
+        const option = (
+          field: "requirePrevious" | "runLate",
+          label: string,
+          detail: string,
+        ) => (
+          <RuleHelp
+            label={label}
+            detail={detail}
+            className="text-xs font-normal text-muted-foreground"
+          >
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-3.5"
+                checked={!!action[field]}
+                onChange={(e) =>
+                  change({
+                    ...action,
+                    [field]: e.target.checked || undefined,
+                    approved: undefined,
+                  })
+                }
+              />
+              {label}
+            </label>
+          </RuleHelp>
+        );
+        // Removing a step must never move its direct dependency to another step.
+        const without = () =>
+          actions.flatMap((a, i) => {
+            if (i === index) return [];
+            if (i === index + 1 && a.requirePrevious)
+              return [
+                { ...a, requirePrevious: undefined, approved: undefined },
+              ];
+            return [a];
+          });
         return (
           <RuleStep
             key={index}
+            actionNumber={index + 1}
+            removeAriaLabel="Remove action"
             leftContent={
               <ActionPicker
                 source={source}
+                mailboxId={mailboxId}
                 value={action.kind}
-                onChange={(next) => {
-                  if (label && !label.active && next.kind === labelKind)
-                    onChange(without(), true);
-                  else if (
-                    instruction &&
-                    actions.length === 1 &&
-                    next.kind === "tasks.instruction"
-                  )
-                    instruction();
-                  else change(next);
-                }}
+                onChange={replace}
               />
             }
             rightContent={
-              <ActionFields
-                promptAbove={promptAbove}
-                source={source}
-                action={action}
-                onChange={change}
-              />
+              <>
+                {(index > 0 || timerTrigger(draft.trigger)) && (
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    {index > 0 &&
+                      option(
+                        "requirePrevious",
+                        `Require action ${index}`,
+                        "Skip this action if the previous action was skipped, such as when another label won its group. A failed action always stops the chain.",
+                      )}
+                    {timerTrigger(draft.trigger) &&
+                      option(
+                        "runLate",
+                        "Run if over 24 hours late",
+                        "If the app was offline for more than a day after the timer fired, run this action when it returns. Required earlier actions must still be available. Leave this off for time-sensitive reminders.",
+                      )}
+                  </div>
+                )}
+                <ActionFields
+                  colors={colors}
+                  hasPrevious={index > 0}
+                  mailboxId={mailboxId}
+                  source={source}
+                  action={action}
+                  onChange={replace}
+                >
+                  {isLabelAction(action) && (
+                    <RuleGroupPicker
+                      draft={draft}
+                      action={action}
+                      rules={rules}
+                      inferred={inferred}
+                      change={change}
+                    />
+                  )}
+                </ActionFields>
+              </>
             }
-            onRemove={
-              length > 1 ? () => onChange(without(), withLabel) : undefined
-            }
+            onRemove={length > 1 ? () => onChange(without()) : undefined}
           />
         );
       })}
-      {length < 8 && (
+      {length < maxActions && (
         <Button
           type="button"
           variant="outline"
           size="sm"
           Icon={Plus}
-          onClick={() => onChange([...actions, blankAction(source)], withLabel)}
+          onClick={() => onChange([...actions, blankAction(source)])}
         >
           Add Action
         </Button>

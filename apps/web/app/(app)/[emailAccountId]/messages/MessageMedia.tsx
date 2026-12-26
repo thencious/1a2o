@@ -1,4 +1,5 @@
 "use client";
+import { ImageViewerContent } from "@/components/ImageViewer";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Download, ImageIcon, Play } from "lucide-react";
@@ -10,6 +11,11 @@ import {
 } from "@/components/ui/dialog";
 
 const imageRetryDelays = [400, 1500];
+
+// Leave room for the top actions, bottom padding and a margin around the
+// dialog, even when the phone is sideways or the keyboard has just closed.
+const previewMediaClass =
+  "mx-auto max-h-[min(80dvh,calc(100dvh-4.5rem))] max-w-full object-contain";
 
 export function MessageMedia({
   url,
@@ -150,33 +156,35 @@ export function MessageMedia({
           )}
         </button>
       </DialogTrigger>
-      <DialogContent
-        aria-describedby={undefined}
-        className="max-w-[95vw] overflow-hidden border-0 bg-[#171717] p-10 sm:max-w-[95vw]"
-        onKeyDownCapture={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (
-            document.fullscreenElement &&
-            player.current &&
-            document.fullscreenElement.contains(player.current)
-          )
-            document.exitFullscreen().catch(() => {});
-          setOpen(false);
-        }}
-      >
-        <DialogTitle className="sr-only">{name}</DialogTitle>
-        <a
-          href={url}
-          download={name}
-          aria-label={`Download ${name}`}
-          className="absolute right-12 top-4 rounded text-muted-foreground hover:text-foreground"
+      {!video ? (
+        <ImageViewerContent name={name} src={imageUrl} download={url} />
+      ) : (
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-h-[calc(100dvh-1rem)] max-w-[95vw] grid-cols-1 gap-0 overflow-hidden rounded-xl border-0 bg-[#171717] p-2 pt-12 sm:max-w-[95vw]"
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (
+              document.fullscreenElement &&
+              player.current &&
+              document.fullscreenElement.contains(player.current)
+            )
+              document.exitFullscreen().catch(() => {});
+            setOpen(false);
+          }}
         >
-          <Download className="size-4" />
-        </a>
-        {open &&
-          (video ? (
+          <DialogTitle className="sr-only">{name}</DialogTitle>
+          <a
+            href={url}
+            download={name}
+            aria-label={`Download ${name}`}
+            className="absolute right-12 top-0 flex size-12 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+          >
+            <Download className="size-4" />
+          </a>
+          {open && (
             <video
               ref={player}
               src={url}
@@ -184,23 +192,13 @@ export function MessageMedia({
               autoPlay
               playsInline
               preload="metadata"
-              className="mx-auto max-h-[80dvh] max-w-full"
+              className={previewMediaClass}
             >
               <track kind="captions" />
             </video>
-          ) : (
-            <Image
-              unoptimized
-              width={1920}
-              height={1080}
-              src={imageUrl}
-              alt={name}
-              loading="eager"
-              className="mx-auto max-h-[80dvh] max-w-full"
-              style={{ width: "auto", height: "auto" }}
-            />
-          ))}
-      </DialogContent>
+          )}
+        </DialogContent>
+      )}
     </Dialog>
   );
 }

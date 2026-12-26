@@ -6,8 +6,7 @@ import type { CreateOrUpdateRuleSchema } from "@/utils/ai/rule/create-rule-schem
 import { after } from "next/server";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
-import { ActionType } from "@/generated/prisma/enums";
-import type { SystemType } from "@/generated/prisma/enums";
+import { ActionType, SystemType } from "@/generated/prisma/enums";
 import type { Prisma, Rule } from "@/generated/prisma/client";
 import { getActionRiskLevel, type RiskAction } from "@/utils/risk";
 import {
@@ -129,14 +128,16 @@ async function updateRuleAndQueueHistory({
   emailAccountId,
   data,
   triggerType,
+  guard,
 }: {
   ruleId: string;
   emailAccountId: string;
+  guard?: Prisma.RuleWhereInput;
   data: Prisma.RuleUpdateInput;
   triggerType: RuleHistoryTrigger;
 }) {
   const rule = await prisma.rule.update({
-    where: { id: ruleId, emailAccountId },
+    where: { id: ruleId, emailAccountId, ...(guard && { AND: guard }) },
     data,
     include: ruleHistoryRuleInclude,
   });
@@ -144,6 +145,61 @@ async function updateRuleAndQueueHistory({
   queueRuleHistory({ rule, triggerType });
 
   return rule;
+}
+
+// Settings is a second view of the mailbox rule, never a second preference.
+// Apply the change only to the simple rule the user saw. Concurrent changes,
+// organization rules and custom action chains belong in the full editor.
+export function setColdEmailSetting({
+  emailAccountId,
+  ruleId,
+  updatedAt,
+  setting,
+  enabled,
+}: {
+  emailAccountId: string;
+  ruleId: string;
+  updatedAt: Date;
+  setting: "label" | "archive";
+  enabled: boolean;
+}) {
+  const archive = setting === "archive";
+  const action = { type: ActionType.ARCHIVE };
+  if (archive && enabled) assertRuleActionsEnabled([action]);
+  return updateRuleAndQueueHistory({
+    emailAccountId,
+    ruleId,
+    guard: {
+      updatedAt,
+      systemType: SystemType.COLD_EMAIL,
+      organizationRuleId: null,
+      ...(archive && { enabled: true }),
+      actions: {
+        some: { type: ActionType.LABEL },
+        every: {
+          type: { in: [ActionType.LABEL, ActionType.ARCHIVE] },
+          delayInMinutes: null,
+        },
+        ...(archive && enabled && { none: action }),
+      },
+    },
+    data: archive
+      ? {
+          updatedAt: new Date(),
+          actions: enabled
+            ? {
+                createMany: {
+                  data: addNestedActionOwnershipToInputs(
+                    [action],
+                    emailAccountId,
+                  ),
+                },
+              }
+            : { deleteMany: action },
+        }
+      : { enabled },
+    triggerType: archive ? "actions_updated" : "enabled_updated",
+  });
 }
 
 export async function partialUpdateRule({
@@ -161,7 +217,7 @@ export async function partialUpdateRule({
       select: RULE_SCOPE_SELECT,
     });
 
-    if (!existingRule) throw new Error("Rule not found");
+    if (!existingRule) throw new Error("Automation not found");
 
     await assertNoSenderOnlyOverlap({
       emailAccountId,
@@ -461,6 +517,32 @@ export async function updateRule({
   }
 }
 
+type SystemRuleInput = {
+  name: string;
+  instructions: string;
+  actions: RuleActionCreateData[];
+  emailAccountId: string;
+  systemType: SystemType;
+  runOnThreads: boolean;
+  enabled: boolean;
+};
+
+// Provisioning a preference must never replace another mailbox setting or a
+// personal rule with the same name. The database owns the uniqueness check.
+export async function createSystemRule({
+  emailAccountId,
+  actions,
+  ...data
+}: SystemRuleInput) {
+  const rule = await createRuleWithResolvedActions({
+    emailAccountId,
+    data,
+    actions,
+  });
+  queueRuleHistory({ rule, triggerType: "created" });
+  return rule;
+}
+
 export async function upsertSystemRule({
   name,
   instructions,
@@ -470,16 +552,7 @@ export async function upsertSystemRule({
   runOnThreads,
   enabled,
   logger,
-}: {
-  name: string;
-  instructions: string;
-  actions: RuleActionCreateData[];
-  emailAccountId: string;
-  systemType: SystemType;
-  runOnThreads: boolean;
-  enabled: boolean;
-  logger: Logger;
-}) {
+}: SystemRuleInput & { logger: Logger }) {
   logger.info("Upserting system rule", { name, systemType });
 
   const existingRule = await prisma.rule.findFirst({
@@ -519,16 +592,7 @@ export async function upsertSystemRule({
     logger.info("Creating new system rule");
 
     try {
-      const rule = await createRuleWithResolvedActions({
-        emailAccountId,
-        data: {
-          ...data,
-        },
-        actions,
-      });
-
-      queueRuleHistory({ rule, triggerType: "created" });
-      return rule;
+      return await createSystemRule({ emailAccountId, ...data, actions });
     } catch (error) {
       if (!isDuplicateError(error, "name")) throw error;
 
@@ -575,7 +639,7 @@ export async function updateRuleActions({
   });
 
   if (!existingRule) {
-    throw new Error("Rule not found");
+    throw new Error("Automation not found");
   }
 
   assertRuleActionUpdateEnabled(actions, existingRule.actions);

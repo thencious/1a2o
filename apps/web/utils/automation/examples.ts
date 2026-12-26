@@ -1,26 +1,50 @@
+import { timerPair, type Schedule } from "./timers";
+import { replyPrompt } from "@/utils/messages/command-prompts";
 import {
   type Domain,
   type RuleAction,
   type Workflow,
-  type Trigger,
   newAction,
   triggerKeys,
   triggerDomain,
 } from "./workspace";
-type Example = {
-  name: string;
-  trigger: Trigger;
-  actions: RuleAction[];
-  match?: string;
-  minutes?: number;
+
+export const ruleRequests: Record<Domain, string> = {
+  mail: "When this inbox receives an invoice, create a task to review it.",
+  messages: "When someone asks for a quote, label the conversation Sales.",
+  calendars: "Create an agenda note 30 minutes before each client meeting.",
+  tasks: "When I finish a task, save a note with its title and details.",
+  notes: "Turn each new unchecked list item into a task.",
+  agents: "Create an urgent task when an agent needs my input.",
+  contacts: "When I add a contact, draft a short introduction email.",
 };
 
-export const examples: Record<Domain, Example[]> = {
+export type RuleTemplate = Pick<
+  Workflow,
+  | "name"
+  | "trigger"
+  | "orTriggers"
+  | "includePast"
+  | "command"
+  | "actions"
+  | "prompt"
+  | "historyLimit"
+  | "scope"
+  | "context"
+  | "skipUnchanged"
+  | "arguments"
+  | "format"
+> & {
+  filters?: Workflow["filters"];
+  schedule?: Schedule;
+};
+
+export const examples: Record<Domain, RuleTemplate[]> = {
   mail: [
     {
       name: "Track invoices",
       trigger: "mail.received",
-      match: "invoice",
+      filters: [{ field: "any", operator: "contains", value: "invoice" }],
       actions: [
         {
           ...newAction("tasks.create"),
@@ -32,7 +56,7 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Save client briefs",
       trigger: "mail.received",
-      match: "brief",
+      filters: [{ field: "any", operator: "contains", value: "brief" }],
       actions: [newAction("notes.create")],
     },
   ],
@@ -40,27 +64,37 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Follow up on requests",
       trigger: "messages.received",
-      match: "can you",
-      actions: [newAction("tasks.followup")],
+      filters: [{ field: "any", operator: "contains", value: "can you" }],
+      actions: [
+        {
+          ...newAction("tasks.create"),
+          title: "Follow up · {title}",
+          minutes: 1440,
+        },
+      ],
     },
     {
       name: "Save project updates",
       trigger: "messages.received",
-      match: "project update",
+      filters: [
+        { field: "any", operator: "contains", value: "project update" },
+      ],
       actions: [newAction("notes.create")],
     },
     {
       name: "Draft replies to scheduling questions",
       trigger: "messages.received",
-      match: "available",
-      actions: [newAction("messages.reply")],
+      filters: [{ field: "any", operator: "contains", value: "available" }],
+      prompt: replyPrompt,
+      historyLimit: 50,
+      actions: [newAction("messages.text")],
     },
   ],
   calendars: [
     {
       name: "Prepare a meeting agenda",
-      trigger: "calendars.starts",
-      minutes: 30,
+      trigger: "calendars.scheduled",
+      schedule: { anchor: "start", offset: -30, late: "skip" },
       actions: [
         {
           kind: "notes.create",
@@ -71,14 +105,20 @@ export const examples: Record<Domain, Example[]> = {
     },
     {
       name: "Follow up after a meeting",
-      trigger: "calendars.ends",
-      minutes: 5,
-      actions: [newAction("tasks.followup")],
+      trigger: "calendars.scheduled",
+      schedule: { anchor: "end", offset: 5 },
+      actions: [
+        {
+          ...newAction("tasks.create"),
+          title: "Follow up · {title}",
+          minutes: 1440,
+        },
+      ],
     },
     {
       name: "Review rescheduled interviews",
       trigger: "calendars.changed",
-      match: "interview",
+      filters: [{ field: "any", operator: "contains", value: "interview" }],
       actions: [
         {
           kind: "tasks.create",
@@ -97,13 +137,13 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Plan a work block",
       trigger: "tasks.created",
-      match: "focus",
+      filters: [{ field: "any", operator: "contains", value: "focus" }],
       actions: [newAction("calendars.event")],
     },
     {
       name: "Prepare a deadline briefing",
-      trigger: "tasks.due",
-      minutes: 60,
+      trigger: "tasks.scheduled",
+      schedule: { anchor: "start", offset: -60 },
       actions: [
         {
           kind: "agents.draft",
@@ -124,7 +164,7 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Prepare a project brief",
       trigger: "notes.created",
-      match: "#project",
+      filters: [{ field: "any", operator: "contains", value: "#project" }],
       actions: [
         {
           kind: "agents.draft",
@@ -136,7 +176,7 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Collect daily notes",
       trigger: "notes.created",
-      match: "#daily",
+      filters: [{ field: "any", operator: "contains", value: "#daily" }],
       actions: [newAction("notes.append")],
     },
   ],
@@ -181,7 +221,13 @@ export const examples: Record<Domain, Example[]> = {
     {
       name: "Follow up with new connections",
       trigger: "contacts.created",
-      actions: [newAction("tasks.followup")],
+      actions: [
+        {
+          ...newAction("tasks.create"),
+          title: "Follow up · {title}",
+          minutes: 1440,
+        },
+      ],
     },
     {
       name: "Draft an introduction",
@@ -215,18 +261,42 @@ const initial: Record<Domain, RuleAction["kind"]> = {
   contacts: "contacts.save",
 };
 export const blankAction = (domain: Domain) => newAction(initial[domain]);
-export function blankWorkflow(domain: Domain, template?: Example): Workflow {
-  return {
+export function blankWorkflow(
+  domain: Domain,
+  template?: RuleTemplate,
+): Workflow & { setup?: Workflow } {
+  const rule: Workflow = {
     id: crypto.randomUUID(),
     name: template?.name ?? "",
     enabled: true,
     trigger:
       template?.trigger ??
       triggerKeys.find((t) => triggerDomain(t) === domain)!,
-    minutes: template?.minutes,
-    actions: template?.actions ?? [blankAction(domain)],
-    filters: template?.match
-      ? [{ field: "any", operator: "contains", value: template.match }]
-      : [],
+    ...(template?.orTriggers?.length && {
+      orTriggers: structuredClone(template.orTriggers),
+    }),
+    ...(template?.includePast && { includePast: true }),
+    ...(template?.command && {
+      command: template.command,
+      arguments: template.arguments,
+    }),
+    ...(template?.prompt && {
+      prompt: template.prompt,
+      historyLimit: template.historyLimit,
+      scope: template.scope,
+      context: template.context,
+      skipUnchanged: template.skipUnchanged,
+      format: template.format,
+    }),
+    actions: template
+      ? structuredClone(template.actions)
+      : [blankAction(domain)],
+    filters: template?.filters ? structuredClone(template.filters) : [],
   };
+  return template?.schedule ? withTimer(rule, template.schedule) : rule;
+}
+
+export function withTimer(rule: Workflow, schedule: Schedule) {
+  const [setup, listener] = timerPair(rule, schedule, crypto.randomUUID());
+  return { ...listener, setup };
 }

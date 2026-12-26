@@ -1,33 +1,46 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import {
+  memo,
+  startTransition,
   useEffect,
   useId,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useCallback,
   type RefObject,
 } from "react";
-import { CodexTurnOutput, type CodexItem as Item } from "./CodexOutput";
+import { useEventCallback } from "usehooks-ts";
+import { useWorkspaceSession } from "@/components/WorkspaceSessions";
+import { useTranscriptScroll } from "./useTranscriptScroll";
+import {
+  CodexTurnOutput,
+  type CodexItem as Item,
+  type LiveAction,
+} from "./CodexOutput";
+import {
+  HistoryContext,
+  mergeSavedItems,
+  reconnectHistory,
+  type ConversationHistory,
+  type PlanStep,
+  type Turn,
+  savedItems,
+  useNearTranscript,
+  type HistoryRpc,
+} from "./conversation-history";
 import { CodexArtifactContext } from "./artifact-files";
 import { CodexElicitation, type Elicitation } from "./CodexElicitation";
 import { turnActivity, type AgentActivity } from "./agent-activity";
 import { CodexComposer } from "./CodexComposer";
 import { Button } from "@/components/ui/button";
 import { agentSocketUrl, command, type AgentConnection } from "./agent-command";
+import { panelKey } from "./reading-position";
 
-type PlanStep = {
-  step: string;
-  status: "pending" | "inProgress" | "completed";
-};
-type Turn = {
-  id: string;
-  status?: string;
-  startedAt?: number | null;
-  items: Item[];
-  plan?: PlanStep[];
-};
 type Question = {
   id: string;
   question: string;
@@ -37,6 +50,8 @@ type ServerEvent = {
   id?: string | number;
   method: string;
   params: Elicitation & {
+    threadId?: string;
+    threadName?: string | null;
     permissions?: Record<string, unknown>;
     turn?: Turn;
     turnId?: string;
@@ -57,6 +72,7 @@ type ServerEvent = {
     networkApprovalContext?: { host: string; protocol: string };
     questions?: Question[];
     error?: { message?: string };
+    willRetry?: boolean;
     status?: { type: string };
   };
 };
@@ -64,17 +80,22 @@ type ServerEvent = {
 import type { ModelChoice } from "./agent-schedules";
 import type { ThreadComposer } from "./thread-composer";
 
-export function AgentConversation({
+export const AgentConversation = memo(function AgentConversation({
   id,
   threadId,
   active,
   composer,
   onModel,
+  reveal,
+  finishReveal,
   inputRef,
   nativeActivity,
+  onRename,
+  renameRef,
   dropVersion,
   takeDroppedFiles,
   onStatus,
+  onWorking,
   generation,
 }: {
   id: string;
@@ -82,11 +103,16 @@ export function AgentConversation({
   active: boolean;
   composer: ThreadComposer;
   onModel?: (selection: ModelChoice) => void;
+  reveal?: { path: string };
+  finishReveal?: (error?: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   nativeActivity?: AgentActivity;
+  onRename: (id: string, title: string) => void;
+  renameRef: RefObject<((name: string) => Promise<void>) | null>;
   dropVersion?: number;
   takeDroppedFiles?: () => File[];
   onStatus: (connection: AgentConnection) => void;
+  onWorking?: (working: boolean) => void;
   generation: number;
 }) {
   const socket = useRef<WebSocket | null>(null);
@@ -100,24 +126,117 @@ export function AgentConversation({
   const [voiceEvents] = useState(() => new EventTarget());
   const [usage, setUsage] = useState("");
   const [prediction, setPrediction] = useState({ turnId: "", text: "" });
-  const [quote, setQuote] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [{ turns, cursor }, setHistory] = useState<ConversationHistory>({
+    turns: [],
+  });
+  // History is read on demand by ArrowUp and /speak. A streaming token
+  // shouldn't cause the prompt and all its controls to re-render.
+  const getTurns = useEventCallback(() => turns);
+  const transcriptBody = useTranscriptScroll(
+    transcript,
+    active,
+    panelKey(id, threadId),
+    turns,
+    cursor,
+  );
+  const setTurns = useCallback((update: (turns: Turn[]) => Turn[]) => {
+    setHistory((history) => {
+      const turns = update(history.turns);
+      return turns === history.turns ? history : { ...history, turns };
+    });
+  }, []);
   const [prompts, setPrompts] = useState<ServerEvent[]>([]);
-  const [cursor, setCursor] = useState<string>();
 
-  const [pending, setPending] = useState<string>();
-  const requestInFlight = useRef<string | undefined>(undefined);
+  const previousCursors = useRef(new Set<string>());
   const [connected, setConnected] = useState(false);
   const [remoteActive, setRemoteActive] = useState(false);
+  const [responseRetry, setResponseRetry] = useState<{
+    turnId: string;
+    message: string;
+  }>();
   const [failure, setFailure] = useState("");
 
-  useEffect(() => {
+  // Workspace sessions stay connected when React hides a tab. Keep accepting
+  // text, but don't render each fragment in an invisible transcript.
+  const visible = useRef(false);
+  const resumeStream = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const update = () => {
+      visible.current = !document.hidden;
+      if (visible.current) resumeStream.current?.();
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      visible.current = false;
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [active]);
+
+  useWorkspaceSession(transcript, `${id}:${threadId}:${generation}`, () => {
     let disposed = false;
     let connection: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
+    function clearTurnRetry(turnId: string) {
+      setResponseRetry((retry) =>
+        retry?.turnId === turnId ? undefined : retry,
+      );
+    }
+    function applyItem(event: ServerEvent) {
+      // Keep keyboard input in every panel ahead of transcript work.
+      startTransition(() => {
+        if (
+          event.params.turnId &&
+          (event.method.startsWith("item/") ||
+            event.method === "turn/plan/updated")
+        )
+          clearTurnRetry(event.params.turnId);
+        setTurns((old) => updateItem(old, event));
+      });
+    }
+    // Adjacent chunks for the same output can arrive several times per frame.
+    // Keep typing ahead of that work, but never buffer past another event.
+    let pending: ServerEvent | undefined;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    function flushDelta() {
+      const event = pending;
+      if (!event) return;
+      pending = undefined;
+      resumeStream.current = null;
+      clearTimeout(flushTimer);
+      applyItem(event);
+    }
+    function bufferDelta(event: ServerEvent) {
+      const { method, params } = event;
+      if (
+        event.id !== undefined ||
+        !params.itemId ||
+        !params.turnId ||
+        typeof params.delta !== "string" ||
+        !method.startsWith("item/")
+      )
+        return false;
+      if (
+        pending?.method === method &&
+        pending.params.turnId === params.turnId &&
+        pending.params.itemId === params.itemId &&
+        pending.params.summaryIndex === params.summaryIndex
+      ) {
+        pending.params.delta = (pending.params.delta ?? "") + params.delta;
+      } else {
+        flushDelta();
+        pending = event;
+        resumeStream.current = flushDelta;
+        if (visible.current)
+          flushTimer = setTimeout(() => {
+            if (visible.current) flushDelta();
+          }, 32);
+      }
+      return true;
+    }
     function retry(detail: string) {
       if (attempts < 3) {
         onStatus({ status: "Reconnecting", detail });
@@ -130,6 +249,7 @@ export function AgentConversation({
           op: "connect",
           id,
           view: "app",
+          threadId,
         });
         if (disposed) return;
         const ws = new WebSocket(agentSocketUrl(url));
@@ -138,16 +258,31 @@ export function AgentConversation({
         ws.onmessage = ({ data }) => {
           if (disposed) return;
           const message = JSON.parse(data);
+          if (message.type === "event" && bufferDelta(message.event)) return;
+          flushDelta();
           if (message.type === "ready") {
+            if (message.threadId && message.threadId !== threadId) {
+              connectionError =
+                "The active conversation changed. Reconnecting.";
+              ws.close();
+              return;
+            }
+            if (message.threadName) onRename(threadId, message.threadName);
             attempts = 0;
             setSettings({
               model: message.model || "",
               effort: message.effort || "",
               cwd: message.cwd || "",
             });
-            setTurns(message.turns);
-            setCursor(message.cursor ?? undefined);
+            previousCursors.current.clear();
+            setHistory((previous) =>
+              reconnectHistory(previous, {
+                turns: message.turns,
+                cursor: message.cursor ?? undefined,
+              }),
+            );
             setRemoteActive(message.status?.type === "active");
+            setResponseRetry(undefined);
             setPrompts([]);
             setConnected(true);
             onStatus({ status: "Connected" });
@@ -160,12 +295,14 @@ export function AgentConversation({
               waiters.current.delete(message.token);
               if (message.error) waiter?.reject(new Error(message.error));
               else waiter?.resolve(message.result);
-            } else {
-              requestInFlight.current = undefined;
-              setPending(undefined);
             }
-            // File actions report failures beside the file or inside the preview.
+            // History and file errors stay with their item, outside the composer.
             if (
+              message.action === "older" ||
+              message.action === "turnItems" ||
+              message.action === "savedOutput" ||
+              message.action === "savedImage" ||
+              message.action === "rename" ||
               message.action === "artifact" ||
               message.action === "openArtifactFolder"
             )
@@ -174,22 +311,17 @@ export function AgentConversation({
             else if (message.action === "send" || message.action === "steer") {
               if (message.result?.turn)
                 setTurns((old) => mergeTurn(old, message.result.turn));
-            } else if (message.action === "older") {
-              follow.current = false;
-              const older: Turn[] = message.result.data;
-              setTurns((old) => [
-                ...older
-                  .slice()
-                  .reverse()
-                  .filter((turn) => !old.some(({ id }) => id === turn.id)),
-                ...old,
-              ]);
-              setCursor(message.result.nextCursor ?? undefined);
             }
           } else if (message.type === "event") {
             const event: ServerEvent = message.event;
             const { params } = event;
-            if (event.method.startsWith("thread/realtime/")) {
+            if (
+              event.method === "thread/name/updated" &&
+              params.threadId === threadId &&
+              params.threadName
+            ) {
+              onRename(threadId, params.threadName);
+            } else if (event.method.startsWith("thread/realtime/")) {
               voiceEvents.dispatchEvent(
                 new CustomEvent("voice", { detail: event }),
               );
@@ -200,12 +332,12 @@ export function AgentConversation({
               const usage = message.event.params.tokenUsage;
               if (usage?.last)
                 setUsage(
-                  [
+                  `${[
                     usage.last.totalTokens?.toLocaleString(),
                     usage.modelContextWindow?.toLocaleString(),
                   ]
                     .filter(Boolean)
-                    .join(" / ") + " tokens",
+                    .join(" / ")} tokens`,
                 );
             } else if (event.id !== undefined) {
               setPrompts((old) => [
@@ -218,22 +350,37 @@ export function AgentConversation({
               );
             } else if (event.method === "thread/status/changed") {
               setRemoteActive(params.status?.type === "active");
+              if (params.status?.type === "idle") setResponseRetry(undefined);
             } else if (event.method === "error" && params.error?.message) {
-              setFailure(params.error.message);
+              // Codex retries a response on the same live Chat connection.
+              // Never let that temporary status overwrite a real send failure.
+              if (params.willRetry && params.turnId) {
+                setResponseRetry({
+                  turnId: params.turnId,
+                  message: params.error.message,
+                });
+              } else {
+                setResponseRetry(undefined);
+                setFailure(params.error.message);
+              }
             } else if (
               params.turn &&
               (event.method === "turn/started" ||
                 event.method === "turn/completed")
             ) {
               setTurns((old) => mergeTurn(old, params.turn!));
-              if (event.method === "turn/completed") setRemoteActive(false);
+              if (event.method === "turn/completed") {
+                clearTurnRetry(params.turn.id);
+                setRemoteActive(false);
+              }
             } else if (params.turnId) {
-              setTurns((old) => updateItem(old, event));
+              applyItem(event);
             }
           }
         };
         ws.onclose = (event) => {
           if (disposed) return;
+          flushDelta();
           socket.current = null;
           for (const waiter of waiters.current.values())
             waiter.reject(
@@ -243,15 +390,6 @@ export function AgentConversation({
             );
           waiters.current.clear();
           setConnected(false);
-          if (
-            requestInFlight.current === "send" ||
-            requestInFlight.current === "steer"
-          )
-            setFailure(
-              "Delivery was interrupted. Check the conversation before retrying.",
-            );
-          requestInFlight.current = undefined;
-          setPending(undefined);
           retry(
             connectionError || event.reason || "The Codex connection closed.",
           );
@@ -266,22 +404,19 @@ export function AgentConversation({
       }
     }
     onStatus({ status: "Connecting" });
-    void connect();
+    connect();
     return () => {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(flushTimer);
+      resumeStream.current = null;
       connection?.close();
       for (const waiter of waiters.current.values())
         waiter.reject(new Error("Conversation closed."));
       waiters.current.clear();
       socket.current = null;
     };
-  }, [id, threadId, generation, onStatus]);
-
-  useEffect(() => {
-    const box = transcript.current;
-    if (active && follow.current && box) box.scrollTop = box.scrollHeight;
-  }, [active, turns, prompts, nativeActivity?.label, nativeActivity?.detail]);
+  });
 
   function send(message: object) {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
@@ -289,18 +424,13 @@ export function AgentConversation({
     return true;
   }
 
-  function request(type: string, payload: object) {
-    if (requestInFlight.current || !connected) return;
-    if (send({ type, ...payload })) {
-      requestInFlight.current = type;
-      setFailure("");
-      setPending(type);
-    }
-  }
-
   const actionGroup = useId();
   const last = turns.at(-1);
   const running = last?.status === "inProgress";
+  const working = running || remoteActive;
+  useEffect(() => {
+    onWorking?.(working);
+  }, [onWorking, working]);
   const rpc = useCallback(
     <T,>(type: string, payload: object = {}): Promise<T> =>
       new Promise((resolve, reject) => {
@@ -314,7 +444,7 @@ export function AgentConversation({
             new Error(
               type === "send" || type === "steer"
                 ? "Codex did not confirm delivery. Check this thread before retrying."
-                : "Codex did not respond to " + type + ".",
+                : `Codex did not respond to ${type}.`,
             ),
           );
         }, 90_000);
@@ -349,6 +479,28 @@ export function AgentConversation({
       }),
     [],
   );
+  useImperativeHandle(
+    renameRef,
+    () => (name: string) => rpc<void>("rename", { name }),
+    [rpc],
+  );
+  const addHistory = useCallback(
+    (turnId: string, saved: Item[]) => {
+      setTurns((rows) =>
+        rows.map((turn) =>
+          turn.id === turnId && turn.itemsView === "summary"
+            ? {
+                ...turn,
+                itemsView: "full",
+                previousItems: undefined,
+                items: mergeSavedItems(saved, turn.items),
+              }
+            : turn,
+        ),
+      );
+    },
+    [setTurns],
+  );
   const files = useMemo<
     NonNullable<React.ContextType<typeof CodexArtifactContext>>
   >(
@@ -358,79 +510,195 @@ export function AgentConversation({
     }),
     [rpc],
   );
+  // CLI clicks share this thread's authenticated file bridge without switching editors.
+  const lastReveal = useRef<typeof reveal>(undefined);
+  useEffect(() => {
+    if (!connected || !reveal || lastReveal.current === reveal) return;
+    lastReveal.current = reveal;
+    files.openFolder(reveal.path).then(
+      () => finishReveal?.(),
+      (error: Error) => finishReveal?.(error.message),
+    );
+  }, [connected, reveal, files, finishReveal]);
+
+  // One live row owns the preview, elapsed time and stop button. Keep a
+  // standalone status only when there isn't an action to attach them to.
+  const current = turnActivity(
+    running ? last.items : [],
+    running
+      ? last.plan?.find((step) => step.status === "inProgress")?.step
+      : undefined,
+  );
+  const preferredActivity =
+    nativeActivity &&
+    (!/^Working[… .]*$/i.test(nativeActivity.label) ||
+      current.label === "Working…")
+      ? nativeActivity
+      : current;
+  const activity: AgentActivity =
+    connected && running && responseRetry?.turnId === last.id
+      ? { label: `Codex · ${responseRetry.message}` }
+      : preferredActivity;
+  const detail =
+    activity.detail ||
+    (activity.label === current.label ? current.detail : undefined);
+  const activityText =
+    detail && detail !== activity.label
+      ? `${activity.label} · ${detail}`
+      : activity.label;
+  const showActivity = active && (nativeActivity || (connected && working));
+  const showGreeting =
+    connected &&
+    !last &&
+    !cursor &&
+    !showActivity &&
+    !prompts.length &&
+    !failure;
+  const stopTurn =
+    active && connected && running
+      ? () => {
+          composer.setPaused(true);
+          rpc("stop", { turnId: last.id }).catch((error) =>
+            setFailure(error.message),
+          );
+        }
+      : undefined;
+  const controls = showActivity && (
+    <ActivityControls
+      elapsed={nativeActivity?.elapsed}
+      startedAt={
+        current.startedAt ??
+        (running && last.startedAt ? last.startedAt * 1000 : undefined)
+      }
+      onStop={stopTurn}
+    />
+  );
+  const inlineAction =
+    showActivity && current.itemId
+      ? { itemId: current.itemId, label: activity.label, detail, controls }
+      : undefined;
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-label="Chat editor">
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      role="group"
+      aria-label="Chat editor"
+      onClick={(event) => {
+        const target = event.target;
+        if (
+          !active ||
+          event.defaultPrevented ||
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.closest(
+            "button, a, label, input, textarea, select, summary, canvas, video, audio, [contenteditable], [role=button]",
+          ) ||
+          !window.getSelection()?.isCollapsed
+        )
+          return;
+        inputRef.current?.focus({ preventScroll: true });
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          !stopTurn ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) stopTurn();
+      }}
+    >
       <div
         ref={transcript}
-        onMouseUp={() => {
-          const selection = window.getSelection();
-          if (
-            selection?.toString().trim() &&
-            transcript.current?.contains(selection.anchorNode)
-          )
-            setQuote(selection.toString().slice(0, 16_000));
-        }}
-        className="min-h-0 flex-1 overflow-auto px-3 py-2 text-xs"
-        onScroll={(event) => {
-          const box = event.currentTarget;
-          follow.current =
-            box.scrollHeight - box.scrollTop - box.clientHeight < 48;
-        }}
+        data-workspace-scroll="managed"
+        style={{ overflowAnchor: "none" }}
+        className="min-h-0 min-w-0 flex-1 scroll-pt-6 overflow-y-auto px-3 pb-2 text-xs [overflow-wrap:anywhere]"
       >
-        {cursor && (
-          <Button
-            className="mb-2 h-6 px-2 text-[11px]"
-            size="sm"
-            variant="ghost"
-            disabled={!!pending || !connected}
-            onClick={() => request("older", { cursor })}
-          >
-            Earlier messages
-          </Button>
+        {showGreeting && (
+          <p className="grid h-full select-none place-items-center px-2 text-balance text-center text-base font-medium text-foreground/80">
+            What can I help you with today?
+          </p>
         )}
-        <CodexArtifactContext.Provider value={files}>
-          {turns.map((turn) => (
-            <CodexTurnOutput
-              key={turn.id}
-              items={turn.items}
-              actionGroup={actionGroup}
-              running={turn === last && running}
+        <ScrollPreload
+          edge="top"
+          next={active && connected && cursor}
+          onLoad={async () => {
+            if (!cursor) return;
+            const page = await rpc<{ data: Turn[]; nextCursor?: string }>(
+              "older",
+              { cursor },
+            );
+            previousCursors.current.add(cursor);
+            const next =
+              page.nextCursor && !previousCursors.current.has(page.nextCursor)
+                ? page.nextCursor
+                : undefined;
+            setHistory((current) => {
+              if (current.cursor !== cursor) return current;
+              const seen = new Set(current.turns.map(({ id }) => id));
+              const older = page.data.filter(({ id }) => {
+                if (seen.has(id)) return false;
+                seen.add(id);
+                return true;
+              });
+              return {
+                turns: [...older.reverse(), ...current.turns],
+                cursor: next,
+              };
+            });
+          }}
+        />
+        <div
+          ref={transcriptBody}
+          data-agent-transcript
+          className="flow-root min-w-0"
+        >
+          <CodexArtifactContext.Provider value={files}>
+            <HistoryContext.Provider value={rpc}>
+              {turns.map((turn) => (
+                <ConversationTurn
+                  key={turn.id}
+                  turn={turn}
+                  actionGroup={actionGroup}
+                  running={turn === last && running}
+                  live={turn === last ? inlineAction : undefined}
+                  transcript={transcript}
+                  enabled={active && connected}
+                  rpc={rpc}
+                  onHistory={addHistory}
+                />
+              ))}
+            </HistoryContext.Provider>
+          </CodexArtifactContext.Provider>
+          {prompts.map((prompt) => (
+            <PromptCard
+              key={prompt.id}
+              prompt={prompt}
+              respond={(result) =>
+                send({ type: "answer", requestId: prompt.id, ...result })
+              }
             />
           ))}
-        </CodexArtifactContext.Provider>
-        {prompts.map((prompt) => (
-          <PromptCard
-            key={prompt.id}
-            prompt={prompt}
-            respond={(result) =>
-              send({ type: "answer", requestId: prompt.id, ...result })
-            }
-          />
-        ))}
-        {active &&
-          (nativeActivity || (connected && (running || remoteActive))) && (
-            <LiveActivity
-              native={nativeActivity}
-              onStop={
-                connected && running
-                  ? () => {
-                      composer.setPaused(true);
-                      void rpc("stop", { turnId: last.id }).catch((error) =>
-                        setFailure(error.message),
-                      );
-                    }
-                  : undefined
-              }
-              current={turnActivity(
-                running ? last.items : [],
-                running
-                  ? last.plan?.find((step) => step.status === "inProgress")
-                      ?.step
-                  : undefined,
-              )}
-              turnStart={running ? last.startedAt : undefined}
-            />
+          {showActivity && !inlineAction && (
+            <div
+              className="flex min-w-0 items-center py-1 text-muted-foreground"
+              role="group"
+              aria-label="Agent activity"
+            >
+              <span
+                role="status"
+                className="min-w-0 truncate"
+                title={activityText}
+              >
+                {activityText}
+              </span>
+              {controls}
+            </div>
           )}
+        </div>
       </div>
       {failure && (
         <p
@@ -445,12 +713,13 @@ export function AgentConversation({
         threadId={threadId}
         composer={composer}
         onModel={onModel}
+        onRename={onRename}
         inputRef={inputRef}
         dropVersion={dropVersion}
         takeDroppedFiles={takeDroppedFiles}
         active={active}
         connected={connected}
-        busy={!!running || remoteActive}
+        busy={working}
         turnId={running ? last?.id : undefined}
         turnStatus={last?.status}
         settings={settings}
@@ -458,84 +727,132 @@ export function AgentConversation({
         voiceEvents={voiceEvents}
         prediction={prediction.turnId === last?.id ? prediction.text : ""}
         lastTurnId={last?.id}
-        turns={turns}
+        getTurns={getTurns}
         rpc={rpc}
-        quote={quote}
-        clearQuote={() => setQuote("")}
+        transcript={transcript}
         onError={setFailure}
       />
     </div>
   );
-}
+});
 
-function LiveActivity({
-  native,
-  current,
-  turnStart,
+const ConversationTurn = memo(function ConversationTurn({
+  turn,
+  running,
+  live,
+  actionGroup,
+  enabled,
+  transcript,
+  rpc,
+  onHistory,
+}: {
+  turn: Turn;
+  running: boolean;
+  live?: LiveAction;
+  actionGroup: string;
+  enabled: boolean;
+  transcript: RefObject<HTMLDivElement | null>;
+  rpc: HistoryRpc;
+  onHistory: (id: string, items: Item[]) => void;
+}) {
+  const { ref, near } = useNearTranscript<HTMLDivElement>(
+    enabled && turn.itemsView === "summary",
+    transcript,
+  );
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!near || failed) return;
+    const controller = new AbortController();
+    savedItems(rpc, turn.id, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) onHistory(turn.id, items);
+      },
+      () => {
+        if (!controller.signal.aborted) setFailed(true);
+      },
+    );
+    return () => controller.abort();
+  }, [near, turn.id, rpc, onHistory, failed]);
+  const items = useMemo(
+    () =>
+      turn.previousItems && turn.itemsView === "summary"
+        ? mergeSavedItems(turn.previousItems, turn.items)
+        : turn.items,
+    [turn.previousItems, turn.items, turn.itemsView],
+  );
+  return (
+    <div
+      ref={ref}
+      data-agent-turn={turn.id}
+      data-agent-summary={
+        turn.itemsView === "summary" && !failed ? "" : undefined
+      }
+    >
+      <CodexTurnOutput
+        items={items}
+        live={live}
+        actionGroup={actionGroup}
+        running={running}
+      />
+      {failed && near && (
+        <button
+          type="button"
+          className="text-xs text-muted-foreground hover:underline"
+          onClick={() => setFailed(false)}
+        >
+          Retry loading activity
+        </button>
+      )}
+    </div>
+  );
+});
+
+function ActivityControls({
+  elapsed,
+  startedAt,
   onStop,
 }: {
+  elapsed?: string;
+  startedAt?: number;
   onStop?: () => void;
-  native?: AgentActivity;
-  current: AgentActivity;
-  turnStart?: number | null;
 }) {
-  const activity =
-    native &&
-    (!/^Working[… .]*$/i.test(native.label) || current.label === "Working…")
-      ? native
-      : current;
-  const startedAt =
-    current.startedAt ?? (turnStart ? turnStart * 1000 : undefined);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (native?.elapsed || !startedAt) return;
+    if (elapsed || !startedAt) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [native?.elapsed, startedAt]);
+  }, [elapsed, startedAt]);
   const seconds = startedAt
     ? Math.max(0, Math.floor((now - startedAt) / 1000))
     : undefined;
-  const elapsed =
-    native?.elapsed ||
+  const time =
+    elapsed ??
     (seconds === undefined
       ? undefined
       : seconds < 60
         ? `${seconds}s`
         : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`);
-  const detail =
-    activity.detail ||
-    (activity.label === current.label ? current.detail : undefined);
   return (
-    <div
-      className="min-w-0 py-1 text-muted-foreground"
-      aria-label="Agent activity"
-    >
-      <div className="flex items-center">
-        <span role="status" className="truncate">
-          {activity.label}
-        </span>
-        {elapsed && (
-          <span className="ml-1.5 shrink-0 tabular-nums">{elapsed}</span>
-        )}
-        {onStop && (
-          <button
-            type="button"
-            title="Stop Codex"
-            aria-label="Stop Codex"
-            className="ml-0.5 grid size-5 shrink-0 place-items-center rounded text-foreground hover:bg-muted hover:text-destructive"
-            onClick={onStop}
-          >
-            <span className="size-[7px] rounded-[1px] bg-current" />
-          </button>
-        )}
-      </div>
-      {detail && (
-        <div title={detail} className="truncate pl-2 font-mono text-[11px]">
-          {detail}
-        </div>
+    <span className="ml-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+      {time}
+      {onStop && (
+        <button
+          type="button"
+          title="Stop Codex (Esc)"
+          aria-label="Stop Codex"
+          aria-keyshortcuts="Escape"
+          className="grid size-4 shrink-0 place-items-center rounded text-foreground hover:bg-muted hover:text-destructive"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onStop();
+          }}
+        >
+          <span className="size-[7px] rounded-[1px] bg-current" />
+        </button>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -547,6 +864,7 @@ function PromptCard({
   respond: (result: object) => boolean;
 }) {
   const { params, method } = prompt;
+  const questionId = useId();
   const [answered, setAnswered] = useState(false);
   const approval =
     method === "item/commandExecution/requestApproval" ||
@@ -567,12 +885,14 @@ function PromptCard({
           </pre>
           <div className="flex gap-3">
             <button
+              type="button"
               disabled={answered}
               onClick={() => setAnswered(respond({ decision: "accept" }))}
             >
               Allow for this turn
             </button>
             <button
+              type="button"
               disabled={answered}
               onClick={() => setAnswered(respond({ decision: "decline" }))}
             >
@@ -634,13 +954,18 @@ function PromptCard({
           }}
         >
           {params.questions.map((question) => (
-            <label key={question.id} className="block space-y-1">
+            <label
+              key={question.id}
+              htmlFor={`${questionId}-${question.id}`}
+              className="block space-y-1"
+            >
               <span>{question.question}</span>
               {question.options?.length ? (
                 <select
+                  id={`${questionId}-${question.id}`}
                   name={question.id}
                   required
-                  className="block w-full rounded border bg-background p-1"
+                  className="ui-field block w-full p-1"
                 >
                   {question.options.map((option) => (
                     <option key={option.label} value={option.label}>
@@ -650,9 +975,10 @@ function PromptCard({
                 </select>
               ) : (
                 <input
+                  id={`${questionId}-${question.id}`}
                   name={question.id}
                   required
-                  className="block w-full rounded border bg-background p-1"
+                  className="ui-field block w-full p-1"
                 />
               )}
             </label>

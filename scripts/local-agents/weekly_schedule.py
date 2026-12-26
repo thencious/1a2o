@@ -99,6 +99,7 @@ class ScheduleGate:
         self.limits = None
         self.last_claim = None
         self.holds = {}
+        self.previews = {}
 
     def editing(self, scheduler, task_id, active):
         # A lost browser must not hold a job indefinitely.
@@ -115,20 +116,28 @@ class ScheduleGate:
             if expires <= now:
                 self.editing(scheduler, task_id, False)
 
+        # Older builds persisted empty editor slots, including weekly and
+        # paused ones. Retire them before they can block another delivery.
+        blank = {task.id for task in scheduler.tasks
+                 if task.status in {"draft", "scheduled", "paused"} and not task.message.strip()}
+        if blank:
+            previous = scheduler.tasks[:]
+            scheduler.tasks[:] = [task for task in previous if task.id not in blank]
+            try:
+                scheduler.save()
+            except OSError:
+                scheduler.tasks[:] = previous
+                raise
+            for task_id in blank:
+                self.editing(scheduler, task_id, False)
+
         # Only expose an eligible task to the timer's per-chat FIFO. A waiting
         # policy has no deadline and cannot block a regular call in that chat.
         limits = self.limits
         candidate = None
         busy = {task.queue_key for task in scheduler.tasks if task.status in {"running", "resuming"}}
         for task in scheduler.tasks:
-            if task.status != "scheduled":
-                continue
-            if not is_weekly(task):
-                if (not task.default_timer and task.due is not None and task.due <= now
-                        and task.id not in scheduler.editing and not task.message.strip()):
-                    # A blank extra slot must not hold up later calls in this chat.
-                    task.status, task.due = "draft", None
-                    scheduler.save()
+            if task.status != "scheduled" or not is_weekly(task):
                 continue
             task.due = None
             if (candidate is None and limits and self.last_claim != limits.checked_at

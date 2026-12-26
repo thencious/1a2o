@@ -68,9 +68,7 @@ describe("typed rules", () => {
     for (const command of [
       "/",
       "／",
-      "/HELP",
-      "/find name",
-      "/summarize",
+
       "/Add",
       "/draft short",
       "\n",
@@ -82,6 +80,8 @@ describe("typed rules", () => {
         command,
       ).toBe(false);
     }
+    for (const name of ["/HELP", "/find name", "/summarize"])
+      expect(settings([...commandDefaults, typed(name)]).success).toBe(true);
     expect(settings([...commandDefaults, typed("/additional")]).success).toBe(
       true,
     );
@@ -185,7 +185,7 @@ describe("keyboard rules", () => {
         expect(automaticRule(rule)).toBe(false);
         expect(
           saveWorkflows.safeParse({
-            rules: [{ ...rule, actions: [newAction("contacts.extract")] }],
+            rules: [{ ...rule, actions: [newAction("calendars.invite")] }],
             enabled: true,
             revision: "0",
             domain,

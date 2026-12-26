@@ -95,7 +95,7 @@ function RulesPromptForm({
     const prompt = convertMentionsToLabels(markdown).trim();
     if (prompt === "") {
       toastError({
-        description: "Please enter a prompt to create rules",
+        description: "Please enter a prompt to create automations",
       });
       return;
     }
@@ -112,7 +112,7 @@ function RulesPromptForm({
 
     let submitted = false;
     try {
-      await submitTextMessage(`Create these email rules:\n\n${prompt}`);
+      await submitTextMessage(`Create these email automations:\n\n${prompt}`);
       submitted = true;
       onSubmitted?.();
     } catch {
@@ -144,7 +144,7 @@ function RulesPromptForm({
             }}
           >
             <Label className="font-title text-xl leading-7">
-              Add new rules
+              Add new automations
             </Label>
 
             <div className="mt-1.5 space-y-2">
@@ -164,7 +164,7 @@ function RulesPromptForm({
 
               <div className="flex flex-col sm:flex-row flex-wrap gap-2">
                 <Button type="submit" size="sm" loading={isSubmitting}>
-                  Create rules
+                  Create automations
                 </Button>
 
                 <Button
@@ -185,7 +185,7 @@ function RulesPromptForm({
                   onClick={() => ruleDialog.onOpen()}
                   Icon={PlusIcon}
                 >
-                  Add rule manually
+                  Add automation manually
                 </Button>
               </div>
             </div>

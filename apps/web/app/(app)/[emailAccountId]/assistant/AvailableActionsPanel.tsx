@@ -9,7 +9,7 @@ import {
   getAvailableActions,
   getExtraActions,
 } from "@/utils/ai/rule/create-rule-schema";
-import { TooltipExplanation } from "@/components/TooltipExplanation";
+import { MailActionName } from "@/components/RuleHelp";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import { getConnectedRuleNotificationChannels } from "@/utils/messaging/routes";
 import { getIntegrationActionLabel } from "@/utils/mcp/tool-specs";
@@ -35,13 +35,6 @@ const actionNames: Record<ActionType, string> = {
   [ActionType.INTEGRATION]: getIntegrationActionLabel(),
 };
 
-const actionTooltips: Partial<Record<ActionType, string>> = {
-  [ActionType.CALL_WEBHOOK]:
-    "For developers: trigger external integrations by sending email data to a custom URL",
-  [ActionType.DIGEST]:
-    "Group emails together and receive them as a daily summary",
-};
-
 export function AvailableActionsPanel() {
   const { emailAccountId, provider } = useAccount();
   const integrationActionsEnabled = useIntegrationActionsEnabled();
@@ -49,7 +42,7 @@ export function AvailableActionsPanel() {
   const notifyActionName = getNotifyActionName(messagingChannelsData);
 
   return (
-    <Card className="h-fit bg-slate-50 dark:bg-slate-900 hidden sm:block">
+    <Card className="h-fit bg-muted hidden sm:block">
       <CardContent className="pt-4">
         <div className="grid gap-2">
           <ActionSection
@@ -83,16 +76,18 @@ function ActionSection({
       <div className="grid gap-2 mt-1">
         {actions.map((actionType) => {
           const Icon = getActionIcon(actionType);
-          const tooltip = actionTooltips[actionType];
           return (
             <div key={actionType} className="flex items-center gap-2">
               <Icon className="size-3.5 text-muted-foreground" />
-              <span className="text-sm">
-                {actionType === ActionType.NOTIFY_MESSAGING_CHANNEL
-                  ? notifyActionName
-                  : actionNames[actionType]}
-              </span>
-              {tooltip && <TooltipExplanation text={tooltip} size="sm" />}
+              <MailActionName
+                className="text-sm"
+                action={{ type: actionType }}
+                label={
+                  actionType === ActionType.NOTIFY_MESSAGING_CHANNEL
+                    ? notifyActionName
+                    : actionNames[actionType]
+                }
+              />
             </div>
           );
         })}

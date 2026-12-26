@@ -59,7 +59,7 @@ test("completes account setup and persists onboarding choices", async ({
 
   await page.getByRole("button", { name: "Yes, please", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Custom rules", exact: true }),
+    page.getByRole("heading", { name: "Custom automations", exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("button", { name: "Continue", exact: true }).click();

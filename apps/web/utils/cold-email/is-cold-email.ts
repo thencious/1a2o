@@ -1,9 +1,17 @@
+import {
+  senderLearningEnabled,
+  shouldApplySenderPattern,
+} from "@/utils/rule/pattern-preference";
 import { z } from "zod";
 import { env } from "@/env";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Group, GroupItem, Rule } from "@/generated/prisma/client";
 import { GroupItemType } from "@/generated/prisma/enums";
 import prisma from "@/utils/prisma";
+import {
+  legacySenderWhere,
+  normalizeGroupItemValue,
+} from "@/utils/group/group-item";
 import { DEFAULT_COLD_EMAIL_PROMPT } from "@/utils/cold-email/prompt";
 import { stringifyEmail } from "@/utils/stringify-email";
 import type { Logger } from "@/utils/logger";
@@ -77,32 +85,49 @@ export async function checkColdEmailGuards({
   // Check if we marked it as a cold email already
   const groupId = coldEmailRule?.groupId;
   let patternMatch:
-    | (Pick<GroupItem, "id" | "type" | "value" | "exclude"> & {
+    | (Pick<GroupItem, "id" | "type" | "value" | "exclude" | "source"> & {
         group: Pick<Group, "id" | "name"> | null;
       })
     | null = null;
 
   if (groupId) {
-    const normalizedFrom = extractEmailAddress(email.from) || email.from;
+    const normalizedFrom = normalizeGroupItemValue(
+      extractEmailAddress(email.from) || email.from,
+    );
+    const select = {
+      id: true,
+      type: true,
+      value: true,
+      exclude: true,
+      source: true,
+      group: { select: { id: true, name: true } },
+    } as const;
     patternMatch = await prisma.groupItem.findFirst({
-      where: {
-        groupId,
-        type: GroupItemType.FROM,
-        value: normalizedFrom,
-      },
-      select: {
-        id: true,
-        type: true,
-        value: true,
-        exclude: true,
-        group: { select: { id: true, name: true } },
-      },
+      where: { groupId, type: GroupItemType.FROM, value: normalizedFrom },
+      select,
     });
+    if (!patternMatch?.exclude) {
+      const legacy = await prisma.groupItem.findFirst({
+        where: {
+          ...legacySenderWhere(groupId, normalizedFrom),
+          ...(patternMatch && { exclude: true }),
+        },
+        orderBy: [{ exclude: "desc" }, { updatedAt: "desc" }],
+        select,
+      });
+      if (legacy && (!patternMatch || legacy.exclude)) patternMatch = legacy;
+    }
   }
 
+  if (
+    patternMatch &&
+    !shouldApplySenderPattern(patternMatch, false) &&
+    !(await senderLearningEnabled(emailAccount.userId))
+  )
+    patternMatch = null;
   if (patternMatch && !patternMatch.exclude) {
     logger.info("Known cold email sender", { from: email.from });
-    const { group, ...groupItem } = patternMatch;
+    const { group, source: _source, ...groupItem } = patternMatch;
     return {
       isColdEmail: true,
       reason: "ai-already-labeled",

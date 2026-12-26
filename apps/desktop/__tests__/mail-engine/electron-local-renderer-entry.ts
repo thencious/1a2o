@@ -69,12 +69,12 @@ async function runSmoke() {
     await openSubject(window, expectedSubjects[0] ?? subjects[0]);
     await waitForReaderBody(window);
     if (process.env.ELECTRON_LONG_THREAD === "1") {
-      await clickReaderPage(window, "Next messages");
+      await scrollReader(window, "bottom");
       await waitForReaderBody(
         window,
         "Hydrated desktop message body m-local-50",
       );
-      await clickReaderPage(window, "Previous messages");
+      await scrollReader(window, "top");
       await waitForReaderBody(window, "Hydrated desktop message body m-local");
     }
     if (process.env.ELECTRON_SCREENSHOT) {
@@ -252,15 +252,13 @@ async function waitForReaderBody(window: BrowserWindow, text?: string) {
   throw new Error("Local reader did not hydrate the selected message body");
 }
 
-async function clickReaderPage(window: BrowserWindow, label: string) {
-  const clicked = await window.webContents.executeJavaScript(`
+async function scrollReader(window: BrowserWindow, edge: "top" | "bottom") {
+  await window.webContents.executeJavaScript(`
     (() => {
-      const button = [...document.querySelectorAll('[data-testid="thread-reader"] button')].find(button => button.textContent === ${JSON.stringify(label)});
-      button?.click();
-      return Boolean(button);
+      const reader = document.querySelector('[data-testid="thread-reader"]');
+      reader.scrollTop = ${edge === "bottom" ? "reader.scrollHeight" : "0"};
     })()
   `);
-  if (!clicked) throw new Error(`Missing reader page control: ${label}`);
 }
 
 async function assertSharedMailUiStyles(

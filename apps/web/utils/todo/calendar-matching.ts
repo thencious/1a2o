@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { todoTask } from "@/utils/actions/todo.validation";
 import type { MonthEvent } from "@/utils/calendar/month-types";
 import type { CalendarProposal } from "./calendar-types";
-import { taskPolicy } from "./task-rules";
 
 const evidence = z.object({
   arguments: z.object({
@@ -16,9 +15,46 @@ const evidence = z.object({
   }),
   timeContext: z.object({ sender_timezone: z.string() }),
 });
+const manualRange = z.object({
+  start: z.string(),
+  end: z.string(),
+  allDay: z.boolean(),
+  timezone: z.string(),
+});
+function manualTiming(task: z.infer<typeof todoTask>) {
+  return task.deadlineOverride === true
+    ? manualRange.safeParse(task.calendarTiming).data
+    : undefined;
+}
+function dateOnly(
+  task: z.infer<typeof todoTask>,
+  timing: ReturnType<typeof manualTiming>,
+  explicitTime: boolean,
+) {
+  const deadline = (task.deadline as { at?: unknown } | undefined)?.at;
+  if (!timing?.allDay || typeof deadline !== "number") return !explicitTime;
+  const local = new TZDate(deadline, timing.timezone);
+  return local.getHours() === 0 && local.getMinutes() === 0;
+}
+export function taskTiming(task: z.infer<typeof todoTask>) {
+  const automatic =
+    task.deadlineOverride !== true && task.aiState === "success";
+  const parsed = automatic
+    ? evidence.safeParse(task.aiEvidence).data?.arguments
+    : undefined;
+  // A meeting can have a start time without a separate task deadline.
+  if (!task.deadline && !parsed?.calendar_start_local) return;
+  return dateOnly(
+    task,
+    manualTiming(task),
+    parsed?.calendar_explicit_time ?? true,
+  )
+    ? "All day"
+    : "Timed";
+}
+
 export function taskCalendarProposal(
   task: z.infer<typeof todoTask>,
-  policy = taskPolicy(),
   defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): CalendarProposal | null {
   const manual = task.deadlineOverride === true;
@@ -39,28 +75,9 @@ export function taskCalendarProposal(
   );
   if (!parsed.success) return null;
   const args = parsed.data.arguments;
-  const timing = manual
-    ? z
-        .object({
-          start: z.string(),
-          end: z.string(),
-          allDay: z.boolean(),
-          timezone: z.string(),
-        })
-        .safeParse(task.calendarTiming).data
-    : undefined;
+  const timing = manualTiming(task);
   const timezone = timing?.timezone ?? parsed.data.timeContext.sender_timezone;
-  const deadline = z.object({ at: z.number() }).safeParse(task.deadline).data;
-  const localDeadline =
-    timing && deadline ? new TZDate(deadline.at, timing.timezone) : null;
-  const allDay =
-    timing?.allDay && localDeadline
-      ? localDeadline.getHours() === 0 && localDeadline.getMinutes() === 0
-      : !args.calendar_explicit_time;
-  const enabled = allDay
-    ? (task.rulePolicy?.calendarAllDay ?? policy.calendarAllDay)
-    : (task.rulePolicy?.calendarTimed ?? policy.calendarTimed);
-  if (!enabled) return null;
+  const allDay = dateOnly(task, timing, args.calendar_explicit_time);
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone });
     const fallback = z

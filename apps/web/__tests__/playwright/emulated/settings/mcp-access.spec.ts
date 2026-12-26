@@ -31,7 +31,9 @@ test("requires client consent, enforces read-only access, and disconnects existi
   const developerSection = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Developer", exact: true }),
   });
-  await expect(developerSection.getByText("MCP", { exact: true })).toBeVisible();
+  await expect(
+    developerSection.getByText("MCP", { exact: true }),
+  ).toBeVisible();
   await expect(developerSection.getByText("API Access")).toBeVisible();
   const toggle = page.getByRole("switch", { name: "MCP", exact: true });
   await expect(toggle).toBeEnabled();
@@ -92,7 +94,7 @@ test("requires client consent, enforces read-only access, and disconnects existi
   ).toBeChecked();
   await expect(
     page.getByRole("checkbox", {
-      name: "Create drafts, organize mail, and manage rules",
+      name: "Create drafts, organize mail, and manage automations",
     }),
   ).toBeHidden();
   await capturePlaywrightCheckpoint(page, testInfo, "mcp-consent");

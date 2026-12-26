@@ -134,13 +134,13 @@ export const AdminUserControls = () => {
     {
       onSuccess: (result) => {
         toastSuccess({
-          title: "Rules disabled",
-          description: `Disabled rules and follow-up for ${result.data?.emailAccountCount} account(s)`,
+          title: "Automations disabled",
+          description: `Disabled automations and follow-up for ${result.data?.emailAccountCount} account(s)`,
         });
       },
       onError: (error) => {
         toastError({
-          title: "Error disabling rules",
+          title: "Error disabling automations",
           description: getActionErrorMessage(error.error),
         });
       },
@@ -295,7 +295,7 @@ export const AdminUserControls = () => {
             disableRules({ email: getValues("email") });
           }}
         >
-          Disable Rules
+          Disable Automations
         </Button>
         <Button
           variant="outline"

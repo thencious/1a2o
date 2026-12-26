@@ -8,6 +8,7 @@ import {
 } from "@/app/(app)/[emailAccountId]/assistant/ruleFormActions";
 import { ruleIntegrationLabel } from "@/utils/automation/mail-action";
 import { describe, expect, it } from "vitest";
+import { supportsFilter } from "./workspace";
 import { uncheckedItems } from "./checklist";
 import {
   matchingMessageCommands,
@@ -42,24 +43,39 @@ describe("editable message commands", () => {
     const [add, invite, draft, later] = commandDefaults.map(
       (r) => r.actions[0],
     );
-    expect(add).toMatchObject({ kind: "contacts.extract", limit: 100 });
+    expect(add).toMatchObject({
+      kind: "contacts.save",
+      fromPrompt: true,
+      includeProfiles: true,
+    });
+    expect(commandDefaults[0]).toMatchObject({
+      format: "contacts",
+      historyLimit: 100,
+      prompt: commandPrompts["contacts.extract"],
+    });
+    expect(commandDefaults[1]).toMatchObject({
+      format: "invitation",
+      historyLimit: 50,
+      prompt: commandPrompts["calendars.invite"],
+    });
     expect(invite).toMatchObject({
       kind: "calendars.invite",
-      limit: 50,
       fallback: "May I have your email for a meeting invite?",
     });
-    expect(draft).toMatchObject({ kind: "messages.reply", limit: 50 });
+    expect(draft).toEqual({ kind: "general.input", text: "{text}" });
+    expect(commandDefaults[2]).toMatchObject({
+      historyLimit: 50,
+      promptSteps: ["write"],
+    });
     expect(later).toEqual({ kind: "messages.later", minutes: 60 });
     for (const kind of Object.keys(
       commandPrompts,
     ) as (keyof typeof commandPrompts)[]) {
-      expect(commandPrompt(kind, newAction(kind).text)).toBe(
+      expect(commandPrompt(kind, commandPrompts[kind])).toBe(
         commandPrompts[kind],
       );
     }
-    expect(commandPrompt("messages.reply", "Prefer short replies")).toContain(
-      "Prefer short replies",
-    );
+    expect(commandDefaults[2].prompt).toContain("next message");
     expect(resolveMessageCommand("/invite a question")).toBeNull();
     expect(resolveMessageCommand("/drafting")).toBeNull();
     expect(resolveMessageCommand("notes /add")).toBeNull();
@@ -130,18 +146,21 @@ describe("cross-tab configuration", () => {
       decodeWorkspaceAction({ ...stored, integrationArgs: { config: "{" } }),
     ).toBeNull();
     expect(
-      mailActionProblem(encodeWorkspaceAction(newAction("messages.reply"))),
+      mailActionProblem(encodeWorkspaceAction(newAction("messages.text"))),
     ).toBeTruthy();
   });
   it("allows both labels and cross-tab actions, or just actions, without changing old label records", () => {
     const rules = defaultRules("messages");
     const item = { id: "item", title: "Hi", text: "Hi", version: "1" };
-    const raw = { results: [{ id: "item", ruleId: rules[0].id }] };
+    const raw = { results: [{ id: "item", ruleIds: [rules[0].id] }] };
     const config = { domain: "messages", revision: "1", enabled: true, rules };
     expect(resolveRuleChoices(raw, rules, [item]).get(item.id)?.label).toBe(
       "Business",
     );
-    const followup = { ...rules[0], steps: [newAction("tasks.followup")] };
+    const followup = {
+      ...rules[0],
+      steps: [{ ...newAction("tasks.create"), minutes: 1440 }],
+    };
     expect(
       saveLocalRules.safeParse({ ...config, rules: [followup] }).success,
     ).toBe(true);
@@ -155,7 +174,7 @@ describe("cross-tab configuration", () => {
     expect(
       saveLocalRules.safeParse({
         ...config,
-        rules: [{ ...followup, steps: [newAction("contacts.extract")] }],
+        rules: [{ ...followup, steps: [newAction("contacts.save")] }],
       }).success,
     ).toBe(true);
   });
@@ -229,7 +248,7 @@ it("recognizes real checklist entries, including nested tasks, without copying c
 });
 
 it("keeps a cross-tab action intact through the Mail editor and prevents importing an executable destination", () => {
-  const action = newAction("tasks.followup");
+  const action = { ...newAction("tasks.create"), minutes: 1440 };
   const step = {
     id: "rule-step",
     type: "INTEGRATION",
@@ -254,11 +273,49 @@ it("keeps a cross-tab action intact through the Mail editor and prevents importi
   const destination = saved.find((row) => row.type === "INTEGRATION")!;
   expect(decodeWorkspaceAction(destination)).toEqual(action);
   expect(destination.id).toBe("rule-step");
-  expect(ruleIntegrationLabel(destination)).toBe("Create follow-up");
+  expect(ruleIntegrationLabel(destination)).toBe("Create task");
   expect(saved.some((row) => row.type === "ARCHIVE")).toBe(true);
   expect(
     importRulesBody.safeParse({
       rules: [{ name: "Unsafe import", subject: "order", actions: [step] }],
     }).success,
   ).toBe(false);
+});
+
+describe("filters for available fields", () => {
+  it.each([
+    "tasks.created",
+    "notes.changed",
+    "agents.waiting",
+  ] as const)("offers only fields supplied by %s", (trigger) => {
+    for (const field of ["sender", "email", "network", "account"])
+      expect(supportsFilter(trigger, field)).toBe(false);
+    expect(supportsFilter(trigger, "text")).toBe(true);
+  });
+  it("requires an actual field value even for a negative condition", () => {
+    const rule = {
+      ...blankWorkflow("contacts"),
+      filters: [
+        {
+          field: "email" as const,
+          operator: "excludes" as const,
+          value: "@internal.example",
+        },
+      ],
+    };
+    const item = { id: "person", title: "Alex", text: "" };
+    expect(matchesFilters(rule, item)).toBe(false);
+    expect(matchesFilters(rule, { ...item, email: "  " })).toBe(false);
+    expect(
+      matchesFilters(rule, { ...item, email: "alex@mobile.example" }),
+    ).toBe(true);
+    expect(
+      matchesFilters(rule, { ...item, email: "alex@INTERNAL.example" }),
+    ).toBe(false);
+    expect(supportsFilter("contacts.created", "email")).toBe(true);
+    expect(supportsFilter("mail.inbox", "sender")).toBe(true);
+    expect(supportsFilter("messages.received", "network")).toBe(true);
+    expect(supportsFilter("messages.received", "email")).toBe(false);
+    expect(supportsFilter("calendars.created", "sender")).toBe(false);
+  });
 });

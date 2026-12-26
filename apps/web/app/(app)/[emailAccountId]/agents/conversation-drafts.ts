@@ -31,6 +31,53 @@ export async function saveComposer(id: string, value: unknown) {
   });
 }
 
+// Reload can cancel an IndexedDB transaction. Keep only the pending text and
+// attachment identifiers here, never a second copy of the files or conversation.
+type PendingPrompt = {
+  updatedAt: number;
+  text: string;
+  files: string[];
+};
+const promptKey = (id: string) => `1a2o:pending-agent-prompt:${id}`;
+const stores = ["localStorage", "sessionStorage"] as const;
+
+export function checkpointPrompt(id: string, prompt: PendingPrompt) {
+  const value = JSON.stringify(prompt);
+  for (const store of stores) {
+    try {
+      globalThis[store].setItem(promptKey(id), value);
+      return true;
+    } catch {
+      // A full local cache can still leave room in this window's session.
+    }
+  }
+  return false;
+}
+
+export function pendingPrompt(id: string, committedAt: number) {
+  let latest: PendingPrompt | undefined;
+  for (const store of stores) {
+    try {
+      const key = promptKey(id);
+      const value = globalThis[store].getItem(key);
+      if (!value) continue;
+      const prompt: PendingPrompt = JSON.parse(value);
+      if (
+        !Number.isSafeInteger(prompt?.updatedAt) ||
+        typeof prompt.text !== "string" ||
+        !Array.isArray(prompt.files)
+      )
+        continue;
+      // An older commit must never remove a newer keystroke.
+      if (prompt.updatedAt <= committedAt) globalThis[store].removeItem(key);
+      else if (!latest || prompt.updatedAt > latest.updatedAt) latest = prompt;
+    } catch {
+      // The main IndexedDB record is still usable when storage is blocked.
+    }
+  }
+  return latest;
+}
+
 export function isCodexPromptHint(text: string) {
   // Windows terminal snapshots can lose the dim styling or wrap the hint.
   return /^askcodextodo(?:any|every)thing[.!…]?$/i.test(

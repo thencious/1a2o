@@ -63,7 +63,7 @@ const slackPreviews: SlackPreview[] = [
   },
   {
     title: "Automation channel message",
-    text: "Rule matched: a high priority email needs review.\n\n_Reply with <@UAPP123> to chat about your emails._",
+    text: "Automation matched: a high priority email needs review.\n\n_Reply with <@UAPP123> to chat about your emails._",
   },
   {
     title: "Draft reply notification",

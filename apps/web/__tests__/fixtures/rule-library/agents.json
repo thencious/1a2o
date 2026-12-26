@@ -1,0 +1,205 @@
+[
+  { "name": "Make a task when an agent needs my input" },
+  {
+    "name": "Turn a rough request into a clear prompt",
+    "includes": ["checkout.ts"]
+  },
+  { "name": "Ask for a plan before any changes" },
+  {
+    "name": "Review the result when a marked panel finishes",
+    "except": "Brainstorming design names"
+  },
+  { "name": "Find the root cause of an intermittent problem" },
+  { "name": "Check a finished change independently" },
+  {
+    "name": "Turn a finished research panel into reading notes",
+    "except": "Draft a release announcement"
+  },
+  { "name": "Save a request as a regular task" },
+  { "name": "Keep a coding patch small" },
+  {
+    "name": "Summarize selected output for a teammate",
+    "includes": ["Parser.ts"]
+  },
+  { "name": "Check an agent request after 30 minutes" },
+  { "name": "Write a test-first implementation request", "includes": ["Oak"] },
+  { "name": "Save a prompt for reuse" },
+  { "name": "Ask for a read-only code review" },
+  {
+    "name": "Make an agent brief from a bug report",
+    "includes": ["E204", "Android"]
+  },
+  {
+    "name": "Track a finished build",
+    "except": "Design a new illustration for the release"
+  },
+  { "name": "Ask what is still missing" },
+  { "name": "Prepare an agent handoff for another session" },
+  { "name": "Keep a record of a long-running investigation" },
+  {
+    "name": "Require a review for release decisions",
+    "except": "Organize meeting notes"
+  },
+  { "name": "Generate edge cases from a requirement", "includes": ["12"] },
+  { "name": "Request a performance investigation" },
+  {
+    "name": "Make a task from an agent’s suggested next step",
+    "includes": ["offline.ts"]
+  },
+  {
+    "name": "Review design output on phone and desktop",
+    "except": "Calculate monthly storage totals"
+  },
+  { "name": "Ask for source-backed research" },
+  { "name": "Prepare a decision instead of a solution" },
+  { "name": "Collect an answer I need to give tomorrow" },
+  { "name": "Turn an error into a support summary", "includes": ["ERR-74"] },
+  { "name": "Keep a deployment checklist", "except": "Research form labels" },
+  {
+    "name": "Improve a prompt without widening scope",
+    "includes": ["OrderList.tsx"]
+  },
+  { "name": "Request a data-preserving migration plan" },
+  {
+    "name": "Prepare a customer-facing release summary",
+    "includes": ["Atlas"]
+  },
+  { "name": "Investigate an accessibility concern" },
+  {
+    "name": "Log an agent request for a decision",
+    "except": "Research the printer options"
+  },
+  { "name": "Get an independent check on calculations" },
+  { "name": "Convert a wish list into milestones", "includes": ["Atlas"] },
+  { "name": "Save a short summary of supplied results", "includes": ["860"] },
+  { "name": "Ask an agent to look for data loss" },
+  { "name": "Compare old and new behavior" },
+  {
+    "name": "Create a task to review completed analysis",
+    "except": "Quarterly staff newsletter"
+  },
+  { "name": "Generate a mobile usability brief", "includes": ["Atlas"] },
+  { "name": "Prepare a human-readable change log" },
+  {
+    "name": "Turn product feedback into acceptance tests",
+    "includes": ["Pin"]
+  },
+  { "name": "Identify a safe stopping point" },
+  { "name": "Create a reproducible test dataset request" },
+  {
+    "name": "Prompt a second look at automation changes",
+    "except": "Read about board game rules"
+  },
+  { "name": "Plan a safe rollback" },
+  {
+    "name": "Prepare a comparison table from findings",
+    "includes": ["Maple", "Coral", "12"]
+  },
+  { "name": "Ask for a plain-language explanation of a failure" },
+  {
+    "name": "Collect risks for a launch",
+    "includes": ["Pine", "25"],
+    "checklist": 2
+  },
+  { "name": "Test a single failure mode" },
+  { "name": "Save a decision with reasons" },
+  {
+    "name": "Improve the wording of a technical question",
+    "includes": ["cache.ts"]
+  },
+  {
+    "name": "Follow up on a waiting design choice",
+    "except": "Photo import options"
+  },
+  { "name": "Ask for a navigation audit" },
+  { "name": "Compare a screenshot with a target" },
+  { "name": "Turn a feature idea into a small pilot", "includes": ["Focus"] },
+  {
+    "name": "Create a review note after an audit",
+    "except": "Prototype folder navigation"
+  },
+  { "name": "Check a handoff after two days" },
+  {
+    "name": "Record a test plan for a recurring regression",
+    "includes": ["Compass"]
+  },
+  {
+    "name": "Convert a technical finding into an executive brief",
+    "includes": ["30"]
+  },
+  { "name": "Prepare a document review request" },
+  { "name": "Ask for exact build timings" },
+  {
+    "name": "Create a review task for a finished import",
+    "except": "Export a list of contacts to CSV"
+  },
+  { "name": "Make a task list from audit notes", "includes": ["B07", "A11"] },
+  { "name": "Get a compatibility matrix" },
+  { "name": "Check for unnecessary complexity" },
+  { "name": "Create sample copy without personal data" },
+  {
+    "name": "Turn one metric into a measurement brief",
+    "includes": ["checkout"]
+  },
+  { "name": "Ask for a usability test script" },
+  { "name": "Create a pre-meeting prep task" },
+  {
+    "name": "Create a task for agent approval requests",
+    "except": "Choose a layout · waitingOnUserInput"
+  },
+  { "name": "Organize future cleanup work" },
+  { "name": "Build a concise list of open decisions", "includes": ["Iris"] },
+  { "name": "Evaluate a proposed integration" },
+  { "name": "Get a local-first data design" },
+  { "name": "Prepare documentation for a new contributor" },
+  {
+    "name": "Recheck completed translation work",
+    "except": "Research regional pricing"
+  },
+  { "name": "Ask for a hard-to-reproduce timing test" },
+  {
+    "name": "Create a list of assumptions from an estimate",
+    "includes": ["500"]
+  },
+  { "name": "Ask for an architecture diagram" },
+  {
+    "name": "Prepare a research reading list",
+    "includes": ["example.org/grids"]
+  },
+  {
+    "name": "Set up a review of an export",
+    "except": "Compare the upload screen"
+  },
+  { "name": "Request a useful test failure report" },
+  {
+    "name": "Write a concise product experiment brief",
+    "includes": ["teacher"]
+  },
+  { "name": "Inspect a multilingual layout" },
+  { "name": "Prepare a reproducible benchmark" },
+  { "name": "Make a short technical glossary", "includes": ["transaction"] },
+  { "name": "Plan a small visual refresh" },
+  { "name": "Record a postponed design trade-off" },
+  { "name": "Get an explanation of a confusing function" },
+  { "name": "Make a lab-style reproducibility note", "includes": ["44"] },
+  { "name": "Draft a prompt for a writing critique", "includes": ["teenager"] },
+  {
+    "name": "Keep a record of finished prototype panels",
+    "except": "Maintain keyboard documentation"
+  },
+  { "name": "Ask for a file size breakdown" },
+  { "name": "Check a change across two time zones" },
+  {
+    "name": "Write a data dictionary from sample fields",
+    "includes": ["order_count", "active", "region"]
+  },
+  {
+    "name": "Turn a design discussion into a critique brief",
+    "includes": ["Compass"]
+  },
+  {
+    "name": "Plan a review for a translation choice",
+    "except": "Review the signup analytics"
+  },
+  { "name": "Archive an experiment idea manually" }
+]

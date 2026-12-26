@@ -27,16 +27,18 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
   await page.goto(`/${emailAccountId}/automation`);
   await expectVisibleAfterTransientFetch(
     page,
-    page.getByRole("heading", { name: "Rules", exact: true }),
+    page.getByRole("heading", { name: "Automation", exact: true }),
   );
   const integrationsResponse = await page.request.get("/api/mcp/integrations", {
     headers: { "x-email-account-id": emailAccountId },
   });
   expect(integrationsResponse.ok()).toBe(true);
 
-  await page.getByRole("button", { name: "Add Rule", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add Automation", exact: true })
+    .click();
 
-  const createDialog = page.getByRole("dialog", { name: "Create Rule" });
+  const createDialog = page.getByRole("dialog", { name: "Create Automation" });
   await expect(createDialog).toBeVisible();
   await expect(
     createDialog.getByRole("combobox", { name: "Trigger" }),
@@ -70,7 +72,7 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
   await page.getByRole("option", { name: "Tomorrow", exact: true }).click();
 
   await createDialog
-    .getByRole("textbox", { name: "Rule name" })
+    .getByRole("textbox", { name: "Automation name" })
     .fill(RULE_NAME);
   await createDialog.getByRole("button", { name: "Create" }).click();
   await expect
@@ -95,7 +97,7 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
   await ruleRow.getByRole("button", { name: "Toggle menu" }).click();
   await page.getByRole("menuitem", { name: "Edit manually" }).click();
 
-  const editDialog = page.getByRole("dialog", { name: "Edit Rule" });
+  const editDialog = page.getByRole("dialog", { name: "Edit Automation" });
   await expect(editDialog.getByRole("combobox").first()).toContainText(
     "Add Todoist task",
   );

@@ -15,6 +15,7 @@
     "./MailBody": "./src/MailBody.tsx",
     "./MailProductFrame": "./src/MailProductFrame.tsx",
     "./host": "./src/host.ts",
+    "./ScrollPreload": "./src/ScrollPreload.tsx",
     "./MailboxSurface": "./src/MailboxSurface.tsx",
     "./MailSidebarRow": "./src/MailSidebarRow.tsx",
     "./MailThreadRow": "./src/MailThreadRow.tsx",

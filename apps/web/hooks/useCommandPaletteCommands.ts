@@ -70,7 +70,7 @@ export function useCommandPaletteCommands({
         keywords: ["mail", "inbox", "email"],
       },
       {
-        name: "Assistant",
+        name: "Automation",
         href: prefixPath(emailAccountId, "/automation"),
         icon: SparklesIcon,
         keywords: ["ai", "assistant", "rules", "auto"],
@@ -189,11 +189,11 @@ export function useCommandPaletteCommands({
     const ruleCommands: Command[] = (rulesData ?? []).map((rule, index) => ({
       id: `rule-${rule.id}`,
       label: rule.name,
-      description: rule.instructions || "View rule",
+      description: rule.instructions || "View automation",
       icon: ScrollTextIcon,
       section: "rules" as const,
       priority: index + 1,
-      keywords: ["rule", rule.name.toLowerCase()],
+      keywords: ["automation", "rule", rule.name.toLowerCase()],
       action: () =>
         router.push(prefixPath(emailAccountId, `/assistant/rule/${rule.id}`)),
     }));

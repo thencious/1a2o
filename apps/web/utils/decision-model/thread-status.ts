@@ -1,3 +1,4 @@
+import { mailRuleAction } from "@/utils/ai-routing/catalog";
 import type { ConversationStatus } from "@/utils/reply-tracker/conversation-status-config";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
@@ -59,7 +60,7 @@ export async function decideThreadStatus({
         ),
       },
     },
-    label: "Determine thread status",
+    label: mailRuleAction,
     logger,
   });
 

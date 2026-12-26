@@ -162,7 +162,7 @@ export const getRuleExecutionForMessageTool = ({
         });
         return {
           messageId,
-          error: "Failed to load rule execution for message",
+          error: "Failed to load automation execution for message",
         };
       }
     },

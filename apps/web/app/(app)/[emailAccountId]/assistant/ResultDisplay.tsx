@@ -14,6 +14,7 @@ import { useRuleDialog } from "@/app/(app)/[emailAccountId]/assistant/RuleDialog
 import { ThreadSkipHint } from "@/app/(app)/[emailAccountId]/assistant/ThreadSkipHint";
 import { LearnedPatternExclusionHint } from "@/app/(app)/[emailAccountId]/assistant/LearnedPatternExclusionHint";
 import type { RunRulesResult } from "@/utils/ai/choose-rule/run-rules";
+import { MailActionName, StepName } from "@/components/RuleHelp";
 import { RuleActions } from "@/components/RuleActions";
 import { useAccount } from "@/providers/EmailAccountProvider";
 
@@ -135,7 +136,7 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
               ruleDialog.onOpen({ ruleId: rule.id });
             }}
           >
-            View matching rule
+            View matching automation
           </Button>
         )}
       </div>
@@ -143,22 +144,14 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
       <div className="mt-2">
         {result.actionItems?.length ? (
           <>
-            <div className="font-medium text-sm mb-1">Actions:</div>
+            <div className="font-medium text-sm mb-1">
+              <StepName name="Actions" />
+            </div>
             <RuleActions
-              actions={
-                result.actionItems?.map((action) => ({
-                  id: action.id,
-                  type: action.type,
-                  label: action.label,
-                  folderName: action.folderName,
-                  content: action.content,
-                  to: action.to,
-                  subject: action.subject,
-                  cc: action.cc,
-                  bcc: action.bcc,
-                  url: action.url,
-                })) || []
-              }
+              renderName={(action, label) => (
+                <MailActionName action={action} label={label} />
+              )}
+              actions={result.actionItems}
               provider={provider}
               labels={[]}
             />
@@ -186,7 +179,7 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
         reasonDisplay.actionFailureMessages.length > 0) && (
         <div className="mt-4 space-y-2 bg-muted p-2 rounded-md">
           <div className="font-medium text-sm">
-            Reason for choosing this rule:
+            Reason for choosing this automation:
           </div>
           {!!reasonDisplay.reason && (
             <MessageText className="whitespace-pre-wrap break-words">
@@ -196,7 +189,7 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
           {reasonDisplay.actionFailureMessages.length > 0 && (
             <div className="space-y-1">
               <div className="font-medium text-sm">Action issues:</div>
-              <ul className="list-disc space-y-1 pl-4 text-sm text-slate-700 dark:text-foreground">
+              <ul className="list-disc space-y-1 pl-4 text-sm text-foreground">
                 {reasonDisplay.actionFailureMessages.map((message) => (
                   <li key={message} className="break-words">
                     {message}

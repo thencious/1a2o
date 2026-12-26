@@ -35,11 +35,12 @@ export function LearnedPatternsSetting() {
               <DialogTitle>Learned patterns</DialogTitle>
               <DialogDescription>
                 When the AI processes your emails, it learns which senders or
-                email types consistently match the same rules. For example, it
-                might learn that emails from newsletter@example.com always match
-                your "Newsletter" rule. These learned patterns help the AI make
-                faster, more accurate decisions over time. You can view, edit,
-                or remove patterns that have been learned.
+                email types consistently match the same automations. For
+                example, it might learn that emails from newsletter@example.com
+                always match your "Newsletter" automation. These learned
+                patterns help the AI make faster, more accurate decisions over
+                time. You can view, edit, or remove patterns that have been
+                learned.
               </DialogDescription>
             </DialogHeader>
             <div className="min-w-0 overflow-y-auto">
@@ -68,7 +69,7 @@ function Content() {
           {data?.groups.map((group) => (
             <Card key={group.id}>
               <CardHeader>
-                <CardTitle>{group.rule?.name || "No rule"}</CardTitle>
+                <CardTitle>{group.rule?.name || "No automation"}</CardTitle>
               </CardHeader>
               <CardContent>
                 <ViewLearnedPatterns groupId={group.id} />

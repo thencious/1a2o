@@ -1,5 +1,6 @@
 "use server";
 
+import { changeMailboxSetting } from "@/utils/automation/mail-settings";
 import { toggleRule } from "@/utils/rule/toggle-rule";
 import { getDefaultMailSplitDrafts } from "@/utils/split-inbox/default-splits";
 import { ONBOARDING_PROCESS_EMAILS_COUNT } from "@/utils/config";
@@ -15,6 +16,7 @@ import {
   type CategoryConfig,
   type CategoryAction,
   toggleRuleBody,
+  coldEmailSettingBody,
   toggleAllRulesBody,
   copyRulesFromAccountBody,
   importRulesBody,
@@ -22,6 +24,7 @@ import {
 import prisma from "@/utils/prisma";
 import { isDuplicateError, isNotFoundError } from "@/utils/prisma-helpers";
 import { flattenConditions } from "@/utils/condition";
+import { automationRuleScope, isAutomationRule } from "@/utils/rule/scope";
 import { ActionType, SystemType } from "@/generated/prisma/enums";
 import { sanitizeActionFields } from "@/utils/action-item";
 import {
@@ -32,6 +35,7 @@ import {
   createRuleWithResolvedActions,
   replaceRuleWithResolvedActions,
   setRuleEnabled,
+  setColdEmailSetting,
   type RuleActionCreateData,
   addActionOwnershipToInput,
   assertIntegrationActionsConnected,
@@ -180,7 +184,7 @@ export const enableDraftRepliesAction = actionClient
   .inputSchema(enableDraftRepliesBody)
   .action(
     async ({
-      ctx: { emailAccountId, provider, logger },
+      ctx: { emailAccountId, userId, provider, logger },
       parsedInput: { enable },
     }) => {
       if (env.NEXT_PUBLIC_AUTO_DRAFT_DISABLED && enable) return;
@@ -198,6 +202,15 @@ export const enableDraftRepliesAction = actionClient
       if (!existingRule && !enable) {
         return;
       }
+      if (
+        existingRule &&
+        (await changeMailboxSetting(userId, emailAccountId, {
+          kind: "draft",
+          id: existingRule.id,
+          enabled: enable,
+        }))
+      )
+        return;
 
       const rule = existingRule
         ? existingRule.enabled === enable
@@ -278,12 +291,12 @@ export const deleteRuleAction = actionClient
     if (!rule) return; // already deleted
     if (rule.organizationRuleId) {
       throw new SafeError(
-        "This rule is managed by your organization and can't be deleted here.",
+        "This automation is managed by your organization and can't be deleted here.",
       );
     }
     if (rule.systemType) {
       throw new SafeError(
-        "Default rules cannot be deleted. Disable them instead.",
+        "Default automations cannot be deleted. Disable them instead.",
       );
     }
 
@@ -488,9 +501,19 @@ export const toggleRuleAction = actionClient
   .inputSchema(toggleRuleBody)
   .action(
     async ({
-      ctx: { emailAccountId, provider, logger },
+      ctx: { emailAccountId, userId, provider, logger },
       parsedInput: { ruleId, systemType, enabled },
     }) => {
+      if (
+        ruleId &&
+        systemType !== SystemType.COLD_EMAIL &&
+        (await changeMailboxSetting(userId, emailAccountId, {
+          kind: "enabled",
+          id: ruleId,
+          enabled,
+        }))
+      )
+        return;
       await toggleRule({
         ruleId,
         systemType,
@@ -502,33 +525,80 @@ export const toggleRuleAction = actionClient
     },
   );
 
+export const setColdEmailSettingAction = actionClient
+  .metadata({ name: "setColdEmailSetting" })
+  .inputSchema(coldEmailSettingBody)
+  .action(
+    async ({ ctx: { emailAccountId, provider, logger }, parsedInput }) => {
+      try {
+        if ("create" in parsedInput) {
+          await toggleRule({
+            emailAccountId,
+            provider,
+            logger,
+            ruleId: undefined,
+            systemType: SystemType.COLD_EMAIL,
+            enabled: true,
+            createLabelOnly: true,
+          });
+          return;
+        }
+        await setColdEmailSetting({ ...parsedInput, emailAccountId });
+      } catch (error) {
+        if (isDuplicateError(error, "name"))
+          throw new SafeError(
+            "An automation with this name already exists. Rename it before setting up cold email.",
+          );
+        if (isNotFoundError(error) || isDuplicateError(error))
+          throw new SafeError(
+            "Cold email settings changed. Review the current settings and try again.",
+          );
+        throw error;
+      }
+    },
+  );
+
 export const toggleAllRulesAction = actionClient
   .metadata({ name: "toggleAllRules" })
   .inputSchema(toggleAllRulesBody)
-  .action(async ({ ctx: { emailAccountId }, parsedInput: { enabled } }) => {
-    if (enabled) {
-      await prisma.rule.updateMany({
-        where: { emailAccountId, organizationRuleId: null },
-        data: { enabled },
+  .action(
+    async ({ ctx: { emailAccountId, userId }, parsedInput: { enabled } }) => {
+      const updated = await changeMailboxSetting(userId, emailAccountId, {
+        kind: "all",
+        enabled,
       });
-    } else {
-      await prisma.$transaction([
-        prisma.rule.updateMany({
-          where: { emailAccountId, organizationRuleId: null },
+      const where = {
+        emailAccountId,
+        organizationRuleId: null,
+        ...automationRuleScope,
+        ...(updated?.mailOrigins && {
+          id: { notIn: Object.keys(updated.mailOrigins) },
+        }),
+      };
+      if (enabled) {
+        await prisma.rule.updateMany({
+          where,
           data: { enabled },
-        }),
-        prisma.emailAccount.update({
-          where: { id: emailAccountId },
-          data: {
-            followUpAwaitingReplyDays: null,
-            followUpNeedsReplyDays: null,
-          },
-        }),
-      ]);
-    }
+        });
+      } else {
+        await prisma.$transaction([
+          prisma.rule.updateMany({
+            where,
+            data: { enabled },
+          }),
+          prisma.emailAccount.update({
+            where: { id: emailAccountId },
+            data: {
+              followUpAwaitingReplyDays: null,
+              followUpNeedsReplyDays: null,
+            },
+          }),
+        ]);
+      }
 
-    return { success: true };
-  });
+      return { success: true };
+    },
+  );
 
 export const copyRulesFromAccountAction = actionClientUser
   .metadata({ name: "copyRulesFromAccount" })
@@ -569,7 +639,7 @@ export const copyRulesFromAccountAction = actionClientUser
         throw new SafeError("Target account not found or unauthorized");
       }
 
-      const sourceRules = await prisma.rule.findMany({
+      const sourceRows = await prisma.rule.findMany({
         where: {
           emailAccountId: sourceEmailAccountId,
           id: { in: ruleIds },
@@ -578,6 +648,7 @@ export const copyRulesFromAccountAction = actionClientUser
         include: { actions: true },
       });
 
+      const sourceRules = sourceRows.filter(isAutomationRule);
       if (sourceRules.length === 0) {
         return { copiedCount: 0, replacedCount: 0 };
       }
@@ -597,7 +668,9 @@ export const copyRulesFromAccountAction = actionClientUser
 
       // Build lookup maps for matching existing rules
       const targetRulesByName = new Map(
-        targetRules.map((r) => [r.name.toLowerCase(), r.id]),
+        targetRules
+          .filter(isAutomationRule)
+          .map((r) => [r.name.toLowerCase(), r.id]),
       );
       const targetRulesBySystemType = new Map(
         targetRules
@@ -765,11 +838,11 @@ function handleRuleError(error: unknown, logger: Logger) {
   if (error instanceof SafeError) throw error;
 
   if (isDuplicateError(error, "name")) {
-    throw new SafeError("Rule name already exists");
+    throw new SafeError("Automation name already exists");
   }
   if (isDuplicateError(error, "groupId")) {
     throw new SafeError(
-      "Group already has a rule. Please use the existing rule.",
+      "Group already has an automation. Please use the existing automation.",
     );
   }
   logger.error("Error creating/updating rule", { error });
@@ -965,7 +1038,9 @@ export const importRulesAction = actionClient
       });
 
       const rulesByName = new Map(
-        existingRules.map((r) => [r.name.toLowerCase(), r.id]),
+        existingRules
+          .filter(isAutomationRule)
+          .map((r) => [r.name.toLowerCase(), r.id]),
       );
       const rulesBySystemType = new Map(
         existingRules
@@ -978,6 +1053,10 @@ export const importRulesAction = actionClient
       let skippedCount = 0;
 
       for (const rule of rules) {
+        if (!isAutomationRule(rule)) {
+          skippedCount++;
+          continue;
+        }
         try {
           // Match by systemType first, then by name
           const existingRuleId = rule.systemType

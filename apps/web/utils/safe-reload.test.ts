@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isSafeToReload,
   registerOpenComposer,
-  reloadAtNextSafeMoment,
-  runPendingReloads,
+  activateWhenIdle,
 } from "./safe-reload";
 
 afterEach(() => {
@@ -23,7 +22,12 @@ describe("safe reload", () => {
     expect(isSafeToReload()).toBe(true);
   });
 
-  it.each(["input", "textarea", "editable"])("blocks focused %s", (kind) => {
+  it.each([
+    "input",
+    "textarea",
+    "editable",
+    "iframe",
+  ])("blocks focused %s", (kind) => {
     const element = document.createElement(kind === "editable" ? "div" : kind);
     if (kind === "editable") {
       element.tabIndex = 0;
@@ -36,52 +40,51 @@ describe("safe reload", () => {
     expect(isSafeToReload()).toBe(true);
   });
 
-  it("waits for a safe route change or hidden window, and only runs once", () => {
-    const reload = vi.fn();
-    const cancel = reloadAtNextSafeMoment(reload);
+  it("waits for a hidden window without an open composer and only runs once", () => {
+    const activate = vi.fn();
+    const cancel = activateWhenIdle(activate);
     const close = registerOpenComposer();
-    runPendingReloads();
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(reload).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
     close();
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(reload).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
-    runPendingReloads();
-    expect(reload).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(activate).toHaveBeenCalledTimes(1);
     cancel();
   });
 
   it("ignores the hidden state of a page that is unloading", () => {
-    const reload = vi.fn();
-    const cancel = reloadAtNextSafeMoment(reload);
+    const activate = vi.fn();
+    const cancel = activateWhenIdle(activate);
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     window.dispatchEvent(new Event("pagehide"));
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(reload).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
     cancel();
   });
 
-  it("resumes hidden reloads after a back-forward cache restore", () => {
-    const reload = vi.fn();
-    const cancel = reloadAtNextSafeMoment(reload);
+  it("resumes background activation after a back-forward cache restore", () => {
+    const activate = vi.fn();
+    const cancel = activateWhenIdle(activate);
     window.dispatchEvent(new Event("pagehide"));
     window.dispatchEvent(new Event("pageshow"));
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledTimes(1);
     cancel();
   });
 
-  it("runs on a safe route change and supports cancellation", () => {
-    const reload = vi.fn();
-    const cancel = reloadAtNextSafeMoment(reload);
+  it("leaves visible workspaces alone and supports cancellation", () => {
+    const activate = vi.fn();
+    const cancel = activateWhenIdle(activate);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(activate).not.toHaveBeenCalled();
     cancel();
-    runPendingReloads();
-    expect(reload).not.toHaveBeenCalled();
-    reloadAtNextSafeMoment(reload);
-    runPendingReloads();
-    expect(reload).toHaveBeenCalledTimes(1);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(activate).not.toHaveBeenCalled();
   });
 });

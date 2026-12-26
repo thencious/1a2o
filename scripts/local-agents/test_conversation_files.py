@@ -39,14 +39,33 @@ class ConversationFilesTest(unittest.TestCase):
             scope.observe({"type": "agentMessage", "text": "![result](<exports & drafts/mist on hills.png>) ![](../outside.png)"})
             reference = "exports%20%26%20drafts/mist%20on%20hills.png"
             self.assertEqual(scope.read(reference)["name"], file.name)
-            with patch("conversation_artifacts.sys.platform", "win32"), patch("conversation_artifacts.os.startfile", create=True) as launch:
+            with patch("conversation_artifacts.sys.platform", "win32"), patch("conversation_artifacts.subprocess.Popen") as launch:
                 scope.open_folder(reference)
-                launch.assert_called_once_with(str(folder.resolve()), "open")
+                self.assertEqual(launch.call_args.args[0], ["explorer.exe", "/select,", str(file.resolve())])
                 file.unlink()
                 for invalid in (reference, "../outside.png", str(folder), "exports & drafts/private.png", "https://test/a.png", None):
                     with self.assertRaises(ValueError):
                         scope.open_folder(invalid)
                 self.assertEqual(launch.call_count, 1)
+
+    def test_wrapped_terminal_and_chat_links_reveal_the_same_model_without_read_access(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            model = root / "CAD models" / "washer - wider slots.stl"
+            model.parent.mkdir()
+            model.touch()
+            scope = ThreadArtifacts(root)
+            ref = model.as_posix()
+            scope.observe({"type": "agentMessage", "text": f"[Open the modified STL](<{ref}>)"})
+            for label in [ref, "CAD\nmodels/washer - wi\nder slots.stl"]:
+                self.assertEqual(scope.reveal_path(label), model)
+            with self.assertRaises(ValueError):
+                scope.read(ref)
+            with self.assertRaises(ValueError):
+                scope.reveal_path("other.stl")
+            scope.observe({"type": "agentMessage", "text":"[Other](<CAD models/washer - widerslots.stl>)"})
+            with self.assertRaises(ValueError):
+                scope.reveal_path("CAD models/washer - wider\nslots.stl")
 
     def test_generated_media_keeps_folder_access_without_decoding_the_inline_result(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -61,9 +80,9 @@ class ConversationFilesTest(unittest.TestCase):
                 scope.observe({"type":"imageGeneration", "result":"inline", "savedPath":str(generated)})
             with self.assertRaisesRegex(ValueError, "16 MiB"):
                 scope.read(str(generated))
-            with patch("conversation_artifacts.sys.platform", "win32"), patch("conversation_artifacts.os.startfile", create=True) as launch:
+            with patch("conversation_artifacts.sys.platform", "win32"), patch("conversation_artifacts.subprocess.Popen") as launch:
                 scope.open_folder(str(generated))
-                launch.assert_called_once_with(str(root.resolve()), "open")
+                self.assertEqual(launch.call_args.args[0], ["explorer.exe", "/select,", str(generated.resolve())])
 
     def test_local_media_attachments_are_scoped_to_their_conversation(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ", {"LOCALAPPDATA":temp}):

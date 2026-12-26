@@ -1,0 +1,153 @@
+.workspace {
+  --agent-thumb: hsl(var(--foreground) / 26%);
+  --agent-thumb-hover: hsl(var(--foreground) / 44%);
+  --agent-thumb-active: hsl(var(--foreground) / 60%);
+}
+
+.workspace [data-agent-editor] {
+  --agent-prompt-tint: 6%;
+  --agent-prompt-background: color-mix(
+    in srgb,
+    var(--agent-background),
+    var(--ui-text) var(--agent-prompt-tint)
+  );
+  color: var(--ui-text);
+  background-color: var(--agent-background);
+}
+
+.workspace [data-agent-input-border] {
+  --agent-input-width: 1px;
+  --agent-input-stroke: color-mix(
+    in srgb,
+    var(--agent-status-color) 60%,
+    transparent
+  );
+}
+@media (min-resolution: 2dppx) {
+  .workspace [data-agent-input-border] {
+    --agent-input-width: 0.5px;
+  }
+}
+.workspace [data-agent-input-border]:focus-within,
+.workspace [data-agent-editor="cli"]:focus-within [data-agent-input-border] {
+  --agent-input-stroke: var(--agent-status-color);
+}
+
+/* Reserve the same track in both rows so the header and panel edges
+   still align when the grid needs a vertical scrollbar. */
+.header,
+.grid {
+  padding-inline: 0.5rem;
+  scrollbar-gutter: stable;
+}
+.header {
+  padding-inline-start: 0.625rem;
+  overflow: hidden;
+}
+
+.compact .header {
+  flex-wrap: nowrap;
+  gap: var(--ui-space-1);
+  min-height: 41px;
+  padding-inline: 25px 30px;
+  scrollbar-gutter: auto;
+}
+.compact .grid {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.compact [data-agent-panel] {
+  border: 0;
+  border-radius: 0;
+}
+.compact [data-agent-panel] > header {
+  height: 41px;
+  cursor: default;
+}
+.workspace [data-agent-title],
+.workspace [data-agent-title-editor] {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+}
+.workspace [data-agent-title] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: inherit;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+.workspace [data-agent-title-editor] {
+  height: 24px;
+  padding-inline: 4px;
+  user-select: text;
+  outline: 1px solid var(--ui-muted);
+  background: var(--ui-field);
+  border-radius: 5px;
+}
+.compact [data-agent-title],
+.compact [data-agent-title-editor] {
+  font-weight: 550;
+}
+
+@media (pointer: fine) and (forced-colors: none) {
+  .workspace ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  .workspace ::-webkit-scrollbar-track,
+  .workspace ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  .workspace ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  .workspace ::-webkit-scrollbar-thumb {
+    min-height: 24px;
+  }
+
+  /* xterm supplies its own slider. Keep the full hit area on both
+     scrollbars and inset just the painted thumb. */
+  .workspace ::-webkit-scrollbar-thumb,
+  .workspace
+    [data-agent-editor="cli"]
+    [class~="xterm-scrollable-element"]
+    > [class~="scrollbar"]
+    > [class~="slider"] {
+    box-sizing: border-box;
+    background: var(--agent-thumb) padding-box;
+    border: 2px solid transparent;
+    border-radius: var(--ui-pill);
+  }
+
+  .workspace ::-webkit-scrollbar-thumb:hover,
+  .workspace
+    [data-agent-editor="cli"]
+    [class~="xterm-scrollable-element"]
+    > [class~="scrollbar"]
+    > [class~="slider"]:hover {
+    background-color: var(--agent-thumb-hover);
+  }
+  .workspace ::-webkit-scrollbar-thumb:active,
+  .workspace
+    [data-agent-editor="cli"]
+    [class~="xterm-scrollable-element"]
+    > [class~="scrollbar"]
+    > [class~="slider"][class~="active"] {
+    background-color: var(--agent-thumb-active);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .workspace * {
+    scrollbar-color: var(--agent-thumb) transparent;
+    scrollbar-width: thin;
+  }
+}

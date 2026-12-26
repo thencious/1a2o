@@ -42,7 +42,7 @@ test("persists personalization, drafting, and advanced settings", async ({
     "Draft knowledge base",
     "Learned patterns",
     "Sync to browser extension",
-    "Multi-rule selection",
+    "Multiple matches",
     "Include referral signature",
     "Allow hidden links in AI drafts",
     "Sensitive data protection",
@@ -106,7 +106,7 @@ test("persists personalization, drafting, and advanced settings", async ({
     })
     .toMatchObject({ draftReplyConfidence: "HIGH_CONFIDENCE" });
 
-  const multiRuleItem = getAutomationSettingsCard(page, "Multi-rule selection");
+  const multiRuleItem = getAutomationSettingsCard(page, "Multiple matches");
   await multiRuleItem.getByRole("switch").click();
   await expect
     .poll(() => getAutomationSettingsState(emailAccountId), {

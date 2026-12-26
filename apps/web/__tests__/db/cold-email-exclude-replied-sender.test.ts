@@ -94,6 +94,90 @@ describe.skipIf(!RUN_DB_TESTS)(
       expect(items[0]).toMatchObject({ value: coldSender, exclude: true });
     });
 
+    test("matches a case-variant exclusion without asking the provider about that sender", async () => {
+      await prisma.groupItem.updateMany({
+        where: { groupId },
+        data: { exclude: true, source: "USER" },
+      });
+      const previous = vi.fn().mockResolvedValue(true);
+      const { checkColdEmailGuards } = await import(
+        "@/utils/cold-email/is-cold-email"
+      );
+      const result = await checkColdEmailGuards({
+        logger,
+        email: {
+          id: "incoming",
+          from: `Person <${coldSender.toUpperCase()}>`,
+          to: accountEmail,
+          subject: "Meeting",
+          content: "Test",
+          date: new Date(),
+        },
+        emailAccount: (await prisma.emailAccount.findUniqueOrThrow({
+          where: { id: emailAccountId },
+          include: { user: true },
+        })) as any,
+        provider: {
+          hasPreviousCommunicationsWithSenderOrDomain: previous,
+        } as any,
+        coldEmailRule: { instructions: null, groupId },
+      });
+      expect(result).toMatchObject({ isColdEmail: false, reason: "excluded" });
+      expect(previous).not.toHaveBeenCalled();
+    });
+
+    test("does not recreate a normalized AI inclusion over an explicit legacy exclusion", async () => {
+      await prisma.groupItem.updateMany({
+        where: { groupId },
+        data: { exclude: true, source: "USER" },
+      });
+      const { saveLearnedPattern } = await import(
+        "@/utils/rule/learned-patterns"
+      );
+      await saveLearnedPattern({
+        emailAccountId,
+        from: coldSender.toLowerCase(),
+        ruleId: coldEmailRuleId,
+        source: "AI",
+        exclude: false,
+        logger,
+      });
+      expect(
+        await prisma.groupItem.findMany({ where: { groupId } }),
+      ).toMatchObject([{ value: coldSender, exclude: true, source: "USER" }]);
+    });
+
+    test("a reply clears every case variant but leaves a similarly spelled sender alone", async () => {
+      await prisma.groupItem.createMany({
+        data: [
+          coldSender.toLowerCase(),
+          "a_b@example.test",
+          "axb@example.test",
+        ].map((value) => ({
+          groupId,
+          type: GroupItemType.FROM,
+          value,
+          exclude: false,
+        })),
+      });
+      await excludeRepliedSendersFromColdEmail({
+        emailAccountId,
+        message: getMockMessage({ to: `${coldSender}, a_b@example.test` }),
+        provider,
+        logger,
+      });
+      const rows = await prisma.groupItem.findMany({ where: { groupId } });
+      expect(rows).toHaveLength(4);
+      expect(
+        rows
+          .filter((i) => i.exclude)
+          .map((i) => i.value)
+          .sort(),
+      ).toEqual(
+        [coldSender, coldSender.toLowerCase(), "a_b@example.test"].sort(),
+      );
+    });
+
     test("the sender no longer short-circuits the cold email blocker", async () => {
       await excludeRepliedSendersFromColdEmail({
         emailAccountId,

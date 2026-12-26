@@ -1,6 +1,7 @@
 import { useState, type MouseEvent } from "react";
 
 export function useListSelection() {
+  const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
 
   function selectRow(
@@ -8,11 +9,11 @@ export function useListSelection() {
     focusedId: string | undefined,
     event: { ctrlKey: boolean; metaKey: boolean },
   ) {
-    const additive = event.ctrlKey || event.metaKey;
+    const additive = selecting || event.ctrlKey || event.metaKey;
     setSelectedIds((previous) => {
       if (!additive) return new Set([id]);
       const next = new Set(
-        previous.size || !focusedId ? previous : [focusedId],
+        selecting || previous.size || !focusedId ? previous : [focusedId],
       );
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -25,17 +26,25 @@ export function useListSelection() {
   }
   return {
     selectedIds,
+    selecting,
+    toggleSelectionMode() {
+      setSelecting((active) => !active);
+      setSelectedIds(new Set());
+    },
     rowProps(id: string, focusedId: string | undefined, open: () => void) {
       return {
         "aria-current": id === focusedId || undefined,
         "aria-pressed": selectedIds.has(id),
         onClick(event: MouseEvent<HTMLButtonElement>) {
           selectRow(id, focusedId, event);
-          open();
+          if (!selecting) open();
         },
         onContextMenu: () => selectContextRow(id),
       };
     },
-    clearSelection: () => setSelectedIds(new Set()),
+    clearSelection() {
+      setSelecting(false);
+      setSelectedIds(new Set());
+    },
   };
 }

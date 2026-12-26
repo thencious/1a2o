@@ -71,8 +71,8 @@ const ReconnectionEmail: ReconnectionEmailComponent = ({
               </Text>
 
               <Text className="text-[16px] text-gray-700 mb-8 mt-0">
-                Please reconnect your account to resume your automated email
-                rules and AI assistant features.
+                Please reconnect your account to resume your email automations
+                and AI assistant features.
               </Text>
 
               {/* CTA Button */}

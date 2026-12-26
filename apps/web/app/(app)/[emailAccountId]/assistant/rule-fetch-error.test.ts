@@ -6,10 +6,11 @@ describe("isMissingRuleError", () => {
     expect(isMissingRuleError({ status: 404 })).toBe(true);
   });
 
-  it("returns true when the API payload says the rule was not found", () => {
-    expect(isMissingRuleError({ info: { error: "Rule not found" } })).toBe(
-      true,
-    );
+  it.each([
+    "Automation not found",
+    "Rule not found",
+  ])("recognizes %s in the API payload", (error) => {
+    expect(isMissingRuleError({ info: { error } })).toBe(true);
   });
 
   it("returns false for other errors", () => {

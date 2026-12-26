@@ -1,5 +1,6 @@
 "use client";
 
+import { ImagePreview } from "@/components/ImageViewer";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { AssistantInlineEmailResponse } from "@/components/assistant-chat/assistant-inline-email-response";
@@ -171,12 +172,12 @@ export function MessagePart({
   if (part.type === "file") {
     if (part.mediaType.startsWith("image")) {
       return (
-        <a
+        <ImagePreview
           key={key}
-          href={part.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-block"
+          src={part.url}
+          name={part.filename ?? "attachment"}
+          openOriginal={/^https?:/i.test(part.url)}
+          className="inline-block max-w-full cursor-zoom-in"
         >
           <Image
             src={part.url}
@@ -186,7 +187,7 @@ export function MessagePart({
             className="max-h-64 max-w-full rounded-lg border object-contain"
             unoptimized
           />
-        </a>
+        </ImagePreview>
       );
     }
     return (
@@ -366,9 +367,9 @@ export function MessagePart({
   if (part.type === "tool-getUserRulesAndSettings") {
     return renderToolStatus({
       part,
-      loadingText: "Reading rules and settings...",
+      loadingText: "Reading automations and settings...",
       renderSuccess: ({ toolCallId }) => (
-        <BasicToolInfo key={toolCallId} text="Read rules and settings" />
+        <BasicToolInfo key={toolCallId} text="Read automations and settings" />
       ),
     });
   }
@@ -376,9 +377,12 @@ export function MessagePart({
   if (part.type === "tool-getRuleExecutionForMessage") {
     return renderToolStatus({
       part,
-      loadingText: "Reading rule execution details...",
+      loadingText: "Reading automation execution details...",
       renderSuccess: ({ toolCallId }) => (
-        <BasicToolInfo key={toolCallId} text="Read rule execution details" />
+        <BasicToolInfo
+          key={toolCallId}
+          text="Read automation execution details"
+        />
       ),
     });
   }
@@ -399,7 +403,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Creating rule "${part.input.name}"...`}
+          text={`Creating automation "${part.input.name}"...`}
         />
       );
     }
@@ -450,7 +454,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Updating rule "${legacyRulePart.input.ruleName}" conditions...`}
+          text={`Updating automation "${legacyRulePart.input.ruleName}" conditions...`}
         />
       );
     }
@@ -461,13 +465,19 @@ export function MessagePart({
       }
       if (!isLegacyUpdateRuleStateOutput(output)) {
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule update details" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation update details"
+          />
         );
       }
       const ruleId = getOutputField<string>(output, "ruleId");
       if (!ruleId)
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule ID in response" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation ID in response"
+          />
         );
       return (
         <UpdatedRuleConditions
@@ -487,7 +497,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Updating rule "${legacyRulePart.input.ruleName}" actions...`}
+          text={`Updating automation "${legacyRulePart.input.ruleName}" actions...`}
         />
       );
     }
@@ -499,7 +509,10 @@ export function MessagePart({
       const ruleId = getOutputField<string>(output, "ruleId");
       if (!ruleId)
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule ID in response" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation ID in response"
+          />
         );
       return (
         <UpdatedRuleActions
@@ -519,7 +532,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Updating rule "${part.input.ruleName}"...`}
+          text={`Updating automation "${part.input.ruleName}"...`}
         />
       );
     }
@@ -538,7 +551,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Preparing to delete rule "${part.input.ruleName}"...`}
+          text={`Preparing to delete automation "${part.input.ruleName}"...`}
         />
       );
     }
@@ -550,7 +563,10 @@ export function MessagePart({
       const ruleId = getOutputField<string>(output, "ruleId");
       if (!ruleId)
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule ID in response" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation ID in response"
+          />
         );
 
       const requiresDeleteConfirmation =
@@ -561,7 +577,7 @@ export function MessagePart({
           return (
             <ErrorToolCard
               key={toolCallId}
-              error="Missing delete rule confirmation details"
+              error="Missing delete automation confirmation details"
             />
           );
         }
@@ -580,7 +596,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Deleted rule "${ruleName || part.input.ruleName}"`}
+          text={`Deleted automation "${ruleName || part.input.ruleName}"`}
         />
       );
     }
@@ -599,7 +615,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`${verb} rule "${legacyPart.input.ruleName}"...`}
+          text={`${verb} automation "${legacyPart.input.ruleName}"...`}
         />
       );
     }
@@ -610,13 +626,19 @@ export function MessagePart({
       }
       if (!isLegacyUpdateRuleStateOutput(output)) {
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule update details" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation update details"
+          />
         );
       }
       const ruleId = getOutputField<string>(output, "ruleId");
       if (!ruleId)
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule ID in response" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation ID in response"
+          />
         );
 
       const requiresDeleteConfirmation =
@@ -627,7 +649,7 @@ export function MessagePart({
           return (
             <ErrorToolCard
               key={toolCallId}
-              error="Missing delete rule confirmation details"
+              error="Missing delete automation confirmation details"
             />
           );
         }
@@ -658,7 +680,7 @@ export function MessagePart({
       return (
         <BasicToolInfo
           key={toolCallId}
-          text={`Updating learned patterns for rule "${part.input.ruleName}"...`}
+          text={`Updating learned patterns for automation "${part.input.ruleName}"...`}
         />
       );
     }
@@ -670,7 +692,10 @@ export function MessagePart({
       const ruleId = getOutputField<string>(output, "ruleId");
       if (!ruleId)
         return (
-          <ErrorToolCard key={toolCallId} error="Missing rule ID in response" />
+          <ErrorToolCard
+            key={toolCallId}
+            error="Missing automation ID in response"
+          />
         );
       return (
         <UpdatedLearnedPatterns

@@ -44,6 +44,7 @@ export const Input = (props: InputProps) => {
     name: props.name,
     id: props.name,
     placeholder: props.placeholder,
+    "aria-invalid": errorMessage ? true : undefined,
     ...(props.autosizeTextarea
       ? {
           minRows: props.rows,
@@ -90,10 +91,7 @@ export const Input = (props: InputProps) => {
           ) : (
             <Component
               {...inputProps}
-              className={cn(
-                "block w-full flex-1 rounded-md border-slate-300 bg-background shadow-sm focus:border-black focus:ring-black disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted-foreground disabled:ring-slate-200 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-400 dark:focus:ring-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 dark:disabled:ring-slate-700 sm:text-sm",
-                props.className,
-              )}
+              className={cn("ui-field block w-full flex-1", props.className)}
             />
           )}
 
@@ -117,7 +115,7 @@ type LabelProps = Pick<InputProps, "name" | "label" | "tooltipText">;
 export const Label = (props: LabelProps) => (
   <label
     htmlFor={props.name}
-    className="block text-sm font-medium text-slate-700 dark:text-slate-200"
+    className="block text-sm font-medium text-foreground"
   >
     {props.tooltipText ? (
       <span className="flex items-center space-x-1">
@@ -131,13 +129,13 @@ export const Label = (props: LabelProps) => (
 );
 
 export const ExplainText = (props: { children: React.ReactNode }) => (
-  <div className="mt-1 text-sm leading-snug text-muted-foreground dark:text-slate-400">
+  <div className="mt-1 text-sm leading-snug text-muted-foreground">
     {props.children}
   </div>
 );
 
 export const ErrorMessage = (props: { message: string }) => (
-  <div className="mt-0.5 text-sm text-red-400">{props.message}</div>
+  <div className="mt-0.5 text-sm text-destructive">{props.message}</div>
 );
 
 const InputWithLeftFixedText = (props: {
@@ -146,14 +144,14 @@ const InputWithLeftFixedText = (props: {
   inputProps: any;
   className?: string;
 }) => (
-  <div className="flex rounded-md shadow-sm">
-    <span className="inline-flex max-w-[150px] flex-shrink items-center rounded-l-md border border-r-0 border-slate-300 bg-slate-50 px-3 text-muted-foreground dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 sm:max-w-full sm:text-sm">
+  <div className="flex rounded-md">
+    <span className="inline-flex max-w-[150px] flex-shrink items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-muted-foreground sm:max-w-full sm:text-sm">
       {props.leftText}
     </span>
     <input
       {...props.inputProps}
       className={cn(
-        "block w-[120px] flex-1 rounded-none rounded-r-md border-slate-300 bg-background focus:border-black focus:ring-black disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted-foreground disabled:ring-slate-200 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-400 dark:focus:ring-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 dark:disabled:ring-slate-700 sm:w-full sm:min-w-[150px] sm:max-w-full sm:text-sm",
+        "ui-field block w-[120px] flex-1 rounded-l-none sm:w-full sm:min-w-[150px] sm:max-w-full",
         props.className,
       )}
     />
@@ -166,15 +164,15 @@ const InputWithRightFixedText = (props: {
   inputProps: any;
   className?: string;
 }) => (
-  <div className="flex rounded-md shadow-sm">
+  <div className="flex rounded-md">
     <input
       {...props.inputProps}
       className={cn(
-        "block w-full min-w-0 flex-1 rounded-none rounded-l-md border-slate-300 bg-background focus:border-black focus:ring-black disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted-foreground disabled:ring-slate-200 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-400 dark:focus:ring-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 dark:disabled:ring-slate-700 sm:text-sm",
+        "ui-field block w-full flex-1 rounded-r-none",
         props.className,
       )}
     />
-    <span className="inline-flex items-center rounded-r-md border border-l-0 border-slate-300 bg-slate-50 px-3 text-muted-foreground dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 sm:text-sm">
+    <span className="inline-flex items-center rounded-r-md border border-l-0 border-input bg-muted px-3 text-muted-foreground sm:text-sm">
       {props.rightText}
     </span>
   </div>
@@ -191,7 +189,7 @@ export const AddRemoveButtons = (props: {
       {props.onClickAdd && (
         <button
           type="button"
-          className="text-slate-700 transition-transform hover:scale-110 hover:text-primary dark:text-slate-300 dark:hover:text-slate-100"
+          className="text-muted-foreground hover:text-foreground"
           onClick={props.onClickAdd}
         >
           <PlusCircleIcon className="h-6 w-6" />
@@ -200,7 +198,7 @@ export const AddRemoveButtons = (props: {
       {props.onClickRemove && (
         <button
           type="button"
-          className="text-slate-700 transition-transform hover:scale-110 hover:text-primary dark:text-slate-300 dark:hover:text-slate-100"
+          className="text-muted-foreground hover:text-foreground"
           onClick={props.onClickRemove}
         >
           <MinusCircleIcon className="h-6 w-6" />
@@ -218,7 +216,7 @@ export function LabelWithRightButton(
       <Label {...props} />
       <button
         type="button"
-        className="cursor-pointer bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-sm text-transparent hover:from-sky-600 hover:to-blue-700"
+        className="cursor-pointer text-sm text-primary hover:underline"
         onClick={props.rightButton.onClick}
       >
         {props.rightButton.text}

@@ -38,7 +38,8 @@ export function captureWorkspaceFocus(
   state: WorkspaceDomState,
   element: Element | null,
 ) {
-  if (element?.nodeType !== 1) return;
+  if (element?.nodeType !== 1 || element.closest("[data-section-navigation]"))
+    return;
   let target = element as HTMLElement;
   try {
     while (target.tagName === "IFRAME") {
@@ -114,7 +115,9 @@ export function restoreWorkspaceDom(
         }
       } else element.scrollTo(position.x, position.y);
     }
-    if (focus) {
+    // Keep the saved selection for a later visit. Restoring it now would
+    // redirect the next arrow key into the editor, including inside iframes.
+    if (focus && !state.root?.ownerDocument.body.dataset.sidebarCursor) {
       const target = focus.element.isConnected
         ? focus.element
         : focus.selector
@@ -173,9 +176,9 @@ export function restoreWorkspaceDom(
     }
     completed();
   };
-  frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(restore);
-  });
+  // The panel's layout effect runs before paint. Waiting two frames here
+  // exposed the reset scroll position before jumping to the saved position.
+  restore();
   return () => cancelAnimationFrame(frame);
 }
 

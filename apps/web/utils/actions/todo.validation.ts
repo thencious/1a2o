@@ -77,6 +77,12 @@ export const todoPreferences = z.object({
     }),
   taskUrl: z.string().url().max(2048).optional(),
 });
+export const confirmedTitle = z.object({
+  taskId: z.string().min(1).max(250),
+  confirmedAt: z.number().finite(),
+  allowAnalysis: z.boolean(),
+  updateRequest: z.uuid().optional(),
+});
 export const todoCalendarTask = z.object({
   target: calendarTarget.optional(),
   taskId: z.string().min(1).max(250),

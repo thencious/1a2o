@@ -25,7 +25,7 @@ const conditionSchema = z
       !!condition.static?.to?.trim() ||
       !!condition.static?.subject?.trim(),
     {
-      message: "A rule must include at least one condition",
+      message: "An automation must include at least one condition",
     },
   );
 

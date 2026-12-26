@@ -8,6 +8,14 @@
     connection = null;
     localStorage.removeItem(connectionKey);
   }
+  if (
+    location.pathname.endsWith("/offline.html") &&
+    new URLSearchParams(location.search).has("preload")
+  ) {
+    // Cache the authorization for offline use, but leave sync to the active editor.
+    refreshConnection();
+    return;
+  }
   const active = new Map(),
     timers = new Map(),
     statuses = new Map();
@@ -163,26 +171,19 @@
       // Direct encrypted sync remains available when the host is offline.
       report(workspace, "pending");
       try {
-        const snapshotResponse = await fetch(
-          `/api/user/todo/state?workspace=${workspace}`,
-          {
-            credentials: "same-origin",
-            cache: "no-store",
-            signal: AbortSignal.timeout(2500),
-          },
+        const snapshot = await window.WorkspaceRuntime.fetchSnapshot(
+          workspace,
+          AbortSignal.timeout(2500),
         );
-        if (snapshotResponse.ok) {
-          const snapshot = await snapshotResponse.json();
-          const worker = status.workspaces?.[workspace];
-          const payload = JSON.stringify(items(workspace));
-          if (
-            worker?.revision === snapshot.revision &&
-            !worker.pending &&
-            !worker.error &&
-            payload === JSON.stringify(snapshot.tasks)
-          )
-            report(workspace, "synced", payload);
-        }
+        const worker = status.workspaces?.[workspace];
+        const payload = JSON.stringify(items(workspace));
+        if (
+          worker?.revision === snapshot.revision &&
+          !worker.pending &&
+          !worker.error &&
+          payload === JSON.stringify(snapshot.tasks)
+        )
+          report(workspace, "synced", payload);
       } catch {
         /* An unavailable snapshot must not start a second cloud writer. */
       }
@@ -218,9 +219,14 @@
       : null;
     if (cloud && (!Array.isArray(cloud.tasks) || cloud.revision !== remote.rev))
       throw new Error("Private cloud snapshot validation failed");
-    const before = items(workspace);
+    const raw = localStorage.getItem(key);
+    const before = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(before)) throw new Error("Invalid local workspace");
+    if (raw === null && !cloud) return;
     const merged = cloud
-      ? mergeWorkspaceItems(meta.baseline, before, cloud.tasks)
+      ? raw === null
+        ? cloud.tasks
+        : mergeWorkspaceItems(meta.baseline, before, cloud.tasks)
       : before;
     const payload = JSON.stringify(merged),
       changed = payload !== JSON.stringify(before);

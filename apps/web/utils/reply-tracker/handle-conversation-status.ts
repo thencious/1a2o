@@ -1,16 +1,15 @@
+import { aiDetermineThreadStatus } from "@/utils/ai/reply/determine-thread-status";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { ModelType } from "@/utils/llms/model";
 import type { ParsedMessage, RuleWithActions } from "@/utils/types";
 import type { EmailProvider } from "@/utils/email/types";
-import { aiDetermineThreadStatus } from "@/utils/ai/reply/determine-thread-status";
 import { createScopedLogger } from "@/utils/logger";
 import { SystemType, ThreadTrackerType } from "@/generated/prisma/enums";
 import prisma from "@/utils/prisma";
-import { sortByInternalDate } from "@/utils/date";
 import { withPrismaRetry } from "@/utils/prisma-retry";
 import {
   buildThreadStatusMessagesForLLM,
-  excludeAssistantMessages,
+  conversationMessages,
 } from "@/utils/reply-tracker/thread-status-context";
 
 const logger = createScopedLogger("conversation-status-handler");
@@ -31,7 +30,7 @@ export async function determineConversationStatus({
   conversationRules: RuleWithActions[];
   message: ParsedMessage;
   emailAccount: EmailAccountWithAI;
-  provider: EmailProvider;
+  provider: Pick<EmailProvider, "getThreadMessages" | "isSentMessage">;
   modelType: ModelType;
   isTest?: boolean;
 }): Promise<{
@@ -57,10 +56,10 @@ export async function determineConversationStatus({
     };
   }
 
-  const sortedMessages = excludeAssistantMessages({
-    messages: [...threadMessages].sort(sortByInternalDate()),
-    userEmail: emailAccount.email,
-  });
+  const sortedMessages = conversationMessages(
+    threadMessages,
+    emailAccount.email,
+  );
 
   if (!sortedMessages.length) {
     logger.info("Thread only contains assistant messages, skipping");
@@ -106,7 +105,7 @@ export async function determineConversationStatus({
     });
     return {
       rule: null,
-      reason: `Conversation status determined as ${status}, but no rule enabled for this status`,
+      reason: `Conversation status determined as ${status}, but no automation enabled for this status`,
     };
   }
 
@@ -164,7 +163,9 @@ export async function updateThreadTrackers({
           messageId,
         },
       },
-      update: {},
+      // Applying a label again to the same message must leave its tracker
+      // active even though the preceding update resolved the whole thread.
+      update: { type: trackerType, resolved: false },
       create: {
         emailAccountId,
         threadId,

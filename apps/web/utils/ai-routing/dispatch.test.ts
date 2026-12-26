@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { actionGroups } from "./catalog";
 import { actionCompletion, actionModel } from "./dispatch";
 import { readActionRoute } from "./store";
 import { agentCompletion } from "./agent";
@@ -38,6 +39,22 @@ it("runs an unconfigured local action through OpenRouter Free", async () => {
   expect(readActionRoute).toHaveBeenCalledWith("u", "Messages /draft reply");
   expect(send.mock.calls[0][0]).toBe(url);
   expect(JSON.parse(send.mock.calls[0][1].body).model).toBe("openrouter/free");
+});
+it("keeps the explicit direct-output request for JSON workflows on OpenRouter Free", async () => {
+  vi.mocked(readActionRoute).mockResolvedValue({ provider: "free" });
+  await actionCompletion("u", url, {
+    ...init,
+    body: JSON.stringify({
+      ...JSON.parse(init.body),
+      reasoning: { enabled: false },
+      response_format: { type: "json_object" },
+    }),
+  });
+  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({
+    model: "openrouter/free",
+    reasoning: { enabled: false },
+    response_format: { type: "json_object" },
+  });
 });
 it("selects the requested model as the sole model through the quota gateway", async () => {
   vi.mocked(readActionRoute).mockResolvedValue({
@@ -99,4 +116,15 @@ it("preserves the connected Chat model for Chat only and honors a saved override
   expect((await actionModel("u", "assistant-chat"))?.modelName).toBe(
     "openrouter/free",
   );
+});
+
+it("uses a single mail matching route for ordinary and reply labels", async () => {
+  const routes = actionGroups["Mail and automation"];
+  expect(Object.keys(routes)).not.toContain("Determine thread status");
+  expect(Object.keys(routes)).toContain("Choose rule");
+  await actionCompletion("u", url, {
+    ...init,
+    headers: { "x-inbox-zero-feature": "Choose rule" },
+  });
+  expect(readActionRoute).toHaveBeenCalledExactlyOnceWith("u", "Choose rule");
 });

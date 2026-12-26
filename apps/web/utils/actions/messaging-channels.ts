@@ -383,7 +383,7 @@ export const toggleRuleChannelAction = actionClient
       ]);
 
       if (!rule) {
-        throw new SafeError("Rule not found");
+        throw new SafeError("Automation not found");
       }
       if (rule.organizationRuleId) {
         throw new SafeError(RULE_MANAGED_BY_ORGANIZATION_ERROR);

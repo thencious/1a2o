@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import useSWR from "swr";
+import { useComposerField } from "./useComposerField";
 import { beeperMention } from "@/utils/actions/beeper.validation";
 import {
   mentionQuery,
@@ -27,10 +28,10 @@ export function useMessageMentions(
 ) {
   const key = `zenro:message-mentions:${chatId}`;
   const selection = useRef<number | null>(null);
-  const [stored, setStored] = useState<{
+  const [stored, setStored] = useComposerField<{
     text: string;
     mentions: MessageMention[];
-  }>(() => {
+  }>(chatId, "mentions", () => {
     try {
       const value = JSON.parse(localStorage.getItem(key) ?? "null"),
         parsed = beeperMention.array().max(100).safeParse(value?.mentions);

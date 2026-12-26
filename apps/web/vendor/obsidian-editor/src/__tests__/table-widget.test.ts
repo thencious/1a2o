@@ -64,6 +64,15 @@ describe('serializeTable', () => {
     expect(md.split('\n')[2]).toBe('| x\\|y |');
   });
 
+  it('keeps alignment markers while resizing and editing a table', () => {
+    const table = serializeTable({
+      header: ['City', 'Code', 'Total'],
+      alignments: ['left', 'center', 'right'],
+      rows: [['Tokyo', 'TYO', '120']],
+    });
+    expect(table.split('\n')[1]).toBe('| :--- | :---: | ---: |');
+  });
+
   it('flattens newlines (cells are single-line)', () => {
     const md = serializeTable({ header: ['a'], rows: [['one\ntwo']] });
     expect(md.split('\n')[2]).toBe('| one two |');

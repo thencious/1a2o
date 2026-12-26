@@ -35,7 +35,9 @@ import {
 } from "./display";
 
 function featureLabel(name: string) {
-  return /^[a-z]+(?:-[a-z]+)+$/.test(name) ? (actions.get(name) ?? name) : name;
+  return /^[a-z]+(?:-[a-z]+)+$|\brules?\b/i.test(name)
+    ? (actions.get(name) ?? name)
+    : name;
 }
 
 const views = {
@@ -141,7 +143,7 @@ export function UsageBreakdown({
                 aria-label="Outcome filter"
                 value={outcome}
                 onChange={(e) => setOutcome(e.target.value)}
-                className="h-8 rounded-lg border border-input bg-background py-0 pl-2 pr-8 text-xs focus:ring-1"
+                className="ui-field h-8 py-0 pl-2 pr-8 text-xs"
               >
                 <option value="all">All results</option>
                 {[
@@ -156,7 +158,7 @@ export function UsageBreakdown({
                 ))}
               </select>
             )}
-            <label className="flex h-8 min-w-0 max-w-48 items-center gap-1.5 rounded-lg border bg-background/70 px-2 text-xs text-muted-foreground focus-within:border-foreground/40">
+            <label className="ui-search max-w-48 gap-1.5 px-2 text-xs">
               <Search className="size-3.5 shrink-0" />
               <input
                 type="search"

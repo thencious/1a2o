@@ -9,7 +9,7 @@ import type {
 import {
   byScheduleTime,
   remainingTime,
-  scheduledCalls,
+  scheduleEntries,
   scheduleModel,
   stepScheduleChoice,
   scheduleStatus,
@@ -48,8 +48,32 @@ const base: AgentTask = {
 const weekly = { kind: "weekly", windowHours: 24, minRemaining: 10 } as const;
 
 describe("agent scheduler", () => {
+  it("keeps a scheduled prompt bound to its original thread after a CLI switch", () => {
+    const {
+      calls: [call],
+    } = scheduleEntries(
+      [
+        {
+          ...panel,
+          chat_id: "different",
+          chat_title: "New project",
+          model: "new",
+          effort: "high",
+        },
+      ],
+      [{ ...base, chat_id: "chat", chat_title: "Original", cwd: "/original" }],
+      metadata,
+    );
+    expect(call.title).toBe("Renamed project");
+    expect(call.panel).toMatchObject({
+      id: "panel",
+      chat_id: "chat",
+      cwd: "/original",
+      model: "",
+    });
+  });
   it("uses the current title and keeps pending jobs visible when a panel is missing", () => {
-    const calls = scheduledCalls(
+    const { calls } = scheduleEntries(
       [panel],
       [
         base,
@@ -73,6 +97,30 @@ describe("agent scheduler", () => {
         ["unlinked", "Recovered", 1],
       ],
     );
+  });
+  it("keeps empty editors out of the count, numbered calls, and recovered queue", () => {
+    const blank = { ...base, id: "later", status: "draft", message: " \t\n " };
+    const { calls, previews } = scheduleEntries(
+      [panel],
+      [
+        blank,
+        base,
+        { ...blank, id: "abandoned", status: "scheduled" },
+        { ...blank, id: "paused", status: "paused" },
+      ],
+      metadata,
+    );
+    expect(calls.map((call) => [call.task.id, call.index])).toEqual([
+      ["early", 1],
+    ]);
+    expect(previews.map((call) => call.task.id)).toEqual(["later"]);
+    expect(scheduleStatus(blank)).toBe("New task");
+    const filled = scheduleEntries(
+      [panel],
+      [{ ...blank, message: "Review", status: "scheduled" }, base],
+    );
+    expect(filled.calls.map((call) => call.index)).toEqual([1, 2]);
+    expect(filled.previews).toHaveLength(0);
   });
   it("places non-urgent calls by the actual start of the window, even when no timed reset exists", () => {
     const task = { ...base, delay: weekly, due: null };

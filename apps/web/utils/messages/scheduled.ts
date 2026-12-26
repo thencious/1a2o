@@ -140,10 +140,22 @@ export function listScheduledMessages(userId: string, chatId: string) {
   });
 }
 
-export async function cancelScheduledMessage(userId: string, id: string) {
+export async function cancelScheduledMessage(
+  userId: string,
+  id: string,
+  expected?: { chatId: string; revision: string },
+) {
   assertBeeperOwner(userId);
   const result = await prisma.scheduledMessage.updateMany({
-    where: { id, userId, status: { in: ["PENDING", "FAILED"] } },
+    where: {
+      id,
+      userId,
+      status: { in: ["PENDING", "FAILED"] },
+      ...(expected && {
+        chatId: expected.chatId,
+        updatedAt: new Date(expected.revision),
+      }),
+    },
     data: { status: "CANCELED" },
   });
   if (!result.count)

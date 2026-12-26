@@ -2,6 +2,7 @@
 
 import { useRef, useState, type DragEvent, type PointerEvent } from "react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import type { MonthCalendar, MonthEvent } from "@/utils/calendar/month-types";
 import { calendarDropInput } from "@/utils/calendar/event-drop";
 import type { SaveMonthEvent } from "@/utils/actions/calendar-month.validation";
@@ -39,7 +40,6 @@ export function useCalendarEventDrag(
       copy: boolean;
     }[]
   >([]);
-  const [message, setMessage] = useState("");
   const [failures, setFailures] = useState<
     {
       message: string;
@@ -58,7 +58,9 @@ export function useCalendarEventDrag(
     if (pending.current.has(key)) return;
     pending.current.add(key);
     setFailures((list) => list.filter((f) => keyOf(f.event) !== key));
-    setMessage(copy ? "Copying calendar item…" : "Updating calendar item…");
+    const progress = toast.loading(
+      copy ? "Copying calendar item…" : "Updating calendar item…",
+    );
     const projected = {
       ...event,
       ...input,
@@ -86,7 +88,9 @@ export function useCalendarEventDrag(
     try {
       const result = await saveMonthEventAction(input);
       if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-      setMessage(copy ? "Calendar item copied." : "Calendar item updated.");
+      toast.success(copy ? "Calendar item copied." : "Calendar item updated.", {
+        id: progress,
+      });
       try {
         await onSaved(
           { ...projected, id: result.data.id, etag: result.data.etag ?? "" },
@@ -94,17 +98,20 @@ export function useCalendarEventDrag(
           copy,
         );
       } catch {
-        setMessage("Saved. Refresh calendars to load the latest details.");
+        toast.info("Saved. Refresh calendars to load the latest details.", {
+          id: progress,
+        });
       }
     } catch (error) {
-      setMessage("");
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not save this calendar item.";
+      toast.error(message, { id: progress });
       setFailures((list) => [
         ...list,
         {
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not save this calendar item.",
+          message,
           input,
           event,
           copy,
@@ -235,7 +242,7 @@ export function useCalendarEventDrag(
           });
           if (input) save(input, item.event, drag.altKey);
         } catch (error) {
-          setMessage(
+          toast.error(
             error instanceof Error
               ? error.message
               : "Could not move this calendar item.",
@@ -266,7 +273,7 @@ export function useCalendarEventDrag(
         });
         if (input) save(input, event, false);
       } catch (error) {
-        setMessage(
+        toast.error(
           error instanceof Error
             ? error.message
             : "Could not resize this event.",
@@ -278,7 +285,6 @@ export function useCalendarEventDrag(
     dropProps,
     target,
     busy: failure ? pending.current.has(keyOf(failure.event)) : false,
-    message,
     failure,
     retry: () => {
       if (failure) save(failure.input, failure.event, failure.copy);

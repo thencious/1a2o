@@ -1,7 +1,7 @@
 import { retainWorkspacePage } from "@/components/retain-workspace-page";
-import { AgentsWorkspace } from "./AgentsWorkspace";
+import { AgentSlot } from "./AgentSlot";
 function AgentsPage() {
-  return <AgentsWorkspace />;
+  return <AgentSlot />;
 }
 
 export default retainWorkspacePage(AgentsPage);

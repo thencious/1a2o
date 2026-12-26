@@ -1,0 +1,268 @@
+/* Shared by the workspace, portalled controls and offline editor documents.
+   Color channels are HSL so Tailwind opacity modifiers work in tinted rows. */
+@font-face {
+  font-family: "1a2o Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/open-todo-zero/InterVariable.woff2") format("woff2");
+}
+
+:root {
+  --font-inter: "1a2o Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --ui-title: 18px;
+  --ui-heading: 16px;
+  --ui-body: 14px;
+  --ui-label: 13px;
+  --ui-small: 12px;
+  --ui-caption: 11px;
+  --ui-leading: 1.4;
+  --ui-weight: 500;
+  --ui-semibold: 600;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-icon: 16px;
+  --ui-control-sm: 28px;
+  --ui-control: 32px;
+  --ui-control-lg: 36px;
+  --ui-touch: 40px;
+  --ui-radius-sm: 6px;
+  --ui-radius: 8px;
+  --ui-radius-panel: 12px;
+  --ui-radius-dialog: 16px;
+  --ui-pill: 9999px;
+  --radius: var(--ui-radius);
+  --ui-duration: 120ms;
+  --ui-focus-width: 2px;
+  --ui-disabled: 0.5;
+  --ui-status-connected: #22c55e;
+  --ui-status-working: #fbbf24;
+  --ui-status-unavailable: #ef4444;
+  --ui-status-pending: #666;
+  /* Leave headroom above the workspace for cards and reading surfaces.
+     The steps below it mirror the dark palette's perceived contrast. */
+  --workspace-l: 93.5%;
+  --canvas-l: var(--workspace-l);
+  --card-l: 96.5%;
+  --popover-l: 97.5%;
+  --field-l: 90%;
+  --muted-l: 86.5%;
+  --secondary-l: 84.5%;
+  --accent-l: 82.5%;
+  --border-l: 81.5%;
+  --border-strong-l: 68%;
+  --input-l: 76%;
+  --sidebar-l: 91%;
+  --conversation-l: 91.5%;
+  --conversation-chroma: 35%;
+  --foreground: 0 0% 14%;
+  --muted-foreground: 0 0% 30%;
+  --subtle: 0 0% 32%;
+  --primary: 215 82% 35%;
+  --primary-foreground: 0 0% 100%;
+  --action: 0 0% 10%;
+  --action-foreground: 0 0% 100%;
+  --action-hover: 0 0% 20%;
+  --action-active: 0 0% 28%;
+  --destructive: 351 74% 40%;
+  --destructive-foreground: 0 0% 100%;
+  --ring: 214 82% 44%;
+  --toggle: 211 90% 43%;
+  --toggle-track: 0 0% 72%;
+  --sidebar-foreground: 0 0% 27%;
+  --ui-shadow: 0 6px 24px rgb(0 0 0 / 10%), 0 1px 3px rgb(0 0 0 / 7%);
+  --ui-scrim: rgb(0 0 0 / 35%);
+  --ui-danger: #b12a43;
+  --ui-warning: #855300;
+  --ui-success: #136640;
+  --ui-code: #e3e4e6;
+  --ui-purple: #6c3299;
+  --ui-orange: #934410;
+  --ui-cyan: #086273;
+  --todo-urgent: #af3631;
+  --todo-overdue: #a7293f;
+  --todo-important-heading: #121212;
+  --todo-text: #2b2b2b;
+  --todo-checked: #c7c7c7;
+  --note-title: #393939;
+  --note-editor: #f5f5f5;
+
+  color-scheme: light;
+}
+
+:root.dark {
+  --workspace-l: 13%;
+  --card-l: 16%;
+  --popover-l: 16%;
+  --field-l: 16%;
+  --muted-l: 19%;
+  --secondary-l: 22%;
+  --accent-l: 24%;
+  --border-l: 24%;
+  --border-strong-l: 33%;
+  --input-l: 29%;
+  --sidebar-l: 11%;
+  --conversation-l: 12%;
+  --conversation-chroma: 18%;
+  --foreground: 0 0% 92%;
+  --muted-foreground: 0 0% 70%;
+  --subtle: 0 0% 63%;
+  --primary: 211 100% 75%;
+  --primary-foreground: 0 0% 10%;
+  --action: 0 0% 100%;
+  --action-foreground: 0 0% 9.4%;
+  --action-hover: 0 0% 93%;
+  --action-active: 0 0% 83%;
+  --destructive: 350 100% 75%;
+  --destructive-foreground: 0 0% 10%;
+  --ring: 210 100% 70%;
+  --toggle: 210 85% 48%;
+  --toggle-track: 0 0% 33%;
+  --sidebar-foreground: 0 0% 83%;
+  --ui-status-pending: #a8a8a8;
+  --ui-shadow: 0 8px 26px rgb(0 0 0 / 28%), 0 1px 4px rgb(0 0 0 / 16%);
+  --ui-scrim: rgb(0 0 0 / 55%);
+  --ui-danger: #ff91a4;
+  --ui-warning: #f5c679;
+  --ui-success: #82d9a9;
+  --ui-code: #1e1e1e;
+  --ui-purple: #dcadff;
+  --ui-orange: #ffba85;
+  --ui-cyan: #80d7e6;
+  --todo-urgent: #e99797;
+  --todo-overdue: #ffaaa4;
+  --todo-important-heading: #fff;
+  --todo-text: #ddd;
+  --todo-checked: #3b3b3b;
+  --note-title: #c7c7c7;
+  --note-editor: #1b1b1b;
+  color-scheme: dark;
+}
+
+/* Recompute the entire surface family together at each color boundary. */
+:root,
+.mail-account-theme,
+.conversation-theme {
+  --tint: var(--ui-hue, 0) var(--ui-chroma, 0%);
+  --background: var(--tint) var(--canvas-l);
+  --card: var(--tint) var(--card-l);
+  --popover: var(--tint) var(--popover-l);
+  --field: var(--tint) var(--field-l);
+  --muted: var(--tint) var(--muted-l);
+  --secondary: var(--tint) var(--secondary-l);
+  --accent: var(--tint) var(--accent-l);
+  --border: var(--tint) var(--border-l);
+  --border-strong: var(--tint) var(--border-strong-l);
+  --input: var(--tint) var(--input-l);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar-background: var(--tint) var(--sidebar-l);
+  --sidebar-muted-foreground: var(--muted-foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --ui-canvas: hsl(var(--background));
+  --ui-card: hsl(var(--card));
+  --ui-popup: hsl(var(--popover));
+  --ui-field: hsl(var(--field));
+  --ui-text: hsl(var(--foreground));
+  --ui-muted: hsl(var(--muted-foreground));
+  --ui-subtle: hsl(var(--subtle));
+  --ui-hover: hsl(var(--muted));
+  --ui-selected: hsl(var(--accent));
+  --ui-tint: color-mix(in srgb, currentColor 8%, var(--ui-canvas));
+  --ui-tint-border: color-mix(in srgb, currentColor 25%, var(--ui-canvas));
+  --ui-divider: hsl(var(--border));
+  --ui-outline: hsl(var(--input));
+  --ui-outline-hover: hsl(var(--border-strong));
+  --ui-focus: hsl(var(--ring));
+  --ui-link: hsl(var(--primary));
+  --ui-on-action: hsl(var(--action-foreground));
+  --ui-action: hsl(var(--action));
+}
+
+:root {
+  --todo-background: var(--ui-canvas);
+  --todo-surface: var(--ui-card);
+  --todo-divider: var(--ui-divider);
+  --todo-hover: var(--ui-hover);
+  --todo-muted: var(--ui-subtle);
+  --todo-secondary: var(--ui-muted);
+  --todo-low: var(--ui-subtle);
+  --todo-low-heading: var(--ui-subtle);
+  --todo-low-date: var(--ui-subtle);
+  --todo-completed: var(--ui-subtle);
+  --todo-checkbox: hsl(var(--foreground) / 50%);
+  --note-placeholder: var(--ui-subtle);
+}
+
+/* React and the standalone Tasks document share the same segmented control. */
+[data-theme="view-switcher"] {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ui-canvas);
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--ui-pill);
+}
+[data-theme="view-switcher"] > :where(button) {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--ui-control-sm);
+  padding: 0 var(--ui-space-3);
+  font-size: var(--ui-label);
+  font-weight: var(--ui-weight);
+  line-height: 1.25;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  border-radius: var(--ui-pill);
+}
+[data-theme="view-switcher"] > button:is(:hover, [aria-pressed="true"]) {
+  color: var(--ui-text);
+  background: var(--ui-selected);
+}
+[data-theme="view-switcher"] > button:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: -2px;
+}
+[data-theme="view-switcher"] svg {
+  flex: none;
+  width: var(--ui-icon);
+  height: var(--ui-icon);
+  stroke-width: 1.75;
+}
+
+/* The same primary action is also used by links and the Notes document. */
+:is(a, button).workspace-primary {
+  color: var(--ui-on-action);
+  background: var(--ui-action);
+  border-radius: var(--ui-pill);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
+}
+:is(a, button:enabled).workspace-primary:hover {
+  background: hsl(var(--action-hover));
+}
+:is(a, button:enabled).workspace-primary:active {
+  background: hsl(var(--action-active));
+}
+:is(a, button).workspace-primary:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-duration: 0ms;
+  }
+}

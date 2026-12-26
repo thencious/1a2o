@@ -827,7 +827,7 @@ export function getWritableCapabilities(snapshot: AccountSettingsSnapshot) {
   return [
     {
       path: "assistant.multiRuleSelection.enabled",
-      title: "Multi-rule selection",
+      title: "Multiple matches",
       canRead: true,
       canWrite: true,
       value: snapshot.multiRuleSelectionEnabled,

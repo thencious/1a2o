@@ -1,5 +1,6 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { registerFunctions } from "@/utils/app-functions";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { asSchema, type Tool } from "ai";
 import type { Logger } from "@/utils/logger";
@@ -102,31 +103,30 @@ import {
   readAttachmentTool,
 } from "./chat-inbox-tools";
 
-export type ZenroAction = {
-  domain: string;
-  description: string;
-  writes: boolean;
-  schema: z.ZodType;
-  run: (input: unknown) => Promise<unknown>;
-};
+// Keep a stable identity per forwarded part, even when a caller only knows
+// the original message ID and cannot predict its number of attachments.
+function forwardRequestIds(ids: string[], count: number) {
+  if (count > 20)
+    throw new SafeError("Forward up to 20 attachments at a time.");
+  if (ids.length === count) return ids;
+  if (ids.length !== 1)
+    throw new SafeError(
+      "Supply one request ID for the batch or one per attachment.",
+    );
+  const [batch] = ids;
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0) return batch;
+    const suffix = createHash("sha256")
+      .update(`${batch}:${i}`)
+      .digest("hex")
+      .slice(0, 12);
+    return batch.slice(0, 24) + suffix;
+  });
+}
+
+export type { AppFunction as ZenroAction } from "@/utils/app-functions";
 export function zenroRegistry(userId: string, logger: Logger) {
-  const registry: Record<string, ZenroAction> = Object.create(null);
-  function add<T extends z.ZodType>(
-    name: string,
-    domain: string,
-    description: string,
-    writes: boolean,
-    schema: T,
-    run: (input: z.output<T>) => Promise<unknown>,
-  ) {
-    registry[name] = {
-      domain,
-      description,
-      writes,
-      schema,
-      run: (input) => run(schema.parse(input)),
-    };
-  }
+  const { registry, add } = registerFunctions();
   const empty = z.object({});
   const page = z.object({
     query: z.string().max(500).optional(),
@@ -192,7 +192,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "messages.forward",
     "messages",
-    "Forward a specific message and all of its locally available attachments to a chosen conversation. This sends immediately and requires explicit user intent and an unambiguous target. Supply one stable request UUID per attachment (or one for text-only), reuse them on retries. All media is prepared before sending; partial results identify completed and unconfirmed requests.",
+    "Forward a specific message and all of its locally available attachments to a chosen conversation. This sends immediately and requires explicit user intent and an unambiguous target. Supply one stable request UUID for the batch or one per attachment. Reuse the same IDs on retries. All media is prepared before sending; partial results identify completed and unconfirmed requests.",
     true,
     z.object({
       chatId: z.string(),
@@ -213,10 +213,8 @@ export function zenroRegistry(userId: string, logger: Logger) {
         input.chatId,
         input.messageId,
       );
-      if (input.requestIds.length !== Math.max(1, message.attachments.length))
-        throw new SafeError(
-          "Supply one request ID per attachment, or one for a text-only message.",
-        );
+      const count = Math.max(1, message.attachments.length);
+      const requestIds = forwardRequestIds(input.requestIds, count);
       const prepared = await prepareMessageForward(
         message,
         AbortSignal.timeout(45_000),
@@ -233,13 +231,13 @@ export function zenroRegistry(userId: string, logger: Logger) {
         },
       );
       const completed: unknown[] = [];
-      for (let index = 0; index < input.requestIds.length; index++) {
+      for (let index = 0; index < requestIds.length; index++) {
         const attachment = prepared.attachments[index];
         try {
           completed.push(
             await sendMessage(userId, {
               chatId: input.targetChatId,
-              requestId: input.requestIds[index],
+              requestId: requestIds[index],
               text: index === 0 ? prepared.text : "",
               ...(attachment
                 ? {
@@ -257,7 +255,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
         } catch {
           return {
             completed,
-            unconfirmedRequestId: input.requestIds[index],
+            unconfirmedRequestId: requestIds[index],
             warning:
               "Delivery could not be confirmed. Check the target conversation before retrying. Later attachments were not sent.",
           };
@@ -476,7 +474,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "tasks.settings",
     "tasks",
-    "Read task calendar defaults, timing rules, timezone, notification health and pending duplicate-event prompts. Notification credentials and private topic URLs are excluded.",
+    "Read task calendar defaults, analysis preferences, timezone, notification health and pending duplicate-event prompts. Notification credentials and private topic URLs are excluded.",
     false,
     empty,
     async () => {
@@ -525,7 +523,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "tasks.saveRules",
     "rules",
-    "Save task timing/AI rules with the current rulesRevision. Read tasks.settings first; preserve rules the user did not ask to change.",
+    "Save task analysis preferences with the current rulesRevision from tasks.settings. Preserve unrelated preferences. Timers, alerts, automatic analysis and calendar sync are editable in Tools > Automation > Tasks.",
     true,
     z.object({ revision: z.string(), rules: taskRuleList }),
     async (input) => {
@@ -657,7 +655,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "messages.prepareInvite",
     "calendars",
-    "Run /invite: inspect the last 50 lines and prepare a proposal or an unsent email-request draft. Does not create an event or send a message; review returned details with the user before calendars.saveEvent.",
+    "Prepare an invitation from the last 50 lines. If no email is found, offer to prepare a shareable link with no guests or ask for the guest’s email. Review details with the user before calendars.saveEvent. This tool neither creates events nor sends messages.",
     false,
     beeperChat.extend({ timezone: z.string() }),
     (input) => prepareConversationInvite(userId, input.chatId, input.timezone),
@@ -769,7 +767,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "rules.read",
     "rules",
-    "Read message/calendar automation rules, revision, classification results and test history. Task timing rules live in tasks.settings; email rules use the existing mail rule tools.",
+    "Read message and calendar automations, revision, classification results and test history. For task automations use Tools > Automation > Tasks. Email automations use the mail automation tools.",
     false,
     z.object({ domain: ruleDomain }),
     (input) => getLocalRules(userId, input.domain),
@@ -777,7 +775,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "rules.save",
     "rules",
-    "Save message/calendar automation using the same schema and revision checks as Tools > Rules. Preserve rules not requested to change.",
+    "Save message/calendar automation using the same schema and revision checks as Tools > Automation. Preserve automations not requested to change.",
     true,
     saveLocalRules,
     (input) => setLocalRules(userId, input),
@@ -785,7 +783,7 @@ export function zenroRegistry(userId: string, logger: Logger) {
   add(
     "rules.test",
     "rules",
-    "Run the real rule test on user-provided text. May use OpenRouter quota and records test history.",
+    "Run the automation test on user-provided text. May use OpenRouter quota and records test history.",
     false,
     z.object({ domain: ruleDomain, text: z.string().min(1).max(16_000) }),
     (input) => testLocalRules(userId, input.domain, input.text),

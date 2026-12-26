@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  eventOnDay,
+  calendarEventLookup,
   monthDays,
   deduplicateCalendars,
   compareMonthEvents,
@@ -110,9 +110,12 @@ describe("unified calendar month", () => {
       start: "2026-10-29",
       end: "2026-10-31",
     } as MonthEvent;
-    expect(eventOnDay(event, new Date(2026, 9, 29))).toBe(true);
-    expect(eventOnDay(event, new Date(2026, 9, 30))).toBe(true);
-    expect(eventOnDay(event, new Date(2026, 9, 31))).toBe(false);
+    const forDay = calendarEventLookup(monthDays(new Date(2026, 9, 1)), [
+      event,
+    ]);
+    expect(forDay(new Date(2026, 9, 29))).toEqual([event]);
+    expect(forDay(new Date(2026, 9, 30))).toEqual([event]);
+    expect(forDay(new Date(2026, 9, 31))).toEqual([]);
   });
   it("places a timed overnight event on both days but excludes its midnight end", () => {
     const event = {
@@ -120,9 +123,34 @@ describe("unified calendar month", () => {
       start: new Date(2026, 9, 29, 23).toISOString(),
       end: new Date(2026, 9, 31).toISOString(),
     } as MonthEvent;
-    expect(eventOnDay(event, new Date(2026, 9, 29))).toBe(true);
-    expect(eventOnDay(event, new Date(2026, 9, 30))).toBe(true);
-    expect(eventOnDay(event, new Date(2026, 9, 31))).toBe(false);
+    const forDay = calendarEventLookup(monthDays(new Date(2026, 9, 1)), [
+      event,
+    ]);
+    expect(forDay(new Date(2026, 9, 29))).toEqual([event]);
+    expect(forDay(new Date(2026, 9, 30))).toEqual([event]);
+    expect(forDay(new Date(2026, 9, 31))).toEqual([]);
+  });
+  it("limits long events to the visible range and sorts only events in each day", () => {
+    const days = monthDays(new Date(2026, 2, 1));
+    const spanning = {
+      allDay: true,
+      start: "2000-01-01",
+      end: "2080-01-01",
+      title: "Trip",
+    } as MonthEvent;
+    const next = {
+      allDay: false,
+      start: new Date(2026, 2, 8, 10).toISOString(),
+      end: new Date(2026, 2, 8, 11).toISOString(),
+      title: "Call",
+    } as MonthEvent;
+    const original = [next, spanning];
+    const forDay = calendarEventLookup(days, original);
+    expect(forDay(new Date(2026, 2, 8, 15))).toEqual([spanning, next]);
+    expect(forDay(days[0])).toEqual([spanning]);
+    expect(forDay(days.at(-1)!)).toEqual([spanning]);
+    expect(forDay(new Date(2025, 2, 8))).toEqual([]);
+    expect(original).toEqual([next, spanning]);
   });
   it("deduplicates shared Google calendars, preferring their writable owner", () => {
     const reader: MonthCalendar = {

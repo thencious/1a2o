@@ -20,7 +20,7 @@ import {
 } from "@/utils/actions/organization-rule.validation";
 
 const UNAUTHORIZED_MESSAGE =
-  "Only organization owners or admins can manage organization rules.";
+  "Only organization owners or admins can manage organization automations.";
 
 export const createOrganizationRuleAction = actionClientUser
   .metadata({ name: "createOrganizationRule" })

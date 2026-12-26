@@ -13,7 +13,7 @@ export const mocks={
  '@/app/(app)/[emailAccountId]/bulk-unsubscribe/SenderPanel':`import React from'react';export function SenderPanel({newsletter,onClose}){return newsletter?<aside role="dialog"><div>{newsletter.name} in {newsletter.userEmail}</div><button onClick={onClose}>Close</button></aside>:null}`,
  '@/app/(app)/[emailAccountId]/bulk-unsubscribe/ArchiveProgress':`export const ArchiveProgress=()=>null;`,
  '@/components/PageWrapper':`export const PageWrapper=({children})=>children;`,
- '@/components/PageHeader':`import React from'react';export const PageHeader=({title})=><h1>{title}</h1>;`,
+ '@/components/PageHeader':`import React from'react';export const PageHeader=({title})=><h1 className="ui-title">{title}</h1>;`,
  '@/components/LoadingContent':`export const LoadingContent=({children,loading,loadingComponent})=>loading?loadingComponent:children;`,
  '@/components/VideoCard':`export const DismissibleVideoCard=()=>null;`,
  '@/components/SenderIcon':`import React from'react';export const SenderIcon=()=> <span style={{width:32,height:32,borderRadius:16,background:'#333',flexShrink:0}}/>;`,

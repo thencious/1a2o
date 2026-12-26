@@ -1,4 +1,4 @@
-const RULE_NOT_FOUND_ERROR = "Rule not found";
+const missingMessages = new Set(["Automation not found", "Rule not found"]);
 
 export function isMissingRuleError(
   error?: {
@@ -12,8 +12,8 @@ export function isMissingRuleError(
 
   return (
     error.status === 404 ||
-    error.info?.error === RULE_NOT_FOUND_ERROR ||
-    error.error === RULE_NOT_FOUND_ERROR ||
-    error.message === RULE_NOT_FOUND_ERROR
+    [error.info?.error, error.error, error.message].some(
+      (message) => message !== undefined && missingMessages.has(message),
+    )
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,9 +19,11 @@ async function readPreferences() {
 
 type CalendarMode = "ask" | "default" | "off";
 type CalendarTarget = Pick<MonthCalendar, "connectionId" | "calendarId">;
-const field = "h-9 w-full rounded-md border bg-background px-2 text-sm";
+const field = "ui-field h-9 w-full";
 
 export function TaskPreferences() {
+  const topicId = useId();
+  const tokenId = useId();
   const { data, error, mutate } = useSWR(
     "task-settings-preferences",
     readPreferences,
@@ -65,7 +67,7 @@ export function TaskPreferences() {
     Boolean(token);
   return (
     <form
-      className="space-y-4 rounded-lg border bg-card p-4"
+      className="space-y-3 rounded-lg border bg-card p-4"
       onSubmit={async (event) => {
         event.preventDefault();
         if (!changed || busy) return;
@@ -156,18 +158,20 @@ export function TaskPreferences() {
             </select>
           </label>
         )}
-        <label className="grid gap-1.5 sm:col-start-1">
+        <label htmlFor={topicId} className="grid gap-1.5 sm:col-start-1">
           Phone alerts · ntfy topic URL
           <Input
+            id={topicId}
             type="url"
             placeholder="https://ntfy.sh/your-topic"
             value={topic ?? data.ntfyTopic ?? ""}
             onChange={(e) => setTopic(e.target.value)}
           />
         </label>
-        <label className="grid gap-1.5">
+        <label htmlFor={tokenId} className="grid gap-1.5">
           ntfy access token
           <Input
+            id={tokenId}
             type="password"
             autoComplete="off"
             value={token}
@@ -181,12 +185,7 @@ export function TaskPreferences() {
         </label>
       </fieldset>
       <div className="flex items-center gap-3">
-        <Button
-          type="submit"
-          variant="outline"
-          size="sm"
-          disabled={busy || !changed}
-        >
+        <Button type="submit" disabled={busy || !changed}>
           {busy ? "Saving…" : "Save changes"}
         </Button>
         <span role="status" className="text-xs text-muted-foreground">

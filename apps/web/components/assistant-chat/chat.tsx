@@ -383,7 +383,7 @@ export function Chat({
               )
             )
               setSourceContext(null);
-            void handlePaste(event);
+            handlePaste(event);
           }}
           className="pr-3"
         />
@@ -575,7 +575,7 @@ function ChatMessagesView({
 const CHAT_EXAMPLES = [
   "Help me handle my inbox today",
   "Clean up my inbox",
-  "Suggest rules I should add",
+  "Suggest automations I should add",
 ];
 
 function NewChatView({

@@ -1,6 +1,7 @@
 "use client";
 
 import useSWR from "swr";
+import { pagePreload } from "@/utils/workspace/page-preload";
 import useSWRInfinite from "swr/infinite";
 import type React from "react";
 import { useState } from "react";
@@ -275,7 +276,7 @@ function SenderEmails({
 }) {
   const { userEmail } = useAccount();
   const { userLabels } = useEmailLabels();
-  const { data, error, isLoading, size, setSize } =
+  const { data, error, isLoading, isValidating, setSize } =
     useSWRInfinite<ThreadsListResponse>(
       (_index, previousPage: ThreadsListResponse | null) => {
         if (previousPage && !previousPage.nextPageToken) return null;
@@ -290,7 +291,12 @@ function SenderEmails({
       { refreshInterval },
     );
   const threads = data?.flatMap((page) => page.threads) ?? [];
-  const isLoadingMore = !!data && size > data.length;
+  const preload = pagePreload(
+    data,
+    isValidating,
+    setSize,
+    (page) => page.nextPageToken,
+  );
 
   return (
     <LoadingContent loading={isLoading} error={error}>
@@ -315,9 +321,9 @@ function SenderEmails({
         }}
         onToggleSelect={noop}
         onSelectRangeTo={noop}
-        showLoadMore={!!data?.at(-1)?.nextPageToken}
-        isLoadingMore={isLoadingMore}
-        onLoadMore={() => setSize(size + 1)}
+        nextPage={preload.next}
+        isLoadingMore={preload.busy}
+        onLoadMore={preload.onLoad}
         listKey={`bulk-unsubscribe:${fromEmail}:${type ?? "inbox"}`}
       />
     </LoadingContent>

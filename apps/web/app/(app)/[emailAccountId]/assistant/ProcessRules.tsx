@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useState, useRef, useMemo } from "react";
-import useSWR from "swr";
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import { useCallback, useEffect, useState, useRef, useMemo } from "react";
+import { pagePreload } from "@/utils/workspace/page-preload";
+import useSWRInfinite from "swr/infinite";
 import { parseAsBoolean, useQueryState } from "nuqs";
 import PQueue from "p-queue";
 import {
@@ -9,7 +11,6 @@ import {
   SparklesIcon,
   PenSquareIcon,
   PauseIcon,
-  ChevronsDownIcon,
   RefreshCcwIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ import {
   getSelectionMetadataTraceDetails,
   summarizeSelectionMetadata,
 } from "@/utils/ai/choose-rule/selection-metadata-summary";
+import { isAutomationRule } from "@/utils/rule/scope";
 import { useRules } from "@/hooks/useRules";
 import { useInfiniteMessages } from "@/hooks/useMessages";
 import { usePremium } from "@/hooks/usePremium";
@@ -60,16 +62,15 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
     parseAsBoolean.withDefault(false),
   );
 
-  const { data, isLoading, isValidating, error, setSize, mutate, size } =
+  const { data, isLoading, isValidating, error, setSize, mutate } =
     useInfiniteMessages({ searchQuery });
 
-  const onLoadMore = async () => {
-    const nextSize = size + 1;
-    await setSize(nextSize);
-  };
-
-  // Check if we have more data to load
-  const hasMore = data?.[data.length - 1]?.nextPageToken != null;
+  const preload = pagePreload(
+    data,
+    isValidating,
+    setSize,
+    (page) => page.nextPageToken,
+  );
 
   // filter out messages in same thread
   // only keep the most recent message in each thread
@@ -84,7 +85,8 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
     });
   }, [data]);
 
-  const { data: rules } = useRules();
+  const { data: stored } = useRules();
+  const rules = stored?.filter(isAutomationRule);
   const { emailAccountId, userEmail } = useAccount();
   const { tier } = usePremium();
 
@@ -94,17 +96,22 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
     testMode ||
     hasTierAccess({ tier: tier || null, minimumTier: RERUN_MINIMUM_TIER });
 
-  // Fetch existing executed rules for current messages
-  const messageIdsToFetch = useMemo(
-    () => messages.map((m) => m.id),
-    [messages],
-  );
-
-  const { data: existingRules } = useSWR<BatchExecutedRulesResponse>(
-    messageIdsToFetch.length > 0
-      ? `/api/user/executed-rules/batch?messageIds=${messageIdsToFetch.join(",")}`
-      : null,
-  );
+  // Keep each lookup bounded to one page, including for Outlook's long IDs.
+  const { data: existingRules, setSize: setRulePageCount } =
+    useSWRInfinite<BatchExecutedRulesResponse>(
+      (index) => {
+        const page = data?.[index];
+        if (!page) return null;
+        const ids = page.messages.map((message) => message.id);
+        const params = new URLSearchParams({ messageIds: ids.join(",") });
+        return `/api/user/executed-rules/batch?${params}`;
+      },
+      { revalidateFirstPage: false },
+    );
+  const messagePageCount = data?.length ?? 0;
+  useEffect(() => {
+    if (messagePageCount) setRulePageCount(messagePageCount);
+  }, [messagePageCount, setRulePageCount]);
 
   // only show test rules form if we have an AI rule. this form won't match group/static rules which will confuse users
   const hasAiRules = rules?.some(
@@ -123,8 +130,8 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
   // Merge existing rules with results
   const allResults = useMemo(() => {
     const merged = { ...resultsMap };
-    if (existingRules?.rulesMap) {
-      for (const [messageId, rule] of Object.entries(existingRules.rulesMap)) {
+    for (const { rulesMap } of existingRules ?? []) {
+      for (const [messageId, rule] of Object.entries(rulesMap)) {
         if (!merged[messageId]) {
           merged[messageId] = rule.map((r) => ({
             rule: r.rule,
@@ -256,13 +263,6 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
 
   const { setInput } = useChatCommands();
 
-  let loadMoreLabel = "No More Messages";
-  if (isValidating) {
-    loadMoreLabel = "Loading...";
-  } else if (hasMore) {
-    loadMoreLabel = "Load More";
-  }
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-6 sm:flex-nowrap">
@@ -303,8 +303,8 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
           {!hasAiRules && (
             <Alert variant="destructive">
               <AlertDescription>
-                You don't have any AI rules set up. The test won't match
-                anything. Please create AI rules first.
+                You don't have any AI automations set up. The test won't match
+                anything. Please create AI automations first.
               </AlertDescription>
             </Alert>
           )}
@@ -314,10 +314,10 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
 
       <LoadingContent
         loading={isLoading}
-        error={error}
+        error={data ? undefined : error}
         loadingComponent={<ProcessRulesLoading />}
       >
-        {messages.length === 0 ? (
+        {messages.length === 0 && !preload.next ? (
           <MutedText className="p-4 text-center">No emails found</MutedText>
         ) : (
           <Card>
@@ -338,21 +338,9 @@ export function ProcessRulesContent({ testMode }: { testMode: boolean }) {
                 ))}
               </TableBody>
             </Table>
-
-            <div className="mx-4 mb-4">
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={onLoadMore}
-                loading={isValidating}
-                disabled={!hasMore || isValidating}
-              >
-                {!isValidating && <ChevronsDownIcon className="mr-2 size-4" />}
-                <span>{loadMoreLabel}</span>
-              </Button>
-            </div>
           </Card>
         )}
+        <ScrollPreload {...preload} busy={isRunningAll || preload.busy} />
       </LoadingContent>
     </div>
   );

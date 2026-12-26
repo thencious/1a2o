@@ -1,8 +1,9 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { useAction } from "next-safe-action/hooks";
 import { useCallback } from "react";
-import useSWR from "swr";
+import { useColdEmails } from "./useColdEmails";
 import { CircleXIcon } from "lucide-react";
 import { LoadingContent } from "@/components/LoadingContent";
 import type { ColdEmailsResponse } from "@/app/api/user/cold-email/route";
@@ -15,10 +16,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DateCell } from "@/app/(app)/[emailAccountId]/assistant/DateCell";
-import { TablePagination } from "@/components/TablePagination";
 import { AlertBasic } from "@/components/Alert";
 import { Button } from "@/components/ui/button";
-import { useSearchParams } from "next/navigation";
 import { markNotColdEmailAction } from "@/utils/actions/cold-email";
 import { toggleRuleAction } from "@/utils/actions/rule";
 import { Checkbox } from "@/components/Checkbox";
@@ -33,14 +32,10 @@ import { isColdEmailBlockerEnabled } from "@/utils/cold-email/cold-email-blocker
 import { SystemType } from "@/generated/prisma/enums";
 
 export function ColdEmailList() {
-  const searchParams = useSearchParams();
-  const page = searchParams.get("page") || "1";
-  const { data, isLoading, error, mutate } = useSWR<ColdEmailsResponse>(
-    `/api/user/cold-email?page=${page}`,
-  );
+  const { coldEmails, isLoading, error, mutate, preload } = useColdEmails();
 
   const { selected, isAllSelected, onToggleSelect, onToggleSelectAll } =
-    useToggleSelect(data?.coldEmails || []);
+    useToggleSelect(coldEmails);
 
   const { emailAccountId, userEmail } = useAccount();
   const { executeAsync: markNotColdEmail, isExecuting } = useAction(
@@ -56,18 +51,17 @@ export function ColdEmailList() {
   );
 
   const markNotColdEmailSelected = useCallback(async () => {
-    const calls = Array.from(selected.keys())
-      .map((id) => data?.coldEmails.find((c) => c.id === id))
-      .filter(Boolean)
-      .map((c) => markNotColdEmail({ sender: c!.fromEmail }));
+    const calls = coldEmails
+      .filter((row) => selected.get(row.id))
+      .map((row) => markNotColdEmail({ sender: row.fromEmail }));
 
     await Promise.all(calls);
     mutate();
-  }, [selected, data?.coldEmails, mutate, markNotColdEmail]);
+  }, [selected, coldEmails, mutate, markNotColdEmail]);
 
   return (
     <LoadingContent loading={isLoading} error={error}>
-      {data?.coldEmails.length ? (
+      {coldEmails.length ? (
         <div>
           {Array.from(selected.values()).filter(Boolean).length > 0 && (
             <div className="m-2 flex items-center space-x-1.5">
@@ -106,7 +100,7 @@ export function ColdEmailList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.coldEmails.map((coldEmail) => (
+              {coldEmails.map((coldEmail) => (
                 <Row
                   key={coldEmail.id}
                   row={coldEmail}
@@ -121,7 +115,7 @@ export function ColdEmailList() {
             </TableBody>
           </Table>
 
-          <TablePagination totalPages={data.totalPages} />
+          <ScrollPreload {...preload} />
         </div>
       ) : (
         <NoColdEmails />

@@ -1,5 +1,6 @@
 "use client";
 
+import { ImagePreview } from "@/components/ImageViewer";
 import Image from "next/image";
 import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,14 +22,16 @@ export function PreviewAttachment({
   return (
     <div className="group relative size-16 shrink-0 overflow-hidden rounded-lg border bg-muted">
       {contentType.startsWith("image") ? (
-        <Image
-          alt={name}
-          className="size-full object-cover"
-          src={url}
-          height={64}
-          width={64}
-          unoptimized
-        />
+        <ImagePreview name={name} src={url}>
+          <Image
+            alt={name}
+            className="size-full object-cover"
+            src={url}
+            height={64}
+            width={64}
+            unoptimized
+          />
+        </ImagePreview>
       ) : (
         <div className="flex size-full items-center justify-center text-xs text-muted-foreground">
           File

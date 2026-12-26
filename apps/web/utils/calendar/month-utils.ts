@@ -1,7 +1,8 @@
 import {
   addDays,
   endOfMonth,
-  format,
+  parseISO,
+  startOfDay,
   startOfMonth,
   startOfWeek,
   endOfWeek,
@@ -16,15 +17,29 @@ export function monthDays(month: Date) {
   return days;
 }
 
-export function eventOnDay(event: MonthEvent, day: Date) {
-  if (event.allDay) {
-    const date = format(day, "yyyy-MM-dd");
-    return event.start.slice(0, 10) <= date && event.end.slice(0, 10) > date;
+// Parse each interval once. Local calendar arithmetic preserves midnight
+// boundaries across DST changes, including date-only events.
+export function calendarEventLookup(days: Date[], events: MonthEvent[]) {
+  const byDay = new Map<number, MonthEvent[]>();
+  const first = +days[0];
+  const last = +days[days.length - 1];
+  for (const event of events) {
+    const start = event.allDay
+      ? +parseISO(event.start.slice(0, 10))
+      : Date.parse(event.start);
+    const end = event.allDay
+      ? +parseISO(event.end.slice(0, 10))
+      : Date.parse(event.end);
+    let date = Math.max(first, +startOfDay(start));
+    while (date <= last && date < end) {
+      const bucket = byDay.get(date);
+      if (bucket) bucket.push(event);
+      else byDay.set(date, [event]);
+      date = +addDays(date, 1);
+    }
   }
-  return (
-    Date.parse(event.start) < addDays(day, 1).getTime() &&
-    Date.parse(event.end) > day.getTime()
-  );
+  for (const items of byDay.values()) items.sort(compareMonthEvents);
+  return (date: Date) => byDay.get(+startOfDay(date)) ?? [];
 }
 
 export function calendarIdentity(calendar: MonthCalendar) {

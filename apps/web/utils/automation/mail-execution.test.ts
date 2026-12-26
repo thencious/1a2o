@@ -6,13 +6,16 @@ import { deliverWebhook } from "@/utils/outbound-webhook/call-webhook";
 import { callMcpTool } from "@/utils/mcp/call-tool";
 import { labelMessageAndSync } from "@/utils/label.server";
 import { executeAction } from "./execute";
-import { runMailRuleAction } from "./mail-dispatch";
+import { mailRuleDispatcher, runMailRuleAction } from "./mail-dispatch";
 import { encodeWorkspaceAction } from "./mail-action";
 import type { RuleAction, Domain } from "./workspace";
 import { appendWorkspaceItem } from "@/utils/todo/storage";
 
 const db = vi.hoisted(() => ({
+  groups: vi.fn(),
   emailAccount: { findFirst: vi.fn() },
+  rule: { findMany: vi.fn() },
+  threadTracker: { updateMany: vi.fn(), upsert: vi.fn() },
   messagingChannel: { findFirst: vi.fn() },
   mcpConnection: { findFirst: vi.fn() },
   executedRule: { create: vi.fn(), update: vi.fn() },
@@ -22,6 +25,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/env", () => ({
   env: {
+    NEXT_PUBLIC_BRAND_NAME: "1a2o",
     NEXT_PUBLIC_EMAIL_SEND_ENABLED: true,
     NEXT_PUBLIC_DELETE_EMAIL_ACTION_ENABLED: true,
   },
@@ -45,6 +49,9 @@ vi.mock("@/utils/integration-action.server", () => ({
 }));
 vi.mock("@/utils/todo/storage", () => ({ appendWorkspaceItem: vi.fn() }));
 vi.mock("./workspace-store", () => ({
+  workspaceFile: (_user: string, name: string) =>
+    `../../.context/rule-exclusive-${process.pid}-${name}`,
+  labelRulesFor: db.groups,
   reserveRun: vi.fn(async () => true),
   finishRun: vi.fn(),
   hashId: (...keys: string[]) => keys.join("-"),
@@ -76,6 +83,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(createEmailProvider).mockResolvedValue(client);
   db.emailAccount.findFirst.mockResolvedValue(account);
+  db.groups.mockResolvedValue([]);
+  db.rule.findMany.mockResolvedValue([]);
+  db.threadTracker.updateMany.mockResolvedValue({ count: 0 });
   db.executedRule.create.mockImplementation(async ({ data }) => ({
     ...data,
     actionItems: [{ id: "action", ...data.actionItems.create }],
@@ -127,6 +137,59 @@ describe("mail as a destination", () => {
       logger,
     );
     expect(client.starMessage).toHaveBeenCalledWith("msg1");
+  });
+  it("creates an unsent mail draft in the triggering account and still needs a destination from other tabs", async () => {
+    const action = {
+      kind: "mail.draft" as const,
+      recipient: "person@example.org",
+      title: "{title}",
+      text: "{text}",
+    };
+    const result = await run(action, "mail");
+    expect(result.status).toBe("done");
+    expect(db.emailAccount.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: "owner", id: item.mailboxId },
+      }),
+    );
+    expect(client.createDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: item.title, to: action.recipient }),
+    );
+    await expect(run(action, "notes")).rejects.toThrow(
+      "Choose a sending account",
+    );
+    expect(client.createDraft).toHaveBeenCalledTimes(1);
+    await run({ ...action, target: account.id }, "mail");
+    expect(db.emailAccount.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { userId: "owner", id: account.id } }),
+    );
+  });
+  it("checks a notification channel against the triggering mailbox and email", async () => {
+    db.messagingChannel.findFirst.mockResolvedValueOnce(null);
+    const action = {
+      kind: "mail.chatNotify" as const,
+      channel: "other-channel",
+      approved: true,
+    };
+    const event = { ...item, itemId: "msg1", mailboxId: account.id };
+    await expect(
+      executeAction(
+        "owner",
+        { source: "mail", item: event, key: "r", name: "Notify", action },
+        logger,
+      ),
+    ).rejects.toThrow("connected notification");
+    expect(client.getMessage).toHaveBeenCalledWith("msg1");
+    expect(db.messagingChannel.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          emailAccountId: account.id,
+          id: action.channel,
+        }),
+      }),
+    );
+    expect(db.executedRule.create).not.toHaveBeenCalled();
+    await expect(run(action, "notes")).rejects.toThrow("Choose a mailbox");
   });
   it("will not fall back to a different email or mailbox", async () => {
     await expect(
@@ -212,6 +275,171 @@ describe("mail as a destination", () => {
         labelId: "label-id",
         emailAccountId: account.id,
         messageId: "msg1",
+      }),
+    );
+  });
+  it("replaces custom labels using the receiving mailbox and group, including cross-tab writes", async () => {
+    const member = (
+      label: string,
+      exclusiveGroup?: string,
+      mailboxId = account.id,
+    ) => ({
+      exclusiveGroup,
+      mailboxId,
+      actions: [{ kind: "mail.label", label }],
+    });
+    db.groups.mockResolvedValueOnce([
+      member("High", "Impact"),
+      member("Low", "Impact"),
+      member("Personal", "Topic"),
+      member("Urgent", "Impact", "different"),
+      member("Bookkeeping"),
+      member("INBOX", "Impact"),
+    ]);
+    const labels = [
+      "High",
+      "Low",
+      "Personal",
+      "Urgent",
+      "Bookkeeping",
+      "INBOX",
+    ].map((name) => ({
+      id: `id-${name}`,
+      name,
+      type: name === "INBOX" ? "system" : "user",
+    }));
+    vi.mocked(client.getLabelByName).mockResolvedValueOnce(labels[0]);
+    vi.mocked(client.getLabels).mockResolvedValue(labels);
+    await run(
+      {
+        kind: "mail.label",
+        target: account.id,
+        messageId: "msg1",
+        label: "High",
+      },
+      "tasks",
+    );
+    expect(client.removeThreadLabels).toHaveBeenCalledExactlyOnceWith(
+      "thread1",
+      ["id-Low"],
+    );
+    expect(
+      vi.mocked(labelMessageAndSync).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(client.removeThreadLabels).mock.invocationCallOrder[0],
+    );
+    expect(db.threadTracker.upsert).not.toHaveBeenCalled();
+  });
+  it("removes only other user labels on the selected thread for exclusive All, including ones without a rule", async () => {
+    db.groups.mockResolvedValueOnce([
+      {
+        mailboxId: account.id,
+        actions: [{ kind: "mail.label", label: "Solo", exclusiveGroup: "All" }],
+      },
+    ]);
+    const labels = [
+      { id: "chosen", name: "Solo", type: "user" },
+      { id: "custom", name: "Manually added", type: "user" },
+      { id: "hidden", name: "Hidden", type: "user" },
+      { id: "INBOX", name: "Inbox", type: "system" },
+      { id: "UNREAD", name: "Unread", type: "system" },
+    ];
+    vi.mocked(client.getLabelByName).mockResolvedValueOnce(labels[0]);
+    vi.mocked(client.getLabels).mockResolvedValue(labels);
+    await run(
+      {
+        kind: "mail.label",
+        target: account.id,
+        messageId: "msg1",
+        label: "Solo",
+        exclusiveGroup: "All",
+      },
+      "tasks",
+    );
+    expect(client.removeThreadLabels).toHaveBeenCalledExactlyOnceWith(
+      "thread1",
+      ["custom", "hidden"],
+    );
+  });
+  it("tracks a configured reply without deleting anything once the group is removed", async () => {
+    const label = "Waiting on me";
+    db.rule.findMany.mockResolvedValueOnce([
+      {
+        systemType: "TO_REPLY",
+        actions: [{ type: "LABEL", labelId: "a", label }],
+      },
+      {
+        systemType: "ACTIONED",
+        actions: [{ type: "LABEL", labelId: "b", label: "Completed" }],
+      },
+    ]);
+    const labels = [
+      { id: "a", name: label, type: "user" },
+      { id: "b", name: "Completed", type: "user" },
+    ];
+    vi.mocked(client.getLabelByName).mockResolvedValueOnce(labels[0]);
+    vi.mocked(client.getLabels).mockResolvedValue(labels);
+    await run(
+      { kind: "mail.label", target: account.id, messageId: "msg1", label },
+      "notes",
+    );
+    expect(client.removeThreadLabels).not.toHaveBeenCalled();
+    expect(db.threadTracker.upsert).toHaveBeenCalledTimes(1);
+  });
+  it("tracks a mailbox's configured reply label when applied by a rule in another tab", async () => {
+    const label = "Follow up";
+    db.groups.mockResolvedValueOnce(
+      [label, "Read later"].map((name) => ({
+        exclusiveGroup: "Follow-ups",
+        mailboxId: account.id,
+        actions: [{ kind: "mail.label", label: name }],
+      })),
+    );
+    db.rule.findMany.mockResolvedValueOnce([
+      {
+        systemType: "TO_REPLY",
+        actions: [{ type: "LABEL", labelId: "reply-id", label }],
+      },
+      {
+        systemType: "FYI",
+        actions: [{ type: "LABEL", labelId: "read-id", label: "Read later" }],
+      },
+    ]);
+    const labels = [
+      { id: "reply-id", name: label, type: "user" },
+      { id: "read-id", name: "Read later", type: "user" },
+    ];
+    vi.mocked(client.getLabelByName)
+      .mockResolvedValueOnce(labels[0])
+      .mockResolvedValue(null);
+    vi.mocked(client.getLabels).mockResolvedValue(labels);
+    await run(
+      { kind: "mail.label", target: account.id, messageId: "msg1", label },
+      "tasks",
+    );
+    expect(db.rule.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ emailAccountId: account.id }),
+      }),
+    );
+    expect(labelMessageAndSync).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ labelId: "reply-id" }),
+    );
+    expect(client.removeThreadLabels).toHaveBeenCalledExactlyOnceWith(
+      "thread1",
+      ["read-id"],
+    );
+    expect(db.threadTracker.upsert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          type: "NEEDS_REPLY",
+          emailAccountId: account.id,
+          messageId: "msg1",
+        }),
+        update: expect.objectContaining({
+          type: "NEEDS_REPLY",
+          resolved: false,
+        }),
       }),
     );
   });
@@ -319,5 +547,56 @@ describe("mail as a destination", () => {
       "notes",
     );
     expect(db.executedRule.create).not.toHaveBeenCalled();
+  });
+  it("passes the result from a native Mail action to its next workspace action", async () => {
+    const email = await client.getMessage("msg1");
+    const dispatch = mailRuleDispatcher(2);
+    const run = (row: Parameters<typeof runMailRuleAction>[0]["action"]) =>
+      dispatch({
+        client,
+        action: row,
+        emailAccount: account,
+        logger,
+        email,
+        executedRule: {
+          id: "rule",
+          messageId: email.id,
+          threadId: email.threadId,
+          emailAccountId: account.id,
+          automated: true,
+          ruleId: null,
+          matchMetadata: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          status: "APPLYING",
+          reason: null,
+        },
+      });
+    await run({
+      id: "one",
+      type: "INTEGRATION",
+      ...encodeWorkspaceAction({
+        kind: "notes.create",
+        title: "A receipt",
+        text: "{text}",
+      }),
+    });
+    await run({
+      id: "two",
+      type: "INTEGRATION",
+      ...encodeWorkspaceAction({
+        kind: "tasks.create",
+        title: "Review {result.title}",
+        text: "{result.id}",
+      }),
+    });
+    expect(appendWorkspaceItem).toHaveBeenLastCalledWith(
+      account.userId,
+      expect.objectContaining({
+        title: "Review A receipt",
+        notes: expect.stringMatching(/^rule-/),
+      }),
+      "tasks",
+    );
   });
 });

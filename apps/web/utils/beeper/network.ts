@@ -30,3 +30,16 @@ export function networkColor(
 ) {
   return `hsl(${networkHue(network)} ${networkName(network) === "SMS" ? 0 : saturation}% ${lightness}%)`;
 }
+export function networkText(network: string) {
+  return `light-dark(${networkColor(network, 55, 24)}, ${networkColor(network, 50, 80)})`;
+}
+
+export function networkBadge(network: string, selected = false) {
+  return {
+    color: networkText(network),
+    backgroundColor: `light-dark(${networkColor(network, 43, 85)}, ${networkColor(network, 22, 22)})`,
+    boxShadow: selected
+      ? `inset 0 0 0 1px ${networkColor(network, 50, 55)}`
+      : undefined,
+  };
+}

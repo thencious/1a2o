@@ -9,6 +9,7 @@ import {childEnvironment, panelOptions, validOrigin} from './policy.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {panelTaskIds,nextScheduledCallDue} from './scheduled-calls.mjs';
 import {createTerminalReplay} from './terminal-replay.mjs';
+import {watchSession} from './terminal-session.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
 process.loadEnvFile(resolve(root,'apps/web/.env.local'));
@@ -110,6 +111,7 @@ function stopTerminal(id){
  const entry=terminals.get(id);
  if(!entry)return;
  terminals.delete(id);
+ entry.stopWatching();
  for(const client of clients.get(id)??[])client.close();
  if(!entry.exited)entry.pty.kill();
  entry.replay.terminal.dispose();
@@ -130,11 +132,27 @@ function startTerminal(panel,cols=80,rows=24){
  const codexHome=process.env.CODEX_HOME||resolve(process.env.USERPROFILE,'.codex');
  const hasHistory=panel.chat_id && globSync(`**/*${panel.chat_id}*.jsonl`,{cwd:resolve(codexHome,'sessions')}).length>0;
  const fresh=panel.new_chat&&!hasHistory;
- const args=[...(fresh?[]:['resume',panel.chat_id]),'--remote','unix://','--cd',panel.cwd,'--no-alt-screen',...(fresh?['-c','tui.status_line=["model-with-reasoning","session-id"]']:[])];
+ const args=[...(fresh?[]:['resume',panel.chat_id]),'--remote','unix://','--cd',panel.cwd,'--no-alt-screen','-c','tui.terminal_title=["session-id"]',...(fresh?['-c','tui.status_line=["model-with-reasoning","session-id"]']:[])];
  // Preserve the user's native keymap, approval settings and sandbox.
  const child=pty.spawn(executable,args,{name:'xterm-256color',cols:fresh?120:cols,rows,cwd:panel.cwd,env:{...cleanEnv,TERM:'xterm-256color',COLORTERM:'truecolor'},useConpty:true});
  const replay=createTerminalReplay(fresh?120:cols,rows);
- const entry={panelId:panel.id,pty:child,replay,sessionOutput:'',exited:false,detectSession:fresh,pendingSize:null};terminals.set(panel.id,entry);
+ const entry={panelId:panel.id,pty:child,replay,exited:false,detectSession:fresh,pendingSize:null};terminals.set(panel.id,entry);
+ // A CLI can change threads without changing terminals (/new, /resume, /fork).
+ // Resolve its title against the daemon and publish one identity to every editor.
+ entry.stopWatching=watchSession(replay.terminal,{
+  currentId:()=>panel.chat_id,
+  lookup:prefix=>rpc('terminal_conversation',{prefix}),
+  select:session=>{
+   if(terminals.get(panel.id)!==entry || entry.exited)return;
+   Object.assign(panel,{chat_id:session.id,chat_title:session.title||'New Codex chat',new_chat:!session.saved});
+   if(session.cwd && !panel.cwd_manual)panel.cwd=session.cwd;
+   entry.detectSession=false;
+   save();
+   emit(panel.id,{type:'session',panel});
+   if(entry.pendingSize){sizeTerminal(entry,...entry.pendingSize);entry.pendingSize=null;}
+  },
+  failed:()=>emit(panel.id,{type:'error',message:'Could not confirm the active CLI conversation. Reconnect this panel.'}),
+ });
  // Cursor queries use the PTY's geometry, even while a browser is attaching.
  // Current browsers leave these queries to the headless terminal.
  replay.terminal.onData(reply=>{
@@ -145,18 +163,11 @@ function startTerminal(panel,cols=80,rows=24){
   entry.replay.terminal.write(chunk,()=>{
    if(terminals.get(panel.id)===entry)emit(panel.id,{type:'output',data:chunk});
   });
-  if(entry.detectSession){
-   entry.sessionOutput=(entry.sessionOutput+chunk).slice(-2_000_000);
-   const id=entry.sessionOutput.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
-   if(id){
-    panel.chat_id=id;entry.detectSession=false;entry.sessionOutput='';save();emit(panel.id,{type:'session',panel});
-    if(entry.pendingSize)sizeTerminal(entry,...entry.pendingSize);
-   }
-  }
  });
  child.onExit(({exitCode})=>{
   if(terminals.get(panel.id)!==entry)return;
   entry.exited=true;
+  entry.stopWatching();
   entry.replay.terminal.write('',()=>{
    if(terminals.get(panel.id)!==entry)return;
    entry.exitCode=exitCode;
@@ -174,6 +185,7 @@ async function command(input){
  const panel=panels.find(item=>item.id===input.id);
  if(!panel)throw new Error('Agent panel not found.');
  if(input.op==='configure'){
+  if(input.threadId && input.threadId!==panel.chat_id)return panel;
   const settings=panelOptions(input.settings??{},panel);
   if(settings.chat_id==='' && panel.new_chat && panel.chat_id)settings.chat_id=panel.chat_id;
   if(settings.chat_id!==panel.chat_id){
@@ -199,6 +211,7 @@ async function command(input){
  }
  if(input.op==='connect'){
   await rpc('ensure_server');
+  if(input.view==='app' && input.threadId && input.threadId!==panel.chat_id)throw new Error('The active conversation changed. Reconnecting.');
   if(input.view==='app'&&!panel.chat_id)throw new Error('Wait for the Codex chat to start.');
   const token=randomBytes(32).toString('hex');
   for(const [key,ticket] of tickets)if(ticket.expires<Date.now())tickets.delete(key);

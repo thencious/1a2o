@@ -27,6 +27,7 @@ export type MailHtmlFrameCallbacks = {
   onReplyMessage?: (quote?: string) => void;
   onNavigateMessage?: (direction: -1 | 1) => void;
   onFocusMessage?: () => void;
+  onPreviewImage?: (image: { src: string; name: string }) => void;
 };
 
 type MailHtmlDocument = {
@@ -385,7 +386,9 @@ export function buildMailHtmlDocument({
     contentSecurityPolicy,
     // Keeps the body's selection the active color while focus is in the
     // host, so a conversation-wide selection reads as one.
-    defaultFontCss: `${defaultFontCss}\n::selection { background-color: Highlight; }`,
+    defaultFontCss: `${defaultFontCss}
+      ::selection { background-color: Highlight; }
+      html[data-image-preview] img:not(a img, button img, [usemap]) { cursor: zoom-in; }`,
     shouldDisableAuthoredDarkColorScheme: hasHeavyStyling || isDarkMode,
     darkBackgroundHsl,
   });
@@ -480,6 +483,25 @@ function useMailHtmlFrame(
     let observedDocument: Document | null = null;
 
     const selectMessage = () => callbacksRef.current.onFocusMessage?.();
+    const previewImage = (event: MouseEvent) => {
+      // The target belongs to the iframe's window. Use the loaded source so
+      // previews preserve the mail proxy and cannot load a blocked image.
+      const image = event.target as HTMLImageElement | null;
+      if (
+        event.defaultPrevented ||
+        image?.tagName !== "IMG" ||
+        image.closest("a,button,[usemap]") ||
+        !image.complete ||
+        image.naturalWidth <= 1 ||
+        image.naturalHeight <= 1 ||
+        !/^(?:https?:|blob:|data:image\/)/i.test(image.currentSrc)
+      )
+        return;
+      callbacksRef.current.onPreviewImage?.({
+        src: image.currentSrc,
+        name: image.alt?.trim() || "Email image",
+      });
+    };
     const navigateMessage = (event: KeyboardEvent) => {
       const navigate = callbacksRef.current.onNavigateMessage;
       const reply = callbacksRef.current.onReplyMessage;
@@ -552,6 +574,7 @@ function useMailHtmlFrame(
       observedDocument?.removeEventListener("keyup", forwardShortcut);
       observedDocument?.removeEventListener("pointerdown", selectMessage);
       observedDocument?.removeEventListener("focusin", selectMessage);
+      observedDocument?.removeEventListener("click", previewImage);
     };
 
     const updateHeight = () => {
@@ -597,6 +620,11 @@ function useMailHtmlFrame(
       observedDocument.addEventListener("keyup", forwardShortcut);
       observedDocument.addEventListener("pointerdown", selectMessage);
       observedDocument.addEventListener("focusin", selectMessage);
+      root.toggleAttribute(
+        "data-image-preview",
+        !!callbacksRef.current.onPreviewImage,
+      );
+      observedDocument.addEventListener("click", previewImage);
       observedRoot = root;
       updateHeight();
       resizeObserver.observe(root);

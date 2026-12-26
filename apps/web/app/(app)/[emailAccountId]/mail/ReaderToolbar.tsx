@@ -104,7 +104,9 @@ export function ReaderToolbar({
 function renderButton(button: MailReaderToolbarButton) {
   return (
     <Button
+      data-mobile-back={button.action === "back" ? "" : undefined}
       aria-label={button.ariaLabel}
+      className="max-md:size-10"
       onClick={button.onClick}
       size="iconXs"
       title={button.title}

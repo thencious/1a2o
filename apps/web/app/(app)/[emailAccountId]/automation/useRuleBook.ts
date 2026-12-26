@@ -1,38 +1,35 @@
 "use client";
+import { listensFor } from "@/utils/automation/trigger-logic";
 import { useState } from "react";
-import type { z } from "zod";
+import { labelColorsUrl } from "@/providers/LabelColorsProvider";
+import { useAccount } from "@/providers/EmailAccountProvider";
+import { useAccounts } from "@/hooks/useAccounts";
+import {
+  rulesInMailbox,
+  replaceMailboxRules,
+} from "@/utils/automation/mail-workflows";
+
 import useSWR, { useSWRConfig } from "swr";
 import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
-import { saveTaskRulesAction } from "@/utils/actions/todo";
-import { saveLocalAutomationAction } from "@/utils/actions/local-automation";
+
 import {
   saveWorkflowsAction,
+  saveLabelColorsAction,
   runManualRuleAction,
 } from "@/utils/actions/workspace-rules";
-import { saveLocalRules } from "@/utils/automation/local-rules";
-import { taskRuleList, type TaskRule } from "@/utils/todo/task-rules";
+
+import { requestPromptReview } from "@/utils/automation/prompt-review";
+import { timerGraphProblem } from "@/utils/automation/timers";
 import type { Domain } from "@/utils/automation/workspace";
-import { saveRuleBook } from "@/utils/actions/workspace-rules.validation";
 import {
-  asPolicy,
-  asClassifier,
-  nativeSlots,
-  taskValue,
-  workflowValue,
-  localValue,
-  type EditorRule,
-} from "@/utils/automation/rule-editor";
+  saveRuleBook,
+  type LabelColorChange,
+} from "@/utils/actions/workspace-rules.validation";
+import { workflowValue, type EditorRule } from "@/utils/automation/rule-editor";
 import { getActionErrorMessage } from "@/utils/error";
+import { getTodoPreferencesAction } from "@/utils/actions/todo";
 import { fetchClassification } from "./LocalRulesPanel";
 import type { AutomationTab } from "./AutomationTabs";
-
-async function fetchTasks(
-  url: string,
-): Promise<{ rules: TaskRule[]; revision: string }> {
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) throw new Error("Could not load task rules.");
-  return response.json();
-}
 
 export function useRuleBook(domain: Domain, tab: AutomationTab) {
   const workflows = useWorkflows(domain);
@@ -44,46 +41,41 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
       : null,
     fetchClassification,
   );
-  const tasks = useSWR(
-    tab === "rules" && domain === "tasks" ? "/api/user/todo/rules" : null,
-    fetchTasks,
-  );
   const { mutate } = useSWRConfig();
   const [draft, setDraft] = useState<{
     rule: EditorRule;
-    mail?: boolean;
     revision: string;
+    original?: EditorRule;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [success, setSuccess] = useState("");
   const config = workflows.data;
-  const rules = config?.rules ?? [];
-  const slots = nativeSlots(
-    rules,
-    classification.data?.rules.length ?? tasks.data?.rules.length ?? 0,
-  );
-  const native = localDomain
-    ? (classification.data?.rules.map((r, i) =>
-        asClassifier(localDomain, r, slots[i]),
-      ) ?? [])
-    : (tasks.data?.rules.map((r, i) => asPolicy(r, slots[i])) ?? []);
-  const error = workflows.error || classification.error || tasks.error;
-  const loading =
-    !config ||
-    (tab === "rules" &&
-      ((!!localDomain && !classification.data) ||
-        (domain === "tasks" && !tasks.data)));
-  const revisions = JSON.stringify([
-    config?.revision,
-    classification.data?.revision,
-    tasks.data?.revision,
-  ]);
-  const edit = (rule: EditorRule, mail = false) => {
+  const { emailAccountId } = useAccount();
+  const mailboxId = domain === "mail" ? emailAccountId : undefined;
+  const { data: accounts } = useAccounts(!!mailboxId && !!draft);
+  const rules: EditorRule[] = mailboxId
+    ? rulesInMailbox(config?.rules ?? [], mailboxId)
+    : (config?.rules ?? []);
+  const error = workflows.error;
+  const loading = !config;
+  const revisions = config?.revision ?? "";
+  const edit = (rule: EditorRule) => {
     if (busy) return;
     setFailure("");
     setSuccess("");
-    setDraft({ rule, mail, revision: revisions });
+    setDraft({
+      rule: {
+        ...rule,
+        ...(listensFor(rule, "mail.inbox") && { mailboxId }),
+        ...(rule.setup &&
+          listensFor(rule.setup, "mail.inbox") && {
+            setup: { ...rule.setup, mailboxId },
+          }),
+      },
+      revision: revisions,
+      original: rules.find((r) => r.id === rule.id),
+    });
   };
   const close = () => {
     setDraft(null);
@@ -95,9 +87,14 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
     setSuccess("");
     setBusy(true);
     try {
-      if (draft && draft.revision !== revisions)
+      if (
+        draft &&
+        draft.revision !== revisions &&
+        JSON.stringify(draft.original) !==
+          JSON.stringify(rules.find((r) => r.id === draft.rule.id))
+      )
         throw new Error(
-          "Rules changed while you were editing. Reopen this rule before saving.",
+          "Automations changed while you were editing. Reopen this automation before saving.",
         );
       await job();
       close();
@@ -107,80 +104,79 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
       setBusy(false);
     }
   }
-  async function persist({
-    native: nativeRules,
-    workflows: workflowRules,
+  async function persist(
+    list: EditorRule[],
     enabled = config?.enabled ?? true,
-  }: {
-    native?: EditorRule[];
-    workflows?: EditorRule[];
-    enabled?: boolean;
-  }) {
-    if (!config) throw new Error("The rule list is still loading.");
-    let definitions: z.infer<typeof saveRuleBook>["native"];
-    if (nativeRules && localDomain && classification.data) {
-      const { enabled, revision } = classification.data;
-      const parsed = saveLocalRules.safeParse({
-        domain: localDomain,
-        revision,
-        enabled,
-        rules: nativeRules.map(localValue),
-      });
-      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
-      definitions = parsed.data;
-    } else if (nativeRules && tasks.data) {
-      const parsed = taskRuleList.safeParse(nativeRules.map(taskValue));
-      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
-      definitions = {
-        domain: "tasks" as const,
-        revision: tasks.data.revision,
-        rules: parsed.data,
-      };
-    } else if (nativeRules) throw new Error("The rule list is still loading.");
-    if (workflowRules) {
-      const parsed = saveRuleBook.safeParse({
-        domain,
-        enabled,
-        revision: config.revision,
-        rules: workflowRules.map(workflowValue),
-        native: definitions,
-      });
-      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
-      const result = await saveWorkflowsAction(parsed.data);
-      if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-      await workflows.mutate(result.data, { revalidate: false });
-    } else if (definitions) {
-      const result =
-        definitions.domain === "tasks"
-          ? await saveTaskRulesAction(definitions)
-          : await saveLocalAutomationAction(definitions);
-      if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+    syncPaused = config?.syncPaused,
+  ) {
+    if (!config) throw new Error("The automation list is still loading.");
+    const visible = list.flatMap((r) =>
+      r.setup ? [r.setup, workflowValue(r)] : [workflowValue(r)],
+    );
+    const rows = mailboxId
+      ? replaceMailboxRules(config.rules, mailboxId, visible)
+      : visible;
+    const issue = timerGraphProblem(
+      rows,
+      (config.mailboxTimers ?? []).map((timer) => ({
+        kind: "general.timer" as const,
+        timer,
+      })),
+    );
+    if (issue) throw new Error(issue);
+    const parsed = saveRuleBook.safeParse({
+      domain,
+      enabled,
+      syncPaused,
+      revision: config.revision,
+      rules: rows,
+    });
+    if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+    const result = await saveWorkflowsAction(parsed.data);
+    if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+    await workflows.mutate(result.data, { revalidate: false });
+    for (const row of result.data.rules) {
+      if (
+        row.promptReview?.state === "pending" &&
+        !config.rules.some(
+          (r) => r.promptReview?.token === row.promptReview?.token,
+        )
+      )
+        requestPromptReview(domain, row.promptReview.token);
     }
-    if (definitions)
-      await (definitions.domain === "tasks" ? tasks : classification).mutate();
+    if (domain === "tasks" && typeof BroadcastChannel !== "undefined") {
+      getTodoPreferencesAction()
+        .then((updated) => {
+          if (!updated?.data) return;
+          const channel = new BroadcastChannel("zenro-note-task-transfer");
+          channel.postMessage({
+            workspace: "task-preferences",
+            preferences: updated.data,
+          });
+          channel.close();
+        })
+        .catch(() => {});
+    }
+    if (localDomain)
+      mutate(`/api/user/automation?domain=${domain}`).catch(() => {});
   }
-  const group = (r: EditorRule) => (r.classifier || r.policy ? native : rules);
+  async function persistColors(changes: LabelColorChange[]) {
+    const result = await saveLabelColorsAction(changes);
+    if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+    await mutate(labelColorsUrl, result.data, { revalidate: false });
+  }
   function change(
     rule: EditorRule,
-    op: "save" | "remove" | "up" | "down" = "save",
+    op: "save" | "colors" | "remove" | "up" | "down" = "save",
+    colors: LabelColorChange[] = [],
   ) {
-    const groupRules = group(rule);
-    const list = [...groupRules];
+    // A color-only edit has no reason to revise, approve or rerun a rule.
+    if (op === "colors") return submit(() => persistColors(colors));
+    const list = [...rules];
     const index = list.findIndex((r) => r.id === rule.id);
-    const isNative = groupRules === native;
-    let other: EditorRule[] | undefined;
     if (op === "save") {
-      if (index === -1) {
-        const previous = isNative ? rules : native;
-        const moving = previous.some((r) => r.id === rule.id);
-        if (moving) other = previous.filter((r) => r.id !== rule.id);
-        const original = rule.nativeIndex;
-        const position =
-          isNative && moving && original !== undefined
-            ? slots.findIndex((index) => index > original)
-            : -1;
-        list.splice(position < 0 ? list.length : position, 0, rule);
-      } else list[index] = rule;
+      if (index >= 0) list[index] = rule;
+      else list.push(rule);
     } else if (index < 0) return;
     else if (op === "remove") list.splice(index, 1);
     else {
@@ -188,13 +184,33 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
       if (target < 0 || target >= list.length) return;
       [list[index], list[target]] = [list[target], list[index]];
     }
-    return submit(() =>
-      persist(
-        isNative
-          ? { native: list, workflows: other }
-          : { native: other, workflows: list },
-      ),
-    );
+    return submit(async () => {
+      await persist(list);
+      if (colors.length) {
+        try {
+          await persistColors(colors);
+        } catch {
+          setSuccess(
+            "Automation saved. The label color could not be saved. Reopen the automation to retry.",
+          );
+          return;
+        }
+      }
+      const destination = rule.setup?.mailboxId ?? rule.mailboxId;
+      if (
+        op === "save" &&
+        mailboxId &&
+        destination &&
+        destination !== mailboxId
+      ) {
+        const email = accounts?.emailAccounts.find(
+          (a) => a.id === destination,
+        )?.email;
+        setSuccess(
+          `Saved in ${email ?? "the selected inbox"}. Switch to that inbox to see the automation.`,
+        );
+      }
+    });
   }
   function run(rule: EditorRule) {
     if (!config) return;
@@ -215,8 +231,9 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
     edit,
     close,
     config,
-    native,
     rules,
+    emailAccountId,
+    mailboxId,
     error,
     loading,
     busy,
@@ -224,16 +241,11 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
     success,
     run,
     change,
-    group,
-    paused: classification.data?.enabled === false,
+    paused: !!config?.syncPaused,
+    toggleSync: (enabled: boolean) =>
+      submit(() => persist(rules, config?.enabled, !enabled)),
     issue: classification.data?.lastError,
-    retry: () =>
-      Promise.all([
-        workflows.mutate(),
-        classification.mutate(),
-        tasks.mutate(),
-      ]),
-    toggle: (enabled: boolean) =>
-      submit(() => persist({ workflows: rules, enabled })),
+    retry: () => Promise.all([workflows.mutate(), classification.mutate()]),
+    toggle: (enabled: boolean) => submit(() => persist(rules, enabled)),
   };
 }

@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { nonemptyLines } from "./conversation-lines";
+import { meetingLink } from "@/utils/calendar/invite-link";
+import { inviteTime } from "./invite-time";
 
 export type InviteLine = {
   id: string;
@@ -31,12 +34,9 @@ export function lastConversationLines(messages: InviteLine[], limit = 50) {
       Date.parse(a.time) - Date.parse(b.time) || a.id.localeCompare(b.id),
   );
   const lines = sorted.flatMap((message) =>
-    message.text
-      .split(/\r?\n/)
-      .filter((line) => line.trim())
-      .map((text) => ({ ...message, text })),
+    nonemptyLines(message.text).map((text) => ({ ...message, text })),
   );
-  return lines.slice(-limit);
+  return limit > 0 ? lines.slice(-limit) : [];
 }
 
 export function validatedInvite(
@@ -89,14 +89,17 @@ export function validatedInvite(
       );
   }
   const instant = z.iso.datetime({ offset: true });
-  let start =
+  const timing = inviteTime(
+    lines,
+    extracted.source_message_ids,
     extracted.start && instant.safeParse(extracted.start).success
       ? new Date(extracted.start).toISOString()
-      : null;
-  let end =
+      : null,
     extracted.end && instant.safeParse(extracted.end).success
       ? new Date(extracted.end).toISOString()
-      : null;
+      : null,
+  );
+  let { start, end } = timing;
   if (start && !end) {
     end = new Date(Date.parse(start) + 30 * 60_000).toISOString();
     warnings.push("No end time was agreed; a 30-minute meeting is suggested.");
@@ -114,31 +117,24 @@ export function validatedInvite(
     throw new Error(
       "The meeting could not be tied to the recent conversation. Please try again.",
     );
-  let meetingUrl: string | null = null;
-  if (extracted.meeting_url) {
-    try {
-      const url = new URL(extracted.meeting_url);
-      if (
-        url.protocol === "https:" &&
-        !url.username &&
-        !url.password &&
-        lines.some((line) => line.text.includes(extracted.meeting_url!))
-      )
-        meetingUrl = url.href;
-    } catch {}
-  }
+  // Either field can contain a suggested URL. Only keep links from the chat.
+  const location = extracted.location.trim();
+  const meetingUrl = [extracted.meeting_url, location]
+    .filter(
+      (value): value is string =>
+        !!value && lines.some((line) => line.text.includes(value)),
+    )
+    .map(meetingLink)
+    .find(Boolean);
   if (!start) warnings.push("Add the agreed meeting date and start time.");
-  if (!guests.length)
-    warnings.push(
-      "No guest email was available. Add the invitee’s email address.",
-    );
   return {
     title: extracted.title,
     description: extracted.description,
     start,
     end,
+    ...("sourceZone" in timing && start && { sourceZone: timing.sourceZone }),
     guests,
-    location: meetingUrl ?? extracted.location,
+    location: meetingUrl ?? (/\w+:\/\//i.test(location) ? "" : location),
     mode: extracted.mode,
     hasMeetingUrl: Boolean(meetingUrl),
     warnings: [...new Set(warnings)],
@@ -149,5 +145,5 @@ export type PreparedMessageInvite = ReturnType<typeof validatedInvite> & {
   candidateEmails: string[];
 };
 export type MessageInviteResult =
-  | { kind: "email_request"; text: string }
+  | { kind: "email_request"; text: string; proposal?: PreparedMessageInvite }
   | { kind: "invitation"; proposal: PreparedMessageInvite };

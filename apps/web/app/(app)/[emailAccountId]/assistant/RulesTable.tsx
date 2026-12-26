@@ -1,8 +1,11 @@
+import { StepName } from "@/components/RuleHelp";
 import type { ReactNode } from "react";
+import { Tooltip } from "@/components/Tooltip";
 import { MutedText } from "@/components/Typography";
 import {
   Table,
   TableBody,
+  TableCell,
   TableHead,
   TableHeader,
   TableRow,
@@ -38,11 +41,15 @@ export function RulesTable({
             <span className="sr-only sm:not-sr-only">Enabled</span>
           </TableHead>
           <TableHead className="px-2 sm:px-4">Name</TableHead>
-          <TableHead className="px-2 sm:px-4">Trigger</TableHead>
-          <TableHead className="hidden px-2 md:table-cell sm:px-4">
-            Prompt
+          <TableHead className="px-2 sm:px-4">
+            <StepName name="Trigger" />
           </TableHead>
-          <TableHead className="px-2 sm:px-4">Action</TableHead>
+          <TableHead className="hidden px-2 md:table-cell sm:px-4">
+            <StepName name="Prompt" />
+          </TableHead>
+          <TableHead className="px-2 sm:px-4">
+            <StepName name="Action" />
+          </TableHead>
           <TableHead className="w-fit whitespace-nowrap px-1">
             {headerAction}
           </TableHead>
@@ -50,6 +57,18 @@ export function RulesTable({
       </TableHeader>
       <TableBody>{children}</TableBody>
     </Table>
+  );
+}
+
+export function RulePromptCell({ text }: { text: string }) {
+  return (
+    <TableCell className="hidden max-w-64 px-2 py-3 text-sm text-muted-foreground md:table-cell sm:px-4">
+      <Tooltip content={text} hide={!text}>
+        <span className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere]">
+          {text || "—"}
+        </span>
+      </Tooltip>
+    </TableCell>
   );
 }
 

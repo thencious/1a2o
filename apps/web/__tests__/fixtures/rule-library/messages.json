@@ -1,0 +1,236 @@
+[
+  {
+    "name": "Catch up on a busy conversation",
+    "includes": ["Harbor", "Sam", "Friday"]
+  },
+  { "name": "Turn a request into a task", "includes": ["Raven", "Thursday"] },
+  {
+    "name": "Spot messages that need a quick answer",
+    "except": "I will confirm the delivery date next week."
+  },
+  { "name": "Draft a reply in the sender’s language", "includes": ["Azur"] },
+  {
+    "name": "Find the latest plan in a group chat",
+    "includes": ["Orion", "Saturday", "8"]
+  },
+  { "name": "Remind me to reply in two hours" },
+  { "name": "Save an address someone sent", "includes": ["Orchard", "22"] },
+  {
+    "name": "Catch last-minute changes to plans",
+    "except": "Looking forward to seeing you at 5 as planned."
+  },
+  { "name": "Make my reply shorter", "includes": ["Orion"] },
+  {
+    "name": "Pull out questions I still need to answer",
+    "includes": ["Atlas"]
+  },
+  { "name": "Give a warmer answer", "includes": ["River", "Tuesday"] },
+  {
+    "name": "Start a shopping list from a chat",
+    "includes": ["lemon"],
+    "checklist": 3
+  },
+  {
+    "name": "Keep track of money requests",
+    "except": "I have sent my share of the dinner bill."
+  },
+  {
+    "name": "Find a time everyone can make",
+    "includes": ["Ali", "Jo", "Tuesday"],
+    "interval": [3, 5]
+  },
+  {
+    "name": "Get delivery and pickup updates together",
+    "except": "Do you deliver to the north side?"
+  },
+  {
+    "name": "Keep a promise someone made",
+    "includes": ["Tess", "Wednesday", "Thursday"]
+  },
+  { "name": "Ask for a specific time", "includes": ["Luna"] },
+  { "name": "Extract decisions from a long thread", "includes": ["Moss"] },
+  { "name": "Draft a follow-up for tomorrow", "includes": ["Juniper"] },
+  {
+    "name": "Flag an urgent family pickup",
+    "except": "I picked Mia up from school earlier."
+  },
+  {
+    "name": "Make a note from the last few messages",
+    "includes": ["HD402", "Aster"]
+  },
+  {
+    "name": "Translate a chat into English",
+    "includes": ["MV460", "Plaza Verde"]
+  },
+  { "name": "Confirm a handoff", "includes": ["Cobalt", "Lin"] },
+  {
+    "name": "Identify support chats about a broken product",
+    "except": "Which headset would you recommend for travel?"
+  },
+  { "name": "Save a reading recommendation", "includes": ["Dispossessed"] },
+  { "name": "Turn a chat into a private call outline", "includes": ["Maple"] },
+  {
+    "name": "Flag requests for a new quote",
+    "except": "Thanks for the quote. We approved it."
+  },
+  { "name": "Make my answer more direct", "includes": ["Fern"] },
+  {
+    "name": "Keep an eye on access issues",
+    "except": "Thanks for adding me. I can open the planning sheet now."
+  },
+  {
+    "name": "Remember a birthday mentioned in chat",
+    "includes": ["Noor", "Eli", "September", "14", "October", "3"]
+  },
+  { "name": "Pull out a tracking number", "includes": ["004AB72", "CityPost"] },
+  { "name": "Follow up a week after an introduction" },
+  {
+    "name": "Tag conversations about new jobs",
+    "except": "I just started a new job at the museum."
+  },
+  { "name": "Write a response without overcommitting", "includes": ["Willow"] },
+  {
+    "name": "Collect quick polls in group chats",
+    "except": "The team voted for the north venue yesterday."
+  },
+  { "name": "Prepare an introduction for two people", "includes": ["Nina"] },
+  { "name": "Turn a plan into an errands checklist", "includes": ["YK32"] },
+  { "name": "Respond to thanks naturally", "includes": ["Marina"] },
+  {
+    "name": "Find amounts and who paid",
+    "includes": ["Toni", "Kai", "32", "18", "USD"]
+  },
+  {
+    "name": "File a reminder to send a document",
+    "except": "I just sent you the revised PDF."
+  },
+  {
+    "name": "Write a friendly reminder about a deadline",
+    "includes": ["Cedar"]
+  },
+  { "name": "Keep restaurant recommendations", "includes": ["Tamarind"] },
+  {
+    "name": "Verify a delivery address before use",
+    "includes": ["Acacia", "92"]
+  },
+  {
+    "name": "Spot messages reporting a service outage",
+    "except": "The booking site is back online and everyone can use it."
+  },
+  { "name": "Turn open issues into a task list", "includes": ["Echo"] },
+  { "name": "Send the main point first", "includes": ["Elm"] },
+  {
+    "name": "Plan a call across time zones",
+    "includes": ["Cleo", "Max", "BST", "09:00"]
+  },
+  {
+    "name": "Recognize links to shared documents",
+    "except": "I will send the shared spreadsheet once I have a link."
+  },
+  { "name": "Take a meeting note from a chat", "includes": ["Polaris"] },
+  { "name": "Propose a simpler alternative", "includes": ["Solstice"] },
+  {
+    "name": "Get notified about a lost item",
+    "except": "I found the violin at home. All sorted."
+  },
+  { "name": "Share an arrival estimate", "includes": ["Hillcrest", "18"] },
+  { "name": "Keep shared recipes together", "includes": ["lemon"] },
+  {
+    "name": "Track unanswered invitations",
+    "except": "Thank you for coming to the gallery opening on Friday."
+  },
+  {
+    "name": "Catch feedback on a shared draft",
+    "except": "I will read your draft next week."
+  },
+  { "name": "Make a neutral reply to criticism", "includes": ["Aurora"] },
+  { "name": "Collect travel recommendations", "includes": ["Porto"] },
+  { "name": "Prepare a group announcement", "includes": ["Moss"] },
+  {
+    "name": "Flag a request to cover a shift",
+    "except": "I am on the closing shift this Thursday."
+  },
+  { "name": "Keep a shortlist of product suggestions", "includes": ["Breeze"] },
+  {
+    "name": "Tag voice call requests",
+    "except": "Thanks for calling earlier. That cleared things up."
+  },
+  { "name": "Choose a professional tone", "includes": ["Luca"] },
+  { "name": "Capture a job referral", "includes": ["Meridian"] },
+  {
+    "name": "Summarize the latest disagreement fairly",
+    "includes": ["Kira", "Dax"]
+  },
+  { "name": "Draft a check-in for four hours from now" },
+  {
+    "name": "Pull action dates into a private timeline",
+    "includes": ["Copper"]
+  },
+  {
+    "name": "Catch last-minute cancellations from a sitter",
+    "except": "I’ll be there to babysit on Friday as agreed."
+  },
+  { "name": "Prepare a polite boundary", "includes": ["Friday"] },
+  { "name": "Write instructions as numbered steps", "includes": ["Orbit"] },
+  { "name": "Save a workout someone recommended", "includes": ["squat"] },
+  {
+    "name": "Highlight requests for a receipt",
+    "except": "Here is the lunch receipt you asked for."
+  },
+  { "name": "Check wording before sending", "includes": ["Nimbus"] },
+  { "name": "Capture a bug report from chat", "includes": ["Flint"] },
+  { "name": "Confirm an order quantity", "includes": ["32"] },
+  {
+    "name": "Tag messages with accessible travel needs",
+    "except": "The walking tour starts in the car park."
+  },
+  { "name": "Save a podcast recommendation", "includes": ["Horizon"] },
+  {
+    "name": "Flag a mention of items ready for review",
+    "except": "The launch film is still being edited."
+  },
+  { "name": "Acknowledge a new introduction", "includes": ["Evie"] },
+  { "name": "Keep a reference number handy", "includes": ["MK-00941"] },
+  { "name": "Mark this chat for weekend reading" },
+  {
+    "name": "Capture a client’s preferred contact method",
+    "includes": ["Signal"]
+  },
+  { "name": "Draft an apology for a delay", "includes": ["Slate"] },
+  { "name": "List locations for a photo shoot", "includes": ["Wharf"] },
+  {
+    "name": "Triage reports of damaged deliveries",
+    "except": "How do you package fragile items for delivery?"
+  },
+  { "name": "Write a recap for someone who joined late", "includes": ["Iris"] },
+  { "name": "Get a list of names for check-in", "includes": ["Uma"] },
+  { "name": "Save suggestions for a gift", "includes": ["Ari"] },
+  { "name": "Track a favor I owe" },
+  {
+    "name": "Group messages with an explicit help tag",
+    "except": "Thanks for answering my #help message."
+  },
+  { "name": "Draft a compact status for my team", "includes": ["Sol"] },
+  { "name": "Remember to return something I borrowed" },
+  {
+    "name": "Prepare discussion questions for a book club",
+    "includes": ["Piranesi"]
+  },
+  {
+    "name": "Turn a correction into a clean final message",
+    "includes": ["Oak Hall"]
+  },
+  { "name": "Save packing instructions from a host", "includes": ["headlamp"] },
+  { "name": "Prepare feedback on a supplier sample", "includes": ["Delta"] },
+  {
+    "name": "List games and activities for a gathering",
+    "includes": ["Codenames"]
+  },
+  {
+    "name": "Find messages about a spare ticket",
+    "except": "Does anyone have a spare ticket for the concert?"
+  },
+  { "name": "Prepare a multilingual event update", "includes": ["Casa Rosa"] },
+  { "name": "Create a game night score record", "includes": ["Jules"] },
+  { "name": "Save a quote for a speech", "includes": ["Remi"] }
+]

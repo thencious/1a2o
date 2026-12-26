@@ -140,15 +140,15 @@ function createMockDigestData(categories: string[]): DigestEmailProps {
         digestData[category] = [
           {
             from: "Example Sender",
-            subject: `Email matched by "${category}" rule`,
+            subject: `Email matched by "${category}" automation`,
             content:
-              "This is an example of content that would be captured by this rule.",
+              "This is an example of content that would be captured by this automation.",
           },
           {
             from: "Another Sender",
             subject: `Another email for "${category}"`,
             content:
-              "This shows what a second email matching this rule might look like.",
+              "This shows what a second email matching this automation might look like.",
           },
         ];
       }

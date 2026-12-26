@@ -3,8 +3,12 @@
   const bootstrap = JSON.parse(
     document.getElementById("inbox-todo-bootstrap").textContent,
   );
-  const { key, revision: revisionKey, dirty: dirtyKey, baseline: baselineKey } =
-    window.WorkspaceRuntime.storage.notes;
+  const {
+    key,
+    revision: revisionKey,
+    dirty: dirtyKey,
+    baseline: baselineKey,
+  } = window.WorkspaceRuntime.storage.notes;
   let revision = bootstrap.revision,
     baseline = structuredClone(bootstrap.tasks),
     pending = null,
@@ -13,24 +17,27 @@
     refreshBusy = false,
     timer;
   try {
-    const local = localStorage.getItem(key);
-    if (!local) {
-      localStorage.setItem(key, JSON.stringify(baseline));
-      localStorage.setItem(revisionKey, revision);
-      localStorage.setItem(baselineKey, JSON.stringify(baseline));
-    } else {
+    if (!window.WorkspaceRuntime.seedCleanCopy("notes", bootstrap)) {
+      const local = localStorage.getItem(key);
       revision = localStorage.getItem(revisionKey) || revision;
       baseline = JSON.parse(
-        localStorage.getItem(baselineKey) ||
-          JSON.stringify(baseline),
+        localStorage.getItem(baselineKey) || JSON.stringify(baseline),
       );
-      if (localStorage.getItem(dirtyKey) === "true")
+      if (local && localStorage.getItem(dirtyKey) === "true")
         pending = JSON.parse(local);
     }
   } catch {}
   const call = window.WorkspaceRuntime.connectFrame({
-    timeout: (type) => type === "analyze" ? 270_000 : 180_000,
-    timeoutMessage: () => "Request timed out. Your note is saved on this device.",
+    onNotice: ({ control, taskId }) => {
+      if (control !== "open") return;
+      window.dispatchEvent(
+        new CustomEvent("onea2o-open-note", { detail: taskId }),
+      );
+      if (document.documentElement.dataset.editorItem !== taskId) refresh();
+    },
+    timeout: (type) => (type === "analyze" ? 270_000 : 180_000),
+    timeoutMessage: () =>
+      "Request timed out. Your note is saved on this device.",
   });
   const channel =
     typeof BroadcastChannel !== "undefined"
@@ -46,11 +53,7 @@
     refreshBusy = true;
     const requestedRevision = revision;
     try {
-      const response = await fetch("/api/user/todo/state?workspace=notes", {
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error("Could not refresh notes.");
-      const state = await response.json();
+      const state = await window.WorkspaceRuntime.fetchSnapshot("notes");
       if (state.revision === revision) return;
       const { mergeWorkspaceItems } = await import("./workspace-data.mjs");
       // A save may finish while this GET is in flight. Its older response
@@ -59,21 +62,23 @@
         setTimeout(refresh, 800);
         return;
       }
-      const local = JSON.parse(localStorage.getItem(key) || "[]"),
+      const local = JSON.parse(localStorage.getItem(key) || "null") ?? baseline,
         merged = mergeWorkspaceItems(baseline, local, state.tasks);
+      const serialized = JSON.stringify(merged);
+      const changed = serialized !== JSON.stringify(pending ?? baseline);
       revision = state.revision;
       baseline = structuredClone(state.tasks);
       conflict = false;
-      localStorage.setItem(baselineKey, JSON.stringify(baseline));
+      const remote = JSON.stringify(baseline);
+      localStorage.setItem(baselineKey, remote);
       localStorage.setItem(revisionKey, revision);
-      localStorage.setItem(key, JSON.stringify(merged));
-      window.dispatchEvent(
-        new CustomEvent("zenro-notes-merge", { detail: merged }),
-      );
-      pending =
-        JSON.stringify(merged) !== JSON.stringify(state.tasks)
-          ? structuredClone(merged)
-          : null;
+      localStorage.setItem(key, serialized);
+      if (changed) {
+        window.dispatchEvent(
+          new CustomEvent("zenro-notes-merge", { detail: merged }),
+        );
+      }
+      pending = serialized !== remote ? structuredClone(merged) : null;
       if (pending) await flush();
       else {
         localStorage.removeItem(dirtyKey);

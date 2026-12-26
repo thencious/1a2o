@@ -1,9 +1,11 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { MessagingConnections } from "@/components/MessagingConnections";
 import { BeeperRecoverySettings } from "./BeeperRecoverySettings";
 import { useState } from "react";
 import { networkName } from "@/utils/beeper/network";
+import { pagePreload } from "@/utils/workspace/page-preload";
 import useSWRInfinite from "swr/infinite";
 import { Button } from "@/components/ui/button";
 import { useSearchParams } from "next/navigation";
@@ -34,7 +36,6 @@ export function ConversationSettings() {
     data: groupPages,
     error: groupsError,
     mutate: refreshGroups,
-    size: groupSize,
     setSize: setGroupSize,
     isValidating: groupsLoading,
   } = useSWRInfinite<{
@@ -43,7 +44,9 @@ export function ConversationSettings() {
     cursor: string | null;
   }>(
     (index, previous) =>
-      !groupsOpen || !status?.running || (previous && !previous.hasMore)
+      !groupsOpen ||
+      !status?.running ||
+      (index && (!previous?.hasMore || !previous.cursor))
         ? null
         : `/api/user/messages/discord-groups${index ? `?cursor=${encodeURIComponent(previous!.cursor!)}` : ""}`,
     readMessages,
@@ -144,16 +147,14 @@ export function ConversationSettings() {
                   {item.title}
                 </label>
               ))}
-              {groupPages?.at(-1)?.hasMore && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={groupsLoading}
-                  onClick={() => setGroupSize(groupSize + 1)}
-                >
-                  Load more Discord groups
-                </Button>
-              )}
+              <ScrollPreload
+                {...pagePreload(
+                  groupPages,
+                  groupsLoading,
+                  setGroupSize,
+                  (page) => page.hasMore && page.cursor,
+                )}
+              />
             </div>
           )}
         </>

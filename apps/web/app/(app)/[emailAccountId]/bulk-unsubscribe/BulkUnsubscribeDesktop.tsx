@@ -120,8 +120,7 @@ export function BulkUnsubscribeRowDesktop({
       key={item.name}
       className={cn(
         "cursor-pointer hover:bg-muted/50 dark:hover:bg-muted/50",
-        checked &&
-          "bg-blue-500/[.08] hover:bg-blue-500/[.08] dark:hover:bg-blue-500/[.08]",
+        checked && "bg-primary/[.08] hover:bg-primary/[.08]",
       )}
       aria-selected={selected || undefined}
       data-selected={selected || undefined}
@@ -177,14 +176,14 @@ export function BulkUnsubscribeRowDesktop({
               isSuggested ? "bg-amber-100 dark:bg-amber-950" : "bg-muted",
             )}
             innerClassName={
-              isSuggested ? "bg-amber-400" : "bg-slate-300 dark:bg-slate-500"
+              isSuggested ? "bg-amber-400" : "bg-muted-foreground/60"
             }
           />
           <span
             className={cn(
               "font-medium",
               isSuggested
-                ? "text-amber-600 dark:text-amber-400"
+                ? "text-[color:var(--ui-warning)]"
                 : "text-foreground/80",
             )}
           >

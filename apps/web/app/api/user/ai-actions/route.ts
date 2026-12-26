@@ -34,8 +34,12 @@ const route = z.union([
 const update = z.union([
   z.object({ action: z.string().refine((key) => actions.has(key)), route }),
   z.object({
-    section: z.custom<ActionGroup>(
-      (value) => typeof value === "string" && isActionGroup(value),
+    section: z.preprocess(
+      (section) =>
+        section === "Mail and rules" ? "Mail and automation" : section,
+      z.custom<ActionGroup>(
+        (value) => typeof value === "string" && isActionGroup(value),
+      ),
     ),
     route: z.union([
       route,

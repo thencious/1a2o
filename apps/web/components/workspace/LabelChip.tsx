@@ -5,10 +5,20 @@ import type { CSSProperties } from "react";
 import { XIcon } from "lucide-react";
 import type { EmailLabel } from "@/providers/email-label-types";
 import { cn } from "@/utils";
+import { useLabelColors } from "@/providers/LabelColorsProvider";
+import {
+  builtInTone,
+  chipColorForLabel,
+  labelColorId,
+  labelTones,
+  type LabelColor,
+} from "@/utils/automation/label-colors";
+import type { LabelDomain } from "@/utils/automation/rule-labels";
 
 export type LabelChipProps = {
   name: string;
-  tone?: ChipColor;
+  domain?: LabelDomain;
+  tone?: LabelColor;
   /** The color assigned by Gmail or Outlook. */
   color?: EmailLabel["color"];
   /** Interactive: the chip navigates to that label's view. */
@@ -18,40 +28,40 @@ export type LabelChipProps = {
   className?: string;
 };
 
-/**
- * Standard AI labels use the same palette across accounts. Custom labels retain
- * provider colors, falling back to their name. Without `href` or `onRemove`
- * the chip is inert; each adds its own affordance — a link on the name, and a
- * `×` revealed on hover.
- */
 export function LabelChip({
   name,
+  domain = "mail",
   color,
   tone,
   href,
   onRemove,
   className,
 }: LabelChipProps) {
-  const isMarketing = name.trim().toLowerCase() === "marketing";
-  const providerStyle = tone ? undefined : labelColorStyle(name, color);
+  const saved = useLabelColors()[labelColorId(domain, name)];
+  const selected = tone ?? saved;
+  const providerStyle =
+    selected || domain !== "mail" ? undefined : labelColorStyle(name, color);
+  const ink = selected ?? chipColorForLabel(name, domain);
+  const custom = isCustomLabelColor(ink)
+    ? ({ "--label-accent": ink } as CSSProperties)
+    : undefined;
 
   return (
     <span
       className={cn(
         "group/chip relative isolate inline-flex min-w-0 max-w-full items-center gap-0.5 whitespace-nowrap rounded-md border border-transparent px-1.5 py-px text-xs leading-4 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:rounded-md before:border before:transition-[right] before:content-['']",
-        tone
-          ? CHIP_CLASSES[tone]
-          : isMarketing
-            ? "text-neutral-600 before:border-neutral-300 before:bg-neutral-100 dark:text-neutral-400 dark:before:border-neutral-600 dark:before:bg-neutral-800"
-            : providerStyle
-              ? "text-[var(--mail-label-text-color)] before:border-[var(--mail-label-background-color)] before:bg-[var(--mail-label-background-color)]"
-              : CHIP_CLASSES[chipColorForLabel(name)],
+        providerStyle
+          ? "text-[var(--mail-label-text-color)] before:border-[var(--mail-label-background-color)] before:bg-[var(--mail-label-background-color)]"
+          : [
+              "ui-label-chip",
+              isCustomLabelColor(ink) ? "ui-tone-custom" : labelTones[ink],
+            ],
         onRemove
           ? "before:right-3 hover:before:right-0 focus-within:before:right-0"
           : "before:right-0",
         className,
       )}
-      style={providerStyle}
+      style={providerStyle ?? custom}
     >
       {href ? (
         <Link className="min-w-0 truncate hover:underline" href={href}>
@@ -78,66 +88,28 @@ export function LabelChip({
   );
 }
 
-/**
- * The chip palette, and the only place it is spelled out: `ChipColor` and
- * `CHIP_COLORS` both derive from these keys, so a new colour is picked up by the
- * hash the moment it is added here.
- *
- * bg / border / text, light-scoped: the Mail palette has no dark variant.
- */
-const CHIP_CLASSES = {
-  blue: "text-new-blue-600 before:border-new-blue-150 before:bg-new-blue-50",
-  green:
-    "text-new-green-600 before:border-new-green-150 before:bg-new-green-50",
-  purple:
-    "text-new-purple-600 before:border-new-purple-200 before:bg-new-purple-50",
-  orange:
-    "text-new-orange-600 before:border-new-orange-150 before:bg-new-orange-50",
-  red: "text-new-red-500 before:border-new-red-150 before:bg-new-red-50",
-  gray: "text-new-gray-550 before:border-new-gray-150 before:bg-new-gray-100",
-  cyan: "text-new-cyan-700 before:border-new-cyan-200 before:bg-new-cyan-100",
-  yellow:
-    "text-new-yellow-600 before:border-new-yellow-150 before:bg-new-yellow-50",
-};
+export function LabelSwatch({
+  color,
+  className,
+}: {
+  color: LabelColor;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block size-3 shrink-0 rounded-full bg-current",
+        !isCustomLabelColor(color) && labelTones[color],
+        className,
+      )}
+      style={isCustomLabelColor(color) ? { backgroundColor: color } : undefined}
+    />
+  );
+}
 
-type ChipColor = keyof typeof CHIP_CLASSES;
-
-/** The colours the hash can land on. Exported so tests assert against the palette itself. */
-export const CHIP_COLORS = Object.keys(CHIP_CLASSES) as ChipColor[];
-
-/** Lowercased, so a label keeps its colour however the provider cases it. */
-const NAMED_CHIP_COLORS: Record<string, ChipColor> = {
-  marketing: "gray",
-  "to reply": "red",
-  notification: "green",
-  receipt: "orange",
-  "cold email": "blue",
-  newsletter: "purple",
-  actioned: "orange",
-  "awaiting reply": "cyan",
-  calendar: "yellow",
-  "customer feedback": "purple",
-};
-
-/**
- * The colour a label wears. Product labels have a fixed colour; everything else
- * hashes into the palette so a user's own label keeps one colour forever rather
- * than flickering between renders.
- */
-export function chipColorForLabel(name: string): ChipColor {
-  // Hash the same normalized key the named lookup uses, so a label doesn't
-  // change colour when the provider varies its casing or padding.
-  const key = name.trim().toLowerCase();
-  const named = NAMED_CHIP_COLORS[key];
-  if (named) return named;
-
-  // djb2
-  let hash = 5381;
-  for (let index = 0; index < key.length; index++) {
-    hash = (hash * 33 + key.charCodeAt(index)) % 0xff_ff_ff;
-  }
-
-  return CHIP_COLORS[hash % CHIP_COLORS.length];
+export function isCustomLabelColor(color: LabelColor): color is `#${string}` {
+  return color.startsWith("#");
 }
 
 type LabelChipStyle = CSSProperties & {
@@ -146,7 +118,7 @@ type LabelChipStyle = CSSProperties & {
 };
 
 export function labelColorStyle(name: string, color: EmailLabel["color"]) {
-  if (Object.hasOwn(NAMED_CHIP_COLORS, name.trim().toLowerCase())) return;
+  if (builtInTone("mail", name)) return;
   return providerColorStyle(color);
 }
 

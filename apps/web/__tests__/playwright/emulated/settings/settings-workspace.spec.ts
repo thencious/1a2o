@@ -35,8 +35,9 @@ test("opens Settings in the workspace, preserves deep links and navigates back",
   await expect(calendarMailbox).toBeHidden();
   await nav.getByRole("button", { name: "Calendars", exact: true }).click();
   await expect(calendarMailbox).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Timezone", exact: true }))
-    .toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Timezone", exact: true }),
+  ).toBeVisible();
   await capturePlaywrightCheckpoint(
     page,
     testInfo,
@@ -48,9 +49,20 @@ test("opens the Settings workspace from the sidebar", async ({ page }) => {
   const { id } = await getEmailAccount(page);
   await page.goto(`/${id}/mail`);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(sections).toBeVisible();
   await expect(
-    page.getByRole("navigation", { name: "Settings sections" }),
+    page.getByRole("dialog", { name: "Workspace warnings" }),
+  ).toHaveCount(0);
+  await expect(
+    sections.getByRole("button", { name: "Warnings", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Preferences" }),
   ).toBeVisible();
+  await expect(
+    sections.getByRole("button", { name: "General", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/${id}/mail$`));
 });

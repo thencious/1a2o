@@ -1,3 +1,4 @@
+import { mailRuleAction } from "@/utils/ai-routing/catalog";
 import { SystemType } from "@/generated/prisma/enums";
 import { shouldSelectMultipleRules } from "@/utils/ai/choose-rule/ai-choose-rule";
 import {
@@ -66,7 +67,7 @@ export async function decisionModelChooseRule<T extends RuleCandidate>({
   // separate those from explicit negative instructions in evals.
   if (shouldSelectMultipleRules({ rules, emailAccount })) {
     throw new Error(
-      "Decision model does not support multi-rule selection; use the LLM path",
+      "Decision model does not support multiple matches, use the LLM path",
     );
   }
 
@@ -91,17 +92,19 @@ export async function decisionModelChooseRule<T extends RuleCandidate>({
         criteria,
       },
     },
-    label: "Choose rule",
+    label: mailRuleAction,
     logger,
   });
 
   const answer = res.answers[CHOICE_QUESTION_KEY];
   if (answer?.type !== "choice") {
-    throw new Error("Decision model response is missing the rule choice");
+    throw new Error("Decision model response is missing the automation choice");
   }
   const { choice, probability, margin } = resolveChoice({ answer, rulesByKey });
   if (probability < MIN_CHOICE_CONFIDENCE) {
-    throw new Error("Decision model confidence is too low for rule selection");
+    throw new Error(
+      "Decision model confidence is too low for automation selection",
+    );
   }
   logger.info("Decision model chose rule", {
     choice,

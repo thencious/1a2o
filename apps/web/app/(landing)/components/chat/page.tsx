@@ -76,14 +76,14 @@ export default function ChatPage() {
           <ChatFrame>
             <Message from="user">
               <MessageContent variant="flat">
-                What rules do I have set up?
+                What automations do I have set up?
               </MessageContent>
             </Message>
             <Message from="assistant">
               <MessageContent variant="flat">
                 <Response>
                   {
-                    "You have **3 active rules**:\n\n1. **Newsletter Handler** — Archives and labels newsletters\n2. **Important Emails** — Marks urgent emails from your team\n3. **Auto-Reply** — Sends a response when you're out of office"
+                    "You have **3 active automations**:\n\n1. **Newsletter Handler** — Archives and labels newsletters\n2. **Important Emails** — Marks urgent emails from your team\n3. **Auto-Reply** — Sends a response when you're out of office"
                   }
                 </Response>
               </MessageContent>
@@ -102,7 +102,7 @@ export default function ChatPage() {
                     The user wants to clean up their inbox. I should search for
                     newsletters and promotional emails first, then suggest
                     archiving them in bulk. Let me also check if they have any
-                    existing rules that might conflict.
+                    existing automations that might conflict.
                   </ReasoningContent>
                 </Reasoning>
                 <Response>
@@ -386,7 +386,7 @@ export default function ChatPage() {
               <MessageContent variant="flat">
                 <Response>
                   {
-                    'Here\'s a summary of your inbox rules:\n\n## Active Rules\n\n1. **Newsletter Handler**\n   - Trigger: `from:*@substack.com`\n   - Action: Archive and label as "Newsletter"\n\n2. **Urgent Emails**\n   - Trigger: Subject contains "urgent" or "ASAP"\n   - Action: Star and move to top\n\n> **Tip:** You can combine multiple conditions using AND/OR operators for more precise filtering.\n\n### Quick Stats\n- Rules processed **1,247** emails this month\n- **89%** accuracy rate\n- Most active rule: Newsletter Handler (523 matches)'
+                    'Here\'s a summary of your inbox automations:\n\n## Active Automations\n\n1. **Newsletter Handler**\n   - Trigger: `from:*@substack.com`\n   - Action: Archive and label as "Newsletter"\n\n2. **Urgent Emails**\n   - Trigger: Subject contains "urgent" or "ASAP"\n   - Action: Star and move to top\n\n> **Tip:** You can combine multiple conditions using AND/OR operators for more precise filtering.\n\n### Quick Stats\n- Automations processed **1,247** emails this month\n- **89%** accuracy rate\n- Most active automation: Newsletter Handler (523 matches)'
                   }
                 </Response>
               </MessageContent>
@@ -419,13 +419,13 @@ export default function ChatPage() {
 
             <MutedText>TypeScript:</MutedText>
             <CodeBlock
-              code={`async function processEmails(rules: Rule[]) {
+              code={`async function processEmails(automations: Automation[]) {
   const inbox = await searchInbox({ query: "in:inbox" });
 
   for (const email of inbox.messages) {
-    const matchingRule = rules.find((r) => r.matches(email));
-    if (matchingRule) {
-      await matchingRule.apply(email);
+    const matchingAutomation = automations.find((r) => r.matches(email));
+    if (matchingAutomation) {
+      await matchingAutomation.apply(email);
     }
   }
 }`}
@@ -442,7 +442,7 @@ export default function ChatPage() {
           <Suggestions>
             <Suggestion suggestion="Help me handle my inbox" />
             <Suggestion suggestion="Clean up newsletters" />
-            <Suggestion suggestion="Create a new rule" />
+            <Suggestion suggestion="Create a new automation" />
             <Suggestion suggestion="Show my email stats" />
             <Suggestion suggestion="Auto-archive old emails" />
           </Suggestions>

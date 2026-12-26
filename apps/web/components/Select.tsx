@@ -15,8 +15,15 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
   (props, ref) => {
-    const { label, tooltipText, options, explainText, error, ...selectProps } =
-      props;
+    const {
+      label,
+      tooltipText,
+      options,
+      explainText,
+      error,
+      className,
+      ...selectProps
+    } = props;
 
     return (
       <div>
@@ -26,10 +33,11 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         <select
           id={props.name}
           className={cn(
-            "block w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none transition-[color,box-shadow] focus:border-ring focus:ring-[3px] focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+            "ui-field block h-9 w-full",
             label && "mt-1",
+            className,
           )}
-          disabled={props.disabled}
+          aria-invalid={!!error || undefined}
           ref={ref}
           {...selectProps}
         >

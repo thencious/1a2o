@@ -18,6 +18,7 @@ import java.util.function.Consumer;
 
 /** Browser localhost remains a trustworthy origin without exposing a listener to the LAN. */
 public final class LoopbackProxy extends NanoHTTPD {
+    static final String UNREACHABLE = "The 1a2o server is unavailable. Check the connection and try again.";
     private final URI upstream;
     private final Consumer<List<String>> cookieObserver;
     private final String cookiePrefix;
@@ -34,7 +35,11 @@ public final class LoopbackProxy extends NanoHTTPD {
             Map<String,String> headers=session.getHeaders();
             if(!origin().getRawAuthority().equalsIgnoreCase(headers.get("host")))return error(400,"Invalid local host");
             String path=new URI(null,null,session.getUri(),null).toASCIIString();
-            String query=session.getQueryParameterString();
+            // NanoHTTPD 2.3.1 reuses HTTPSession on keep-alive. It resets the
+            // parsed map for each request but leaves the last raw query in
+            // place when the new URL has none. Preserve original encoding and
+            // duplicate keys only when this request supplied parameters.
+            String query=session.getParameters().isEmpty()?null:session.getQueryParameterString();
             URI target=upstream.resolve(path+(query==null?"":"?"+query));
             if(!ServerAddress.sameOrigin(upstream,target))return error(400,"Invalid server path");
             if(headers.containsKey("transfer-encoding"))return error(411,"A content length is required");
@@ -84,7 +89,7 @@ public final class LoopbackProxy extends NanoHTTPD {
             }
             connection=null;
             return response;
-        }catch(Exception failure){return error(502,"The 1a2o server is unavailable. Check the connection and try again.");}
+        }catch(Exception failure){return error(502, UNREACHABLE);}
         finally{if(connection!=null)connection.disconnect();}
     }
     public String localCookie(String value){
@@ -101,7 +106,11 @@ public final class LoopbackProxy extends NanoHTTPD {
         return value;
     }
     private static boolean hopHeader(String name){return name.equals("connection")||name.equals("keep-alive")||name.equals("proxy-authenticate")||name.equals("proxy-authorization")||name.equals("te")||name.equals("trailer")||name.equals("transfer-encoding")||name.equals("upgrade");}
-    private static Response error(int code,String message){return newFixedLengthResponse(status(code),"text/plain; charset=utf-8",message);}
+    private static Response error(int code, String message) {
+        Response response = newFixedLengthResponse(status(code), "text/plain; charset=utf-8", message);
+        response.addHeader("Cache-Control", "no-store");
+        return response;
+    }
     private static Response.IStatus status(int code){return new Response.IStatus(){public int getRequestStatus(){return code;}public String getDescription(){return code+" Relay";}};}
     private static final class RelayResponse extends Response {
         private final List<String> cookies;

@@ -175,7 +175,12 @@ export function BulkRunRules() {
     <div>
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogTrigger asChild>
-          <Button type="button" variant="outline" size="sm">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+          >
             Process Past Emails
           </Button>
         </DialogTrigger>
@@ -183,7 +188,7 @@ export function BulkRunRules() {
           <DialogHeader>
             <DialogTitle>Bulk Process Emails</DialogTitle>
             <DialogDescription>
-              Run your rules on emails already in your inbox.
+              Run your automations on emails already in your inbox.
             </DialogDescription>
           </DialogHeader>
           {progressMessage && (
@@ -228,7 +233,7 @@ export function BulkRunRules() {
                 />
                 <ItemSeparator />
                 <ToggleRow
-                  title="Rerun rules on already processed emails"
+                  title="Rerun automations on already processed emails"
                   checked={isRerunEnabled}
                   onCheckedChange={setRerun}
                   disabled={isProcessing}

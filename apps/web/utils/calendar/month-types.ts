@@ -11,6 +11,7 @@ export type MonthCalendar = {
 
 export type MonthEvent = {
   ruleLabel?: string | null;
+  ruleLabels?: string[];
   id: string;
   calendarKey: string;
   title: string;

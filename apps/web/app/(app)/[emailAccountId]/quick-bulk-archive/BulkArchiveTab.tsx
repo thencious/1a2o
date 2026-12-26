@@ -355,7 +355,7 @@ export function BulkArchiveTab() {
                   <div className="flex items-center gap-3">
                     <div
                       className={cn(
-                        "flex size-10 items-center justify-center rounded-lg bg-white dark:bg-gray-900",
+                        "flex size-10 items-center justify-center rounded-lg bg-card",
                         config.color,
                       )}
                     >

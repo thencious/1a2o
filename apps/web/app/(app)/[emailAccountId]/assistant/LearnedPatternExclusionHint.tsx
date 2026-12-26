@@ -19,7 +19,7 @@ export function LearnedPatternExclusionHint({
 
   return (
     <div className={cn("text-sm text-muted-foreground", className)}>
-      Some rules were excluded by learned patterns.{" "}
+      Some automations were excluded by learned patterns.{" "}
       <HoverCard
         className="w-96"
         content={

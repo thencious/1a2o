@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CHIP_COLORS,
   chipColorForLabel,
+} from "@/utils/automation/label-colors";
+import {
   contrastingTextColor,
   labelColorStyle,
 } from "@/components/workspace/LabelChip";

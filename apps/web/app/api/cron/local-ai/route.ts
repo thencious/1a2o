@@ -6,6 +6,8 @@ import prisma from "@/utils/prisma";
 import { createEmailProvider } from "@/utils/email/provider";
 import { ActionType, SystemType } from "@/generated/prisma/enums";
 import { canonicalizeEmailAddress } from "@/utils/email";
+import { recoveryWindow } from "@/utils/automation/delivery-window";
+import { incomingMailRules } from "@/utils/rule/incoming";
 import { internalDateToDate } from "@/utils/date";
 
 // ID-only polling shares this route with the much less frequent rule actions.
@@ -196,30 +198,36 @@ export const POST = withError("cron/local-ai", async (request) => {
       emailAccountId: emailAccount.id,
       messageId: body.messageId,
       status: { in: ["APPLIED", "SKIPPED", "APPLYING"] },
+      // Workspace actions create mail activity too. Only an actual mailbox
+      // rule or a recorded no-match should stop classification.
+      OR: [
+        { ruleId: { not: null } },
+        { status: "SKIPPED", automated: true, actionItems: { none: {} } },
+      ],
     },
     select: { id: true },
   });
-  if (existing) return NextResponse.json({ processed: true, existing: true });
+  if (existing) {
+    const { hasPendingDelivery } = await import(
+      "@/utils/automation/mail-delivery"
+    );
+    if (!(await hasPendingDelivery(emailAccount, body.messageId)))
+      return NextResponse.json({ processed: true, existing: true });
+  }
   const message = await provider.getMessage(body.messageId);
   if (provider.isSentMessage(message))
     return NextResponse.json({ processed: true, outbound: true });
-  const rules = (
+  const rules = incomingMailRules(
     await prisma.rule.findMany({
       where: { emailAccountId: emailAccount.id, enabled: true, automate: true },
       include: { actions: true },
-    })
-  )
-    .map((rule) => ({
-      ...rule,
-      actions: rule.actions.filter(
-        (action) =>
-          action.type === ActionType.LABEL ||
-          action.type === ActionType.DRAFT_EMAIL,
-      ),
-    }))
-    .filter((rule) => rule.actions.length > 0);
+    }),
+    message.internalDate,
+    "desktop",
+  );
   const { runRules } = await loadRuleRunner();
   const results = await runRules({
+    ...(existing && { resumeOnly: true }),
     emailAccount,
     provider,
     message,
@@ -227,11 +235,10 @@ export const POST = withError("cron/local-ai", async (request) => {
     isTest: false,
     modelType: "economy",
     logger: request.logger,
-    skipArchive: true,
     // Catch-up must not create new reply drafts to ancient conversations.
     skipDraftReplies:
       Date.now() - internalDateToDate(message.internalDate).getTime() >
-      14 * 86_400_000,
+      recoveryWindow,
   });
   const sender = canonicalizeEmailAddress(message.headers.from);
   if (sender && emailAccount.autoCategorizeSenders) {

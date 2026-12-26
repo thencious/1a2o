@@ -1,0 +1,12 @@
+{
+  "name": "onea2o-agents",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-02",
+  "preview_urls": false,
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "CHANNEL", "class_name": "Channel" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Channel"] }]
+}

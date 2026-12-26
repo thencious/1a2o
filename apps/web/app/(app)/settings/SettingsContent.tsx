@@ -1,8 +1,10 @@
 "use client";
 
 import useSWR, { useSWRConfig } from "swr";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import { useSearchParams } from "next/navigation";
-import { TabSelect } from "@/components/TabSelect";
+import { WorkspaceWarningDetails } from "@/components/workspace/WorkspaceAlerts";
+import { PhoneSectionSelect, TabSelect } from "@/components/TabSelect";
 import { AIActionSettings } from "./AIActionSettings";
 import { ChatGPTConnection } from "@/components/assistant-chat/ChatGPTConnection";
 import { LinkedInContactsConnection } from "@/components/LinkedInContactsConnection";
@@ -15,6 +17,7 @@ import type { MouseEvent } from "react";
 import {
   Activity,
   useCallback,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -35,6 +38,8 @@ import {
 } from "lucide-react";
 import { ApiKeysSection } from "@/app/(app)/[emailAccountId]/settings/ApiKeysSection";
 import { McpSection } from "@/app/(app)/[emailAccountId]/settings/McpSection";
+import { ColdEmailSettings } from "./ColdEmailSettings";
+import { SenderLearning } from "./SenderLearning";
 import { EmailOtpSection } from "@/app/(app)/settings/EmailOtpSection";
 import { AppearanceSection } from "@/app/(app)/settings/AppearanceSection";
 import { TeamSection } from "@/app/(app)/settings/TeamSection";
@@ -74,6 +79,7 @@ import { cn } from "@/utils";
 import { env } from "@/env";
 import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
 import { WorkspaceViewSetting } from "./WorkspaceViewSetting";
+import { PhoneAgentsSettings } from "./PhoneAgentsSettings";
 import { CalendarSettingsSection } from "./CalendarSettingsSection";
 
 const sections = [
@@ -111,7 +117,7 @@ function SettingsPanel({
   return (
     <Activity mode={active ? "visible" : "hidden"}>
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl space-y-12 px-4 py-9 sm:px-8">
+        <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-4 sm:space-y-12 sm:px-8 sm:py-9">
           {children}
         </div>
       </div>
@@ -126,9 +132,21 @@ export function SettingsContent() {
     () => window.location.hash,
     () => "",
   );
+  const android = useAndroidApp();
+  const availableSections = sections.filter(
+    (item) => !android || item.id !== "agents",
+  );
   const requested = params.get("section");
+  function selectSection(id: Section) {
+    if (id !== section)
+      window.history.pushState(
+        null,
+        "",
+        id === "general" ? "/settings" : `/settings?section=${id}`,
+      );
+  }
   const section: Section =
-    sections.find((item) => item.id === requested)?.id ??
+    availableSections.find((item) => item.id === requested)?.id ??
     (params.has("calendarAccount") || hash === "#calendar-settings"
       ? "calendars"
       : params.has("slack_email_account_id") || hash === "#email-updates"
@@ -143,9 +161,14 @@ export function SettingsContent() {
   const { data, isLoading, error } = useAccounts();
   const { canManageBilling } = usePremium();
   const { data: user } = useUser();
+  const requestedMailbox =
+    section === "mail" ? params.get("mailAccount") : null;
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(
-    null,
+    requestedMailbox,
   );
+  useEffect(() => {
+    if (requestedMailbox) setExpandedAccountId(requestedMailbox);
+  }, [requestedMailbox]);
 
   const organizationMembership = user?.members?.find(
     (member) => member.emailAccountId === activeEmailAccountId,
@@ -173,42 +196,51 @@ export function SettingsContent() {
 
   const emailAccounts = useMemo(() => {
     const accounts = data?.emailAccounts ?? [];
-    return [...accounts].sort((a, b) => {
-      if (a.id === activeEmailAccountId) return -1;
-      if (b.id === activeEmailAccountId) return 1;
-      return 0;
-    });
-  }, [activeEmailAccountId, data?.emailAccounts]);
+    const first = requestedMailbox ?? activeEmailAccountId;
+    return [...accounts].sort(
+      (a, b) => Number(b.id === first) - Number(a.id === first),
+    );
+  }, [activeEmailAccountId, requestedMailbox, data?.emailAccounts]);
 
   return (
     <div
       data-theme="settings"
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <header className="mx-auto w-full max-w-5xl shrink-0 pt-3">
-        <h1 className="sr-only">Settings</h1>
-        <nav aria-label="Settings sections" className="overflow-x-auto">
+      <header className="mx-auto w-full max-w-5xl shrink-0 sm:pt-3">
+        <div className="flex items-center justify-between gap-3 px-4 py-1 sm:sr-only">
+          <h1 className="ui-title">Settings</h1>
+          <PhoneSectionSelect
+            label="Settings section"
+            options={availableSections}
+            selected={section}
+            onSelect={selectSection}
+          />
+        </div>
+        <nav
+          aria-label="Settings sections"
+          className="hidden overflow-x-auto sm:block"
+        >
           <TabSelect<Section>
             variant="pill"
             className="w-max min-w-full gap-1 whitespace-nowrap px-4 py-2 sm:px-8"
-            options={[...sections]}
+            options={availableSections}
             selected={section}
-            onSelect={(id: Section) => {
-              if (id !== section)
-                window.history.pushState(
-                  null,
-                  "",
-                  id === "general" ? "/settings" : "/settings?section=" + id,
-                );
-            }}
+            onSelect={selectSection}
           />
         </nav>
       </header>
       <div
         className="min-h-0 flex-1 overflow-hidden"
+        role="region"
         aria-label="Settings content"
       >
         <SettingsPanel active={section === "mail"}>
+          <SettingsGroup title="Classification">
+            <ItemCard>
+              <SenderLearning />
+            </ItemCard>
+          </SettingsGroup>
           <SettingsGroup
             icon={<MailIcon className="size-5" />}
             title="Email Accounts"
@@ -276,7 +308,7 @@ export function SettingsContent() {
                   <Link
                     href={`/${activeEmailAccountId}/automation?domain=tasks`}
                   >
-                    Edit task, deadline and calendar rules
+                    Edit task, deadline and calendar automations
                   </Link>
                 </Button>
               </div>
@@ -287,6 +319,7 @@ export function SettingsContent() {
           <ItemCard>
             <WorkspaceViewSetting section="agents" />
           </ItemCard>
+          {!android && <PhoneAgentsSettings />}
         </SettingsPanel>
         <SettingsPanel active={section === "chat"}>
           <ItemCard className="space-y-3 p-4">
@@ -311,6 +344,7 @@ export function SettingsContent() {
           </SettingsGroup>
         </SettingsPanel>
         <SettingsPanel active={section === "general"}>
+          <WorkspaceWarningDetails />
           <SettingsGroup title="Preferences">
             <ItemCard>
               <AppearanceSection />
@@ -318,6 +352,7 @@ export function SettingsContent() {
               <LinkBrowserSetting />
             </ItemCard>
           </SettingsGroup>
+          <MobileDevicesSettings />
           {!env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS && canManageBilling && (
             <SettingsGroup
               icon={<CreditCardIcon className="size-5" />}
@@ -358,8 +393,6 @@ export function SettingsContent() {
               <DeleteSection />
             </ItemCard>
           </SettingsGroup>
-
-          <MobileDevicesSettings />
         </SettingsPanel>
         <SettingsPanel active={section === "tools"}>
           {activeEmailAccountId && (
@@ -367,7 +400,7 @@ export function SettingsContent() {
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline">
                   <Link href={`/${activeEmailAccountId}/automation`}>
-                    Rules
+                    Automation
                   </Link>
                 </Button>
                 <Button asChild variant="outline">
@@ -505,6 +538,7 @@ function EmailAccountSettingsCard({
           <SentMessageOpenTrackingSetting emailAccountId={emailAccount.id} />
           <SentWithSignatureSection emailAccountId={emailAccount.id} />
           <OrgAnalyticsConsentSection emailAccountId={emailAccount.id} />
+          <ColdEmailSettings emailAccountId={emailAccount.id} />
           <ToggleAllRulesSection emailAccountId={emailAccount.id} />
           <RuleImportExportSetting emailAccountId={emailAccount.id} />
           <CopyRulesSection
@@ -580,7 +614,7 @@ function LinkBrowserSetting() {
       <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-medium">
         Desktop link browser
         <select
-          className="h-9 rounded-md border bg-background px-2 text-sm"
+          className="ui-field h-9"
           disabled={saving}
           value={data.selected}
           onChange={async (e) => {
@@ -593,7 +627,8 @@ function LinkBrowserSetting() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ browser }),
               });
-              if (!response.ok) throw new Error();
+              if (!response.ok)
+                throw new Error("Unable to save the desktop link browser.");
               await mutate({ ...data, selected: browser }, false);
             } catch {
               setError("Could not save the browser choice.");

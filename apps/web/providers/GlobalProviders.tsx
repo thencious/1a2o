@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import {
   SAVE_OFFLINE_MAIL,
@@ -16,14 +16,7 @@ import {
   getInboxZeroDesktopApp,
   shouldCheckForDesktopWebUpdate,
 } from "@/utils/desktop-app";
-import {
-  isSafeToReload,
-  reloadAtNextSafeMoment,
-  runPendingReloads,
-} from "@/utils/safe-reload";
-
-const DESKTOP_WEB_UPDATE_RELOAD_GRACE_MS = 3000;
-const DESKTOP_WEB_UPDATE_ACTIVATION_TIMEOUT_MS = 5000;
+import { activateWhenIdle, offerWorkspaceReload } from "@/utils/safe-reload";
 
 export function GlobalProviders(props: { children: React.ReactNode }) {
   return (
@@ -51,7 +44,6 @@ export function GlobalProviders(props: { children: React.ReactNode }) {
 function ManageServiceWorker() {
   const { serwist } = useSerwist();
   const pathname = usePathname();
-  const previousPathname = useRef(pathname);
 
   useEffect(() => {
     if (!serwist) return;
@@ -59,15 +51,11 @@ function ManageServiceWorker() {
     const isDesktopApp =
       Boolean(getInboxZeroDesktopApp()) ||
       Boolean(window.matchMedia?.("(display-mode: standalone)").matches);
-    const pageLoadedAt = Date.now();
     let hadController = Boolean(navigator.serviceWorker.controller);
     let lastCheckedAt: number | null = null;
     let registration: ServiceWorkerRegistration | undefined;
     let stopWatchingForWaiting: (() => void) | undefined;
-    let refreshing = false;
     let cancelPendingUpdate: (() => void) | undefined;
-    let reloadOnControllerChange = false;
-    let activationTimeout: number | undefined;
 
     const saveOfflineMail = () => {
       saveOfflineMailPage(
@@ -75,32 +63,8 @@ function ManageServiceWorker() {
       );
     };
 
-    const reloadForUpdate = () => {
-      if (refreshing) return;
-      if (!isSafeToReload()) {
-        cancelPendingUpdate?.();
-        cancelPendingUpdate = reloadAtNextSafeMoment(reloadForUpdate);
-        return;
-      }
-      cancelPendingUpdate?.();
-      refreshing = true;
-      window.location.reload();
-    };
-
-    // Wait for the new worker to control the page before reloading.
-    const activateWaitingWorker = () => {
-      const waiting = registration?.waiting;
-      if (!waiting) return;
-      reloadOnControllerChange = true;
-      waiting.postMessage({ type: SKIP_WAITING });
-      activationTimeout = window.setTimeout(
-        reloadForUpdate,
-        DESKTOP_WEB_UPDATE_ACTIVATION_TIMEOUT_MS,
-      );
-    };
-
     const handleWaitingWorker = () => {
-      if (!registration?.waiting || reloadOnControllerChange) return;
+      if (!registration?.waiting) return;
       if (!navigator.serviceWorker.controller) {
         registration.waiting.postMessage({ type: SKIP_WAITING });
         return;
@@ -108,7 +72,9 @@ function ManageServiceWorker() {
       // Browser tabs pick up the new worker on their next full load.
       if (!isDesktopApp) return;
       cancelPendingUpdate?.();
-      cancelPendingUpdate = reloadAtNextSafeMoment(activateWaitingWorker);
+      cancelPendingUpdate = activateWhenIdle(() => {
+        registration?.waiting?.postMessage({ type: SKIP_WAITING });
+      });
     };
 
     const watchForWaitingWorker = (
@@ -135,15 +101,7 @@ function ManageServiceWorker() {
 
     const onControllerChange = () => {
       saveOfflineMail();
-      if (
-        reloadOnControllerChange ||
-        (hadController &&
-          isDesktopApp &&
-          Date.now() - pageLoadedAt >= DESKTOP_WEB_UPDATE_RELOAD_GRACE_MS)
-      ) {
-        window.clearTimeout(activationTimeout);
-        reloadForUpdate();
-      }
+      if (hadController && isDesktopApp) offerWorkspaceReload();
       hadController = true;
     };
 
@@ -193,7 +151,6 @@ function ManageServiceWorker() {
 
     return () => {
       cancelPendingUpdate?.();
-      window.clearTimeout(activationTimeout);
       stopWatchingForWaiting?.();
       navigator.serviceWorker.removeEventListener(
         "controllerchange",
@@ -203,11 +160,6 @@ function ManageServiceWorker() {
       window.removeEventListener("online", checkForUpdate);
     };
   }, [serwist]);
-
-  useEffect(() => {
-    if (previousPathname.current !== pathname) runPendingReloads();
-    previousPathname.current = pathname;
-  }, [pathname]);
 
   useEffect(() => {
     if (!serwist || !pathname || !isOfflineMailPath(pathname)) return;

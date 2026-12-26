@@ -147,7 +147,26 @@ test("Manage accounts shows the exact mailboxes named by the reconnect warning",
     }),
   );
   await page.goto("/accounts");
-  const alerts = page.getByRole("region", { name: "Workspace alerts" });
+  const warningsButton = page.getByRole("button", {
+    name: /^Show \d+ warnings?$/,
+  });
+  const alerts = page.getByRole("dialog", { name: "Workspace warnings" });
+  await expect(warningsButton).toContainText("3 mailboxes need to reconnect.");
+  await expect(alerts).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Alerts", exact: true }),
+  ).toHaveCount(0);
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await expect(settings).toBeVisible();
+  const gear = await settings.boundingBox();
+  const triangle = await warningsButton.boundingBox();
+  expect(triangle?.y).toBe(gear?.y);
+  await expect(warningsButton).toHaveCSS("color", "rgb(246, 122, 100)");
+  await warningsButton.click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await expect(
+    alerts.getByRole("link", { name: "Warnings", exact: true }),
+  ).toHaveAttribute("href", "/settings#warnings");
   await expect(alerts).toContainText("3 mailboxes need to reconnect.");
   const actions = page.getByRole("link", {
     name: /^Reconnect account .+@example\.test$/,
@@ -162,12 +181,32 @@ test("Manage accounts shows the exact mailboxes named by the reconnect warning",
       `Reconnect account ${id}@example.test`,
     );
   }
-  await alerts.getByRole("button", { name: "Dismiss banner" }).click();
+  const before = await actions.first().boundingBox();
+  await alerts.getByRole("button", { name: "Dismiss alert" }).click();
+  await expect(warningsButton).not.toContainText(
+    "3 mailboxes need to reconnect.",
+  );
+  await expect(alerts.getByText("3 mailboxes need to reconnect.")).toBeHidden();
+  await page.keyboard.press("Escape");
   await expect(alerts).toHaveCount(0);
+  expect(await actions.first().boundingBox()).toEqual(before);
   await expect(actions).toHaveCount(failed.length);
   await capturePlaywrightCheckpoint(
     page,
     testInfo,
     "account-reconnect-targets",
   );
+  await settings.click();
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(
+    sections.getByRole("button", { name: "General", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const details = page.getByRole("region", { name: "Settings content" });
+  const headings = details.getByRole("heading");
+  await expect(headings.first()).toHaveText("Warnings");
+  await expect(headings.nth(1)).toHaveText("Preferences");
+  await details.locator("#warnings summary").click();
+  await expect(
+    details.getByText("3 mailboxes need to reconnect."),
+  ).toBeVisible();
 });

@@ -1,8 +1,24 @@
-import { runMailRuleAction } from "@/utils/automation/mail-dispatch";
+import {
+  withInboxDelivery,
+  type DeliveryAttempt,
+} from "@/utils/automation/mail-delivery";
+import { ownsWorkspace, mailboxBook } from "@/utils/automation/workspace-store";
+import {
+  planInboxDelivery,
+  runInboxStep,
+  sameSenderCondition,
+} from "@/utils/automation/mail-intake";
+import { isMailOperation, mailFields } from "@/utils/automation/action-catalog";
+import { runInOrder } from "@/utils/automation/rule-execution";
+import { selectInRuleOrder } from "@/utils/automation/rule-priority";
+import { sortRulesByCanonicalOrder } from "@/utils/rule/sort";
+import { senderLearningEnabled } from "@/utils/rule/pattern-preference";
+import { mailRuleDispatcher } from "@/utils/automation/mail-dispatch";
 import { after } from "next/server";
 import type { ParsedMessage, RuleWithActions } from "@/utils/types";
 import {
   ActionType,
+  LogicalOperator,
   ExecutedRuleStatus,
   GroupItemSource,
   SystemType,
@@ -44,7 +60,7 @@ import {
   determineConversationStatus,
   updateThreadTrackers,
 } from "@/utils/reply-tracker/handle-conversation-status";
-import { removeConflictingThreadStatusLabels } from "@/utils/reply-tracker/label-helpers";
+import { applyProviderLabelGroup } from "@/utils/reply-tracker/label-helpers";
 import { shouldLearnAiSenderPatterns } from "@/utils/rule/ai-sender-pattern-learning";
 import {
   hasIncludePatternOnAnotherRule,
@@ -88,17 +104,7 @@ export type RunRulesResult = {
   createdAt: Date;
 };
 
-export async function runRules({
-  provider,
-  message,
-  rules,
-  emailAccount,
-  isTest,
-  modelType,
-  logger,
-  skipArchive,
-  skipDraftReplies,
-}: {
+type RuleRequest = {
   provider: EmailProvider;
   message: ParsedMessage;
   rules: RuleWithActions[];
@@ -108,18 +114,60 @@ export async function runRules({
   logger: Logger;
   skipArchive?: boolean;
   skipDraftReplies?: boolean;
-}): Promise<RunRulesResult[]> {
-  const batchTimestamp = new Date(); // Single timestamp for this batch execution
-  const { regularRules, conversationRules } = prepareRulesWithMetaRule(rules);
+  resumeOnly?: boolean;
+};
 
-  const results = await findMatchingRules({
-    rules: regularRules,
-    message,
+export async function runRules(input: RuleRequest): Promise<RunRulesResult[]> {
+  const { emailAccount, message, isTest } = input;
+  if (isTest || !ownsWorkspace(emailAccount.userId)) return deliver(input);
+  return withInboxDelivery(
     emailAccount,
+    message.id,
+    !!input.resumeOnly,
+    (attempt) => deliver(input, attempt),
+  );
+}
+
+async function deliver(
+  {
     provider,
+    message,
+    rules,
+    emailAccount,
+    isTest,
     modelType,
     logger,
-  });
+    skipArchive,
+    skipDraftReplies,
+  }: RuleRequest,
+  attempt?: DeliveryAttempt,
+): Promise<RunRulesResult[]> {
+  const pending = attempt?.pending;
+  const batchTimestamp = new Date(pending?.at ?? Date.now());
+  const book = await mailboxBook(emailAccount.userId, rules);
+  // Ownership is based on the import ledger, never enabled state. Deleting,
+  // pausing or retargeting a workflow must not reactivate its provider row.
+  const retained = pending
+    ? []
+    : book?.mailOrigins
+      ? rules.filter((r) => !Object.hasOwn(book.mailOrigins!, r.id))
+      : rules;
+  const { regularRules, conversationRules } =
+    prepareRulesWithMetaRule(retained);
+
+  const learning =
+    !pending && (await senderLearningEnabled(emailAccount.userId));
+  const results = pending
+    ? { matches: [], reasoning: "", selectionMetadata: undefined }
+    : await findMatchingRules({
+        learning,
+        rules: regularRules,
+        message,
+        emailAccount,
+        provider,
+        modelType,
+        logger,
+      });
 
   const calendarAwareMatches = ensureConversationRuleForAiCalendarMatch({
     conversationRules,
@@ -181,19 +229,65 @@ export async function runRules({
     }
   }
 
+  const unique = mergeMatchEvidence(matchesWithFlags);
   const executableMatches = skipDraftReplies
-    ? removeDraftReplyActionsFromMatches(matchesWithFlags)
-    : matchesWithFlags;
-  const finalMatches = limitDraftEmailActions(executableMatches, logger);
+    ? removeDraftReplyActionsFromMatches(unique)
+    : unique;
+  // Preserve the existing draft owner (including fixed replies and channel
+  // attribution). Execution order must never move a draft to a different rule.
+  const limited = limitDraftEmailActions(executableMatches, logger);
+  const byId = new Map(limited.map((match) => [match.rule.id, match]));
+  const finalMatches = selectInRuleOrder(
+    sortRulesByCanonicalOrder(retained),
+    (rule) => byId.has(rule.id),
+  ).map((rule) => byId.get(rule.id)!);
 
   logger.trace("Matching rule", () => ({
     module: MODULE,
     results: finalMatches.map(filterNullProperties),
   }));
 
-  if (!finalMatches.length) {
+  const cold = finalMatches.some(
+    (m) => m.rule.systemType === SystemType.COLD_EMAIL,
+  );
+  const delivery =
+    book && !cold
+      ? await planInboxDelivery({
+          pending,
+          book,
+          records: rules,
+          delivery: {
+            account: emailAccount,
+            provider,
+            message,
+            timestamp: batchTimestamp,
+            direction: "Incoming",
+          },
+          preview: isTest,
+          learning,
+          logger,
+          skipArchive,
+          skipDraftReplies:
+            skipDraftReplies ||
+            finalMatches.some((m) =>
+              m.rule.actions.some((a) => isDraftReplyActionType(a.type)),
+            ),
+        })
+      : undefined;
+  const steps = delivery?.steps ?? [];
+  if (delivery?.failure && book) {
+    await runInOrder(
+      steps,
+      async (step) => (await runInboxStep(step, book, logger)).status,
+    );
+    throw delivery.failure.error;
+  }
+  if (!finalMatches.length && !steps.length) {
+    if (pending) return [];
     const reason =
-      skippedConversationReason || results.reasoning || "No rules matched";
+      skippedConversationReason ||
+      results.reasoning ||
+      "No automations matched";
     if (!isTest) {
       await withPrismaRetry(
         () =>
@@ -230,7 +324,7 @@ export async function runRules({
     const ruleToExecute = result.rule;
     const reasonToUse = result.resolvedReason || results.reasoning;
 
-    if (!result.isConversationRule) {
+    if (learning && !result.isConversationRule) {
       analyzeSenderPatternIfAiMatch({
         isTest,
         result,
@@ -253,6 +347,7 @@ export async function runRules({
       modelType,
       batchTimestamp,
       logger,
+      learning,
       skipArchive,
       skipDraftReplies,
     );
@@ -267,7 +362,106 @@ export async function runRules({
     });
   }
 
+  if (book && steps.length) {
+    await attempt?.start(batchTimestamp, book, steps);
+    const grouped = new Map<string, RunRulesResult>();
+    await runInOrder(steps, async (step) => {
+      const { origin, reasons } = step.delivery;
+      const definition = book.rules.find((r) => r.id === step.ruleId)!;
+      let result = grouped.get(definition.id);
+      if (!result) {
+        result = {
+          rule: {
+            id: definition.id,
+            name: definition.name,
+            instructions: definition.prompt ?? null,
+            systemType: origin?.systemType ?? null,
+            groupId: origin?.groupId ?? null,
+            from: null,
+            to: null,
+            subject: null,
+            body: null,
+            conditionalOperator: LogicalOperator.AND,
+          },
+          status: ExecutedRuleStatus.SKIPPED,
+          reason: "Matched workspace automation",
+          createdAt: batchTimestamp,
+          matchReasons: reasons,
+          actionItems: [],
+        };
+        grouped.set(definition.id, result);
+        if (
+          learning &&
+          origin &&
+          !isTest &&
+          definition.promptSteps?.includes("match") &&
+          sameSenderCondition(definition, origin)
+        ) {
+          await analyzeSenderPatternIfAiMatch({
+            isTest,
+            result: { rule: origin, matchReasons: reasons },
+            message,
+            emailAccount,
+            modelType,
+            queuedSenderPatternAnalyses,
+            logger,
+          });
+        }
+      }
+      const outcome = isTest
+        ? undefined
+        : await runInboxStep(step, book, logger);
+      const status =
+        outcome?.status === "duplicate"
+          ? outcome.previousStatus
+          : outcome?.status;
+      if (!outcome || status === "done" || status === "draft") {
+        if (result.status !== ExecutedRuleStatus.ERROR)
+          result.status = ExecutedRuleStatus.APPLIED;
+        const { kind, label } = step.action;
+        if (isMailOperation(kind))
+          result.actionItems!.push({
+            id: step.key,
+            type: mailFields(kind).type,
+            label,
+          });
+      } else if (status === "skipped" || status === "dismissed") {
+        if (result.status !== ExecutedRuleStatus.ERROR)
+          result.reason = outcome.detail;
+      } else {
+        result.status = ExecutedRuleStatus.ERROR;
+        result.reason =
+          outcome.detail ?? "An earlier attempt was not confirmed.";
+      }
+      return outcome?.status;
+    });
+    executedRules.push(...grouped.values());
+  }
   return executedRules;
+}
+
+// A preset, sender history and AI can identify the same rule. Keep all the
+// evidence on one execution, before choosing the owner of the draft.
+function mergeMatchEvidence<
+  T extends { rule: RuleWithActions; matchReasons?: MatchReason[] },
+>(matches: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const match of matches) {
+    const prior = byId.get(match.rule.id);
+    byId.set(
+      match.rule.id,
+      prior
+        ? {
+            ...prior,
+            matchReasons: [
+              ...(prior.matchReasons ?? []),
+              ...(match.matchReasons ?? []),
+            ],
+          }
+        : match,
+    );
+  }
+  return [...byId.values()];
 }
 
 function prepareRulesWithMetaRule(rules: RuleWithActions[]): {
@@ -368,6 +562,7 @@ async function executeMatchedRule(
   modelType: ModelType,
   batchTimestamp: Date,
   logger: Logger,
+  learning: boolean,
   skipArchive?: boolean,
   skipDraftReplies?: boolean,
 ) {
@@ -530,6 +725,7 @@ async function executeMatchedRule(
   // overwrite how the pattern was originally learned. Taking a message out of junk
   // relies on that provenance to undo what junking it taught us.
   if (
+    learning &&
     rule.systemType === SystemType.COLD_EMAIL &&
     !matchReasons?.some(
       (matchReason) => matchReason.type === ConditionType.LEARNED_PATTERN,
@@ -554,7 +750,7 @@ async function executeMatchedRule(
         logger.info(
           "Skipping cold email pattern for a sender another rule files",
         );
-      } else {
+      } else if (await senderLearningEnabled(emailAccount.userId)) {
         await saveLearnedPattern({
           emailAccountId: emailAccount.id,
           from:
@@ -573,22 +769,13 @@ async function executeMatchedRule(
   }
 
   if (isConversationStatusType(rule.systemType)) {
-    await Promise.all([
-      removeConflictingThreadStatusLabels({
-        emailAccountId: emailAccount.id,
-        threadId: message.threadId,
-        systemType: rule.systemType,
-        provider: client,
-        logger,
-      }),
-      updateThreadTrackers({
-        emailAccountId: emailAccount.id,
-        threadId: message.threadId,
-        messageId: message.id,
-        sentAt: internalDateToDate(message.internalDate),
-        status: rule.systemType,
-      }),
-    ]);
+    await updateThreadTrackers({
+      emailAccountId: emailAccount.id,
+      threadId: message.threadId,
+      messageId: message.id,
+      sentAt: internalDateToDate(message.internalDate),
+      status: rule.systemType,
+    });
   }
 
   let finalStatus: ExecutedRuleStatus | undefined;
@@ -601,7 +788,7 @@ async function executeMatchedRule(
         messageId: message.id,
         threadId: message.threadId,
         ruleId: rule.id,
-        reason: "Superseded by new rule execution",
+        reason: "Superseded by new automation execution",
       });
       await scheduleDelayedActions({
         executedRuleId: executedRule.id,
@@ -615,7 +802,7 @@ async function executeMatchedRule(
     // Execute immediate actions if any
     if (immediateActions?.length > 0) {
       finalStatus = await executeAct({
-        dispatch: runMailRuleAction,
+        dispatch: mailRuleDispatcher(executedRule.actionItems.length),
         client,
         emailAccount: {
           email: emailAccount.email,
@@ -626,6 +813,20 @@ async function executeMatchedRule(
         executedRule,
         message,
       });
+      if (
+        finalStatus === ExecutedRuleStatus.APPLIED &&
+        !ownsWorkspace(emailAccount.userId) &&
+        isConversationStatusType(rule.systemType) &&
+        immediateActions.some((a) => a.type === ActionType.LABEL)
+      ) {
+        await applyProviderLabelGroup({
+          emailAccountId: emailAccount.id,
+          threadId: message.threadId,
+          systemType: rule.systemType,
+          provider: client,
+          logger,
+        });
+      }
     } else if (!delayedActions?.length) {
       // No actions at all (neither immediate nor delayed), mark as applied
       await withPrismaRetry(

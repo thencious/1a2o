@@ -9,13 +9,13 @@ import {
   readFileSync,
   realpathSync,
   writeFileSync,
-  renameSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   activeReleaseDirectory,
   releaseFiles,
+  renameReleaseEntry,
   validateReleaseDirectory,
 } from "./release-policy.mjs";
 import { compactRelease } from "./compact-release.mjs";
@@ -53,7 +53,7 @@ export function packageRelease(root, previous, directory) {
   ]);
   for (const name of readdirSync(stage)) {
     if (buildOnly.has(name)) continue;
-    renameSync(join(stage, name), join(destination, name));
+    renameReleaseEntry(join(stage, name), join(destination, name));
   }
   const size = compactRelease(root, directory, { optimizeServer: true });
   const assets = inheritClientAssets(resolve(app, previous), destination);

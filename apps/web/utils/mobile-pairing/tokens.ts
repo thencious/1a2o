@@ -20,12 +20,16 @@ export async function createPairingCode(userId: string) {
     },
     update: { identifier, expires: expiresAt },
   });
-  return { code, expiresAt: expiresAt.toISOString() };
+  return {
+    code,
+    expiresAt: expiresAt.toISOString(),
+    deviceId: pairingDeviceId(code),
+  };
 }
 export async function consumePairingCode(code: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(code))
     throw new SafeError(
-      "This pairing code is invalid or has expired. Create a new code in Settings > Android.",
+      "This pairing code is invalid or has expired. Create a new code in Settings > General > Android.",
       401,
     );
   const identifier = `android-pair-code:${hashCode(code)}`;
@@ -38,7 +42,7 @@ export async function consumePairingCode(code: string) {
     record.expires <= new Date()
   )
     throw new SafeError(
-      "This pairing code is invalid or has expired. Create a new code in Settings > Android.",
+      "This pairing code is invalid or has expired. Create a new code in Settings > General > Android.",
       401,
     );
   const deleted = await prisma.verificationToken.deleteMany({
@@ -50,10 +54,14 @@ export async function consumePairingCode(code: string) {
   });
   if (deleted.count !== 1)
     throw new SafeError(
-      "This pairing code has already been used. Create a new code in Settings > Android.",
+      "This pairing code has already been used. Create a new code in Settings > General > Android.",
       401,
     );
   return { userId: record.token.slice(OWNER_PREFIX.length) };
+}
+// Match this QR to its own resulting device, even if another settings tab is open.
+export function pairingDeviceId(code: string) {
+  return `android-device:${createHash("sha256").update(`android-device:${code}`).digest("hex")}`;
 }
 function hashCode(code: string) {
   return createHash("sha256").update(`android-pair:${code}`).digest("hex");

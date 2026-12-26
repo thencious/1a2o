@@ -1,8 +1,9 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { useQueryState, parseAsInteger, parseAsString } from "nuqs";
+import { useQueryState, parseAsString } from "nuqs";
 import { format, isToday, isYesterday } from "date-fns";
 import { LoadingContent } from "@/components/LoadingContent";
 import type { GetExecutedRulesResponse } from "@/app/api/user/executed-rules/history/route";
@@ -11,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
-import { TablePagination } from "@/components/TablePagination";
 import { Badge } from "@/components/Badge";
 import { RulesSelect } from "@/app/(app)/[emailAccountId]/assistant/RulesSelect";
 import { useAccount } from "@/providers/EmailAccountProvider";
@@ -26,64 +26,114 @@ import { ResultsDisplay } from "@/app/(app)/[emailAccountId]/assistant/ResultDis
 type ExecutedRuleResult = GetExecutedRulesResponse["results"][number];
 
 export function History() {
-  const [page] = useQueryState("page", parseAsInteger.withDefault(1));
   const [ruleId] = useQueryState("ruleId", parseAsString.withDefault("all"));
-
-  const { data, isLoading, error } = useExecutedRules({ page, ruleId });
-  const results = data?.results ?? [];
-  const totalPages = data?.totalPages ?? 1;
-  const messageIds = useMemo(
-    () => results.map((result) => result.messageId),
-    [results],
-  );
-  const { data: messagesData, isLoading: isMessagesLoading } = useMessagesBatch(
-    {
-      ids: messageIds,
-    },
-  );
-  const messages = messagesData?.messages ?? [];
-  const messagesById = useMemo(() => mapMessagesById(messages), [messages]);
-
   return (
     <>
       <RulesSelect />
       <Card className="mt-2">
-        <LoadingContent loading={isLoading} error={error}>
-          {results.length ? (
-            <HistoryTable
-              key={`${page}-${ruleId}`}
-              ruleId={ruleId}
-              data={results}
-              totalPages={totalPages}
-              messagesById={messagesById}
-              messagesLoading={isMessagesLoading}
-            />
-          ) : (
-            <AlertBasic
-              title="No history"
-              description={
-                ruleId === "all"
-                  ? "No emails have been processed yet."
-                  : "No emails have been processed for this rule."
-              }
-            />
-          )}
-        </LoadingContent>
+        <HistoryPages key={ruleId} ruleId={ruleId} />
       </Card>
     </>
+  );
+}
+
+function HistoryPages({
+  ruleId,
+  threadId,
+  latestMessageId,
+}: {
+  ruleId: string;
+  threadId?: string;
+  latestMessageId?: string;
+}) {
+  const { data, isLoading, error, preload } = useExecutedRules({
+    ruleId,
+    threadId,
+    excludeMessageId: latestMessageId,
+  });
+  const seen = new Set<string>();
+  return (
+    <LoadingContent loading={isLoading} error={data ? undefined : error}>
+      {!threadId && !data?.[0]?.results.length && !preload.next && (
+        <AlertBasic
+          title="No history"
+          description={
+            ruleId === "all"
+              ? "No emails have been processed yet."
+              : "No emails have been processed for this automation."
+          }
+        />
+      )}
+      {data?.map(({ results }) => {
+        const rows = results.filter((row) => {
+          const id = threadId ? row.messageId : row.threadId;
+          if (seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
+        if (!rows.length) return null;
+        return (
+          <HistoryPage
+            key={rows[0].messageId}
+            data={rows}
+            ruleId={ruleId}
+            nested={!!threadId}
+          />
+        );
+      })}
+      <ScrollPreload {...preload} />
+    </LoadingContent>
+  );
+}
+
+// Fetch bodies for each page independently. A long history must not grow
+// a single URL containing every message ID or refetch the previous pages.
+function HistoryPage({
+  data,
+  ruleId,
+  nested,
+}: {
+  data: ExecutedRuleResult[];
+  ruleId: string;
+  nested: boolean;
+}) {
+  const ids = data.map((row) => row.messageId);
+  const {
+    data: batch,
+    isLoading: messagesLoading,
+    error,
+  } = useMessagesBatch({ ids });
+  const messagesById = mapMessagesById(batch?.messages ?? []);
+  if (!nested)
+    return (
+      <HistoryTable {...{ data, ruleId, messagesById, messagesLoading }} />
+    );
+  return (
+    <LoadingContent loading={false} error={error}>
+      <Table className="max-sm:block">
+        <TableBody className="max-sm:block">
+          {data.map((result) => (
+            <HistoryMessageRow
+              key={result.messageId}
+              result={result}
+              message={messagesById[result.messageId]}
+              messagesLoading={messagesLoading}
+            />
+          ))}
+        </TableBody>
+      </Table>
+    </LoadingContent>
   );
 }
 
 function HistoryTable({
   data,
   ruleId,
-  totalPages,
   messagesById,
   messagesLoading,
 }: {
   data: GetExecutedRulesResponse["results"];
   ruleId: string;
-  totalPages: number;
   messagesById: Record<string, ParsedMessage>;
   messagesLoading: boolean;
 }) {
@@ -116,8 +166,6 @@ function HistoryTable({
           ))}
         </TableBody>
       </Table>
-
-      <TablePagination totalPages={totalPages} />
     </div>
   );
 }
@@ -162,7 +210,7 @@ function HistoryThread({
       {expanded && (
         <TableRow className="bg-muted/30 hover:bg-muted/30 max-sm:block">
           <TableCell colSpan={2} className="pl-10 max-sm:block max-sm:pl-4">
-            <ThreadHistory
+            <HistoryPages
               threadId={result.threadId}
               latestMessageId={result.messageId}
               ruleId={ruleId}
@@ -171,76 +219,6 @@ function HistoryThread({
         </TableRow>
       )}
     </>
-  );
-}
-
-function ThreadHistory({
-  threadId,
-  latestMessageId,
-  ruleId,
-}: {
-  threadId: string;
-  latestMessageId: string;
-  ruleId: string;
-}) {
-  const [page, setPage] = useState(1);
-  const { data, isLoading, error } = useExecutedRules({
-    page,
-    ruleId,
-    threadId,
-    excludeMessageId: latestMessageId,
-  });
-  const results = data?.results ?? [];
-  const ids = results.map((result) => result.messageId);
-  const {
-    data: messagesData,
-    isLoading: messagesLoading,
-    error: messagesError,
-  } = useMessagesBatch({ ids });
-  const messagesById = mapMessagesById(messagesData?.messages ?? []);
-
-  return (
-    <LoadingContent loading={isLoading} error={error || messagesError}>
-      {data && (
-        <>
-          <Table className="max-sm:block">
-            <TableBody className="max-sm:block">
-              {results.map((result) => (
-                <HistoryMessageRow
-                  key={result.messageId}
-                  result={result}
-                  message={messagesById[result.messageId]}
-                  messagesLoading={messagesLoading}
-                />
-              ))}
-            </TableBody>
-          </Table>
-          {data.totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-end gap-2 py-2 sm:flex-nowrap">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page === 1}
-                onClick={() => setPage((value) => value - 1)}
-              >
-                Previous messages
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                Page {page} of {data.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= data.totalPages}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                Next messages
-              </Button>
-            </div>
-          )}
-        </>
-      )}
-    </LoadingContent>
   );
 }
 

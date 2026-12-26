@@ -5,7 +5,8 @@ import { Toggle } from "@/components/Toggle";
 import { enableDraftRepliesAction } from "@/utils/actions/rule";
 import { toastError } from "@/components/Toast";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import { useRules } from "@/hooks/useRules";
+import { useMailboxRules } from "@/hooks/useMailboxRules";
+import { getActionErrorMessage } from "@/utils/error";
 import { ActionType, SystemType } from "@/generated/prisma/enums";
 import { LoadingContent } from "@/components/LoadingContent";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,92 +50,22 @@ export function DraftReplies() {
 }
 
 export function useDraftReplies() {
-  const { data, mutate, isLoading, error } = useRules();
   const { emailAccountId } = useAccount();
-
-  const toReplyRule = data?.find(
-    (rule) => rule.systemType === SystemType.TO_REPLY,
-  );
-  const isEnabled = toReplyRule?.actions.some(
-    (action) => action.type === ActionType.DRAFT_EMAIL,
-  );
-
-  const toggleDraftReplies = useCallback(
-    async (enable: boolean) => {
-      if (!data) return;
-
-      const optimisticData = data.map((rule) => {
-        if (rule.systemType === SystemType.TO_REPLY) {
-          return {
-            ...rule,
-            actions: enable
-              ? rule.actions.some(
-                  (action) => action.type === ActionType.DRAFT_EMAIL,
-                )
-                ? rule.actions
-                : [
-                    ...rule.actions,
-                    {
-                      id: `temp-${Date.now()}`, // Temporary ID for optimistic update
-                      type: ActionType.DRAFT_EMAIL,
-                      ruleId: rule.id,
-                      emailAccountId,
-                      label: null,
-                      labelId: null,
-                      subject: null,
-                      content: null,
-                      to: null,
-                      cc: null,
-                      bcc: null,
-                      url: null,
-                      delayInMinutes: null,
-                      folderName: null,
-                      folderId: null,
-                      messagingChannelId: null,
-                      messagingChannelEmailAccountId: null,
-                      messagingChannel: null,
-                      staticAttachments: null,
-                      integrationName: null,
-                      integrationToolName: null,
-                      integrationArgs: null,
-                      createdAt: new Date(),
-                      updatedAt: new Date(),
-                    },
-                  ]
-              : // Remove DRAFT_EMAIL action if disabling
-                rule.actions.filter(
-                  (action) => action.type !== ActionType.DRAFT_EMAIL,
-                ),
-          };
-        }
-        return rule;
-      });
-
-      // Update SWR cache optimistically
-      mutate(optimisticData, false);
-
-      try {
-        // Call the actual API
-        const result = await enableDraftRepliesAction(emailAccountId, {
-          enable,
-        });
-
-        mutate();
-
-        return result;
-      } catch (error) {
-        // On error, revert the optimistic update
-        mutate();
-        throw error;
-      }
-    },
-    [data, mutate, emailAccountId],
-  );
-
-  return {
-    enabled: isEnabled ?? false,
-    toggleDraftReplies,
-    loading: isLoading,
-    error,
+  const { provider, book, rules, isLoading, error, refresh } =
+    useMailboxRules(emailAccountId);
+  const original = provider?.find((r) => r.systemType === SystemType.TO_REPLY);
+  const linked =
+    original && book?.mailOrigins?.[original.id] === emailAccountId;
+  const rule = rules.find((r) => r.id === original?.id);
+  const enabled = linked
+    ? !!rule?.enabled &&
+      rule.actions.some((a) => a.kind === "mail.draftReply" && !a.target)
+    : !!original?.actions.some((a) => a.type === ActionType.DRAFT_EMAIL);
+  const toggleDraftReplies = async (enable: boolean) => {
+    const result = await enableDraftRepliesAction(emailAccountId, { enable });
+    if (result?.serverError || result?.validationErrors)
+      throw new Error(getActionErrorMessage(result));
+    await refresh();
   };
+  return { enabled, toggleDraftReplies, loading: isLoading, error };
 }

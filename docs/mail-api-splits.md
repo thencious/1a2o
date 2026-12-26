@@ -70,26 +70,26 @@ the web action, including duplicate-name and split-limit errors.
 Availability follows web's Add from library: user labels are sorted and matched
 case-insensitively by name (including hidden labels), Gmail's Important label is
 added explicitly, and Starred is hidden for Microsoft. Missing-label presets
-are hidden, except opt-in system-rule presets. The current catalogue has no
+are hidden, except opt-in presets for system automations. The current catalogue has no
 native-category conditions. The shared web matcher marks an ordinary preset
 added only when its name, conjunction, and unordered filters match an existing
-split. System-rule presets match by case-insensitive split name. `splitId` is
+split. Presets for system automations match by case-insensitive split name. `splitId` is
 null when not added.
 
 OTP has `createsSystemType: "OTP"` and may have `filters: []` before its label
 exists. POST `{ "presetId": "OTP" }` calls the same shared toggle function as
-`toggleRuleAction`, enabling or creating the account's OTP rule and its default
+`toggleRuleAction`, enabling or creating the account's OTP automation and its default
 split. It does not make a separate custom split or invoke an LLM. Existing web
 toggle semantics remain intact, including its best-effort default-split setup;
 a successful toggle may therefore return no new split if that setup fails or
 the split limit is reached. Inspect the returned split list.
 
 DELETE removes a split using the same action as web's tab removal; it does not
-disable its rule. For an existing rule, the existing
+disable its automation. For an existing automation, the existing
 `POST /api/mobile/rules/{id}/toggle` endpoint accepts `{ "enabled": false }`
-(or true). That endpoint requires the rule ID and cannot create a missing system
-rule. Use create-from-preset for first-time OTP setup. Clients that also want
-the rule disabled must toggle the rule separately from deleting the split.
+(or true). That endpoint requires the automation ID and cannot create a missing system
+automation. Use create-from-preset for first-time OTP setup. Clients that also want
+the automation disabled must toggle the automation separately from deleting the split.
 
 ## Errors and versioning
 

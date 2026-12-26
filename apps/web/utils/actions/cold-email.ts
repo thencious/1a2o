@@ -36,7 +36,7 @@ export const markNotColdEmailAction = actionClient
       ]);
 
       if (!coldEmailRule) {
-        throw new SafeError("Cold email rule not found");
+        throw new SafeError("Cold email automation not found");
       }
 
       await Promise.all([
@@ -170,7 +170,8 @@ export const testColdEmailAction = actionClient
 
       const coldEmailRule = await getColdEmailRule(emailAccountId);
 
-      if (!coldEmailRule) throw new SafeError("Cold email rule not found");
+      if (!coldEmailRule)
+        throw new SafeError("Cold email automation not found");
 
       const emailProvider = await createEmailProvider({
         emailAccountId,

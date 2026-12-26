@@ -1,5 +1,4 @@
 import "server-only";
-import { taskPolicy } from "./task-rules";
 import { randomUUID, createHash } from "node:crypto";
 import type { Logger } from "@/utils/logger";
 import { SafeError } from "@/utils/error";
@@ -37,12 +36,13 @@ export async function syncTodoCalendar(
   },
   selectedTarget?: CalendarTarget,
   modeForRule?: "timed" | "all_day" | "duplicates",
+  deferReview = false,
+  beforeWrite?: () => Promise<void>,
 ): Promise<TodoCalendarResult> {
   return updateTodoIntegration(userId, async (state, checkpoint) => {
-    const policy = taskPolicy(state.taskRules);
     const tasks = (await getTodoState(userId)).tasks,
       task = tasks.find((item) => item.id === taskId),
-      proposal = task && taskCalendarProposal(task, policy, state.timezone);
+      proposal = task && taskCalendarProposal(task, state.timezone);
     if (
       (modeForRule === "timed" && proposal?.allDay) ||
       (modeForRule === "all_day" && !proposal?.allDay)
@@ -51,18 +51,20 @@ export async function syncTodoCalendar(
     if (!proposal) {
       if (choice)
         throw new SafeError(
-          "The task, its rules, or its default calendar changed. Check the suggestion again; nothing was updated.",
+          "The task, its automations, or its default calendar changed. Check the suggestion again; nothing was updated.",
         );
       delete state.pending[taskId];
       return { kind: "disabled", taskId, reason: "timing_or_rules" };
     }
+    const selected = selectedTarget
+      ? await getMonthWriteTarget(
+          userId,
+          selectedTarget.connectionId,
+          selectedTarget.calendarId,
+          logger,
+        )
+      : undefined;
     if (selectedTarget) {
-      await getMonthWriteTarget(
-        userId,
-        selectedTarget.connectionId,
-        selectedTarget.calendarId,
-        logger,
-      );
       state.taskCalendars ??= {};
       state.taskCalendars[taskId] = selectedTarget;
     }
@@ -132,11 +134,7 @@ export async function syncTodoCalendar(
     const otherTasks = tasks
       .filter((other) => {
         if (other.id === taskId || other.completedAt) return false;
-        const otherProposal = taskCalendarProposal(
-            other,
-            policy,
-            state.timezone,
-          ),
+        const otherProposal = taskCalendarProposal(other, state.timezone),
           deadline = other.deadline as { at?: number } | undefined;
         const start =
           (otherProposal?.allDay
@@ -191,11 +189,15 @@ export async function syncTodoCalendar(
         candidates,
         otherTasks,
       };
-      state.pending[taskId] = prompt;
+      if (!deferReview) {
+        await beforeWrite?.();
+        state.pending[taskId] = prompt;
+      }
       return { kind: "duplicate", taskId, prompt };
     }
     if (modeForRule === "duplicates") return { kind: "unchanged", taskId };
     if (choice?.decision === "skip") {
+      await beforeWrite?.();
       state.dismissed[taskId] = proposal.hash;
       delete state.pending[taskId];
       return { kind: "skipped", taskId };
@@ -220,6 +222,7 @@ export async function syncTodoCalendar(
           "The existing event changed. Check the suggestion again before updating it.",
         );
       if (choice.decision === "keep") {
+        await beforeWrite?.();
         state.links[taskId] = {
           hash: proposal.hash,
           eventId: candidate.event.id,
@@ -250,6 +253,17 @@ export async function syncTodoCalendar(
               calendarId: linked.calendar.calendarId,
             }
           : selectedCalendar;
+    // All provider reads, including the permission lookup, belong before
+    // the write boundary. A failed lookup is safe to repeat.
+    const resolved =
+      linkedTarget ??
+      (target === selectedTarget ? selected : undefined) ??
+      (await getMonthWriteTarget(
+        userId,
+        target.connectionId,
+        target.calendarId,
+        logger,
+      ));
     const key = createHash("sha256")
       .update(JSON.stringify([taskId, proposal.hash, target]))
       .digest("hex");
@@ -261,8 +275,7 @@ export async function syncTodoCalendar(
     );
     if (
       !latest ||
-      taskCalendarProposal(latest, policy, state.timezone)?.hash !==
-        proposal.hash
+      taskCalendarProposal(latest, state.timezone)?.hash !== proposal.hash
     )
       throw new SafeError(
         "The task changed while calendars were being checked. Nothing was added; retry the suggestion.",
@@ -277,6 +290,7 @@ export async function syncTodoCalendar(
               Date.parse(existing.start),
           ).toISOString()
         : proposal.end;
+    await beforeWrite?.();
     const result = await saveMonthEvent(
       userId,
       {
@@ -299,6 +313,7 @@ export async function syncTodoCalendar(
         guests: existing?.guests ?? [],
       },
       logger,
+      resolved,
     );
     state.links[taskId] = {
       hash: proposal.hash,
@@ -392,15 +407,32 @@ export async function saveCalendarAndLinkedTasks(
         const link = state.links[task.id];
         link.start = input.start;
         link.allDay = input.allDay;
-        const proposal = taskCalendarProposal(
-          task,
-          taskPolicy(state.taskRules),
-          state.timezone,
-        );
+        const proposal = taskCalendarProposal(task, state.timezone);
         if (proposal) link.hash = proposal.hash;
         delete state.pending[task.id];
       }
       return result;
     }
+  });
+}
+
+export async function queueCalendarReview(
+  userId: string,
+  prompt: import("./calendar-types").CalendarPrompt,
+) {
+  return updateTodoIntegration(userId, async (state) => {
+    const { taskId, proposal } = prompt;
+    const task = (await getTodoState(userId)).tasks.find(
+      (t) => t.id === taskId,
+    );
+    if (
+      !task ||
+      task.completedAt ||
+      taskCalendarProposal(task, state.timezone)?.hash !== proposal.hash ||
+      state.links[taskId]?.hash === proposal.hash ||
+      state.dismissed[taskId] === proposal.hash
+    )
+      throw new SafeError("This calendar conflict is no longer current.");
+    state.pending[taskId] = prompt;
   });
 }

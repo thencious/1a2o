@@ -40,9 +40,9 @@ export default function ToolsPage() {
 
         {/* Rule Cards */}
         <section className="space-y-4">
-          <SectionHeader>Rule Cards</SectionHeader>
+          <SectionHeader>Automation Cards</SectionHeader>
 
-          <MutedText>Created rules:</MutedText>
+          <MutedText>Created automations:</MutedText>
           <CreatedRuleToolCard
             preview
             status="created"
@@ -231,7 +231,7 @@ export default function ToolsPage() {
             ]}
           />
 
-          <MutedText>Updated rule status:</MutedText>
+          <MutedText>Updated automation status:</MutedText>
           <UpdatedRule
             preview
             args={{
@@ -372,10 +372,10 @@ export default function ToolsPage() {
           </MutedText>
           <div className="grid gap-2 md:grid-cols-2">
             <ToolErrorCardPreview error="Failed to read email" />
-            <ToolErrorCardPreview error="Failed to update rule conditions" />
-            <ToolErrorCardPreview error="Failed to update rule state" />
-            <ToolErrorCardPreview error="Missing rule ID in response" />
-            <ToolErrorCardPreview error="Failed to load rule execution for message" />
+            <ToolErrorCardPreview error="Failed to update automation conditions" />
+            <ToolErrorCardPreview error="Failed to update automation state" />
+            <ToolErrorCardPreview error="Missing automation ID in response" />
+            <ToolErrorCardPreview error="Failed to load automation execution for message" />
           </div>
         </section>
 
@@ -594,15 +594,15 @@ export default function ToolsPage() {
             <BasicToolInfo text="Preparing email..." />
             <BasicToolInfo text="Preparing reply..." />
             <BasicToolInfo text="Preparing forward..." />
-            <BasicToolInfo text="Reading rules and settings..." />
+            <BasicToolInfo text="Reading automations and settings..." />
             <BasicToolInfo text="Reading learned patterns..." />
-            <BasicToolInfo text='Creating rule "Newsletters"...' />
-            <BasicToolInfo text='Updating rule "Newsletters" conditions...' />
-            <BasicToolInfo text='Updating rule "Newsletters" actions...' />
-            <BasicToolInfo text='Disabling rule "Newsletters"...' />
-            <BasicToolInfo text='Enabling rule "Newsletters"...' />
-            <BasicToolInfo text='Preparing to delete rule "Newsletters"...' />
-            <BasicToolInfo text='Updating learned patterns for rule "Newsletters"...' />
+            <BasicToolInfo text='Creating automation "Newsletters"...' />
+            <BasicToolInfo text='Updating automation "Newsletters" conditions...' />
+            <BasicToolInfo text='Updating automation "Newsletters" actions...' />
+            <BasicToolInfo text='Disabling automation "Newsletters"...' />
+            <BasicToolInfo text='Enabling automation "Newsletters"...' />
+            <BasicToolInfo text='Preparing to delete automation "Newsletters"...' />
+            <BasicToolInfo text='Updating learned patterns for automation "Newsletters"...' />
             <BasicToolInfo text="Updating about..." />
             <BasicToolInfo text="Adding to knowledge base..." />
             <BasicToolInfo text="Saving memory..." />
@@ -619,7 +619,7 @@ export default function ToolsPage() {
             <BasicToolInfo text="Loaded assistant capabilities" />
             <BasicToolInfo text="Updated settings (2 changes)" />
             <BasicToolInfo text="Updated inbox features" />
-            <BasicToolInfo text="Read rules and settings" />
+            <BasicToolInfo text="Read automations and settings" />
             <BasicToolInfo text="Read learned patterns" />
             <BasicToolInfo text="Memory saved" />
             <BasicToolInfo text="Found 2 memories" />

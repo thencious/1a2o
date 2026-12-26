@@ -20,14 +20,16 @@ export default async function DebugPage(props: {
           </Link>
         </Button>
         <Button variant="outline" asChild>
-          <Link href={prefixPath(emailAccountId, "/debug/rules")}>Rules</Link>
+          <Link href={prefixPath(emailAccountId, "/debug/rules")}>
+            Automation
+          </Link>
         </Button>
         {/* <Button variant="outline" asChild>
           <Link href={prefixPath(emailAccountId, "/debug/drafts")}>Drafts</Link>
         </Button> */}
         <Button variant="outline" asChild>
           <Link href={prefixPath(emailAccountId, "/debug/rule-history")}>
-            Rule History
+            Automation History
           </Link>
         </Button>
         <Button variant="outline" asChild>

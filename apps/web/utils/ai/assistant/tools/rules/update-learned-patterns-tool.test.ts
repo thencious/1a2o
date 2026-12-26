@@ -78,7 +78,7 @@ describe("updateLearnedPatternsTool", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Rule not found. Try listing the rules again. The user may have made changes since you last checked.",
+        "Automation not found. Try listing the automations again. The user may have made changes since you last checked.",
       toolErrorVisibility: "hidden",
     });
   });

@@ -22,7 +22,7 @@ import {
   isSameOrganization,
   splitRecipientList,
 } from "@/utils/email";
-import { captureException, getErrorMessage } from "@/utils/error";
+import { captureException, getErrorMessage, SafeError } from "@/utils/error";
 import { env } from "@/env";
 import { ensureEmailSendingEnabled } from "@/utils/mail";
 import { isDeleteEmailActionEnabled } from "@/utils/delete-email-action";
@@ -149,8 +149,7 @@ const label: ActionFunction<{
 
   if (!labelIdToUse && args.label) {
     if (hasVariables(args.label)) {
-      logger.error("Template label not processed by AI", { label: args.label });
-      return;
+      throw new SafeError("The label template did not resolve to a label.");
     }
 
     const matchingLabel = await client.getLabelByName(args.label);
@@ -161,15 +160,11 @@ const label: ActionFunction<{
       logger.info("Label not found, creating it", { labelName: args.label });
       const createdLabel = await client.createLabel(args.label);
       labelIdToUse = createdLabel.id;
-
-      if (!labelIdToUse) {
-        logger.error("Failed to create label", { labelName: args.label });
-        return;
-      }
     }
   }
 
-  if (!labelIdToUse) return;
+  if (!labelIdToUse?.trim())
+    throw new SafeError("The mailbox did not confirm the label ID.");
 
   await labelMessageAndSync({
     provider: client,
@@ -287,6 +282,10 @@ const draft: ActionFunction<{
     draftArgs,
     emailAccount.email,
   );
+  if (!result.draftId?.trim())
+    throw new SafeError(
+      "The mailbox did not confirm the draft. Check Drafts before trying again.",
+    );
   return { draftId: result.draftId };
 };
 

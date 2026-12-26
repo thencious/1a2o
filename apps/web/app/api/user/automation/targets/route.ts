@@ -62,7 +62,11 @@ async function getData(
   if (query.type === "labels") {
     return (await provider.getLabels())
       .filter((l) => l.type !== "system")
-      .map((l) => ({ id: l.name, title: l.name }));
+      .map((l) => ({
+        id: l.name,
+        title: l.name,
+        color: l.color?.backgroundColor,
+      }));
   }
   if (query.type === "folders") {
     if (!isMicrosoftProvider(account.account.provider)) return [];

@@ -10,7 +10,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blankAction } from "@/utils/automation/examples";
-import { actionsFor, domains, type Domain } from "@/utils/automation/workspace";
+import {
+  actionsFor,
+  actionGroups,
+  type ActionGroup,
+  domains,
+  type Domain,
+} from "@/utils/automation/workspace";
 import { ActionPicker } from "./ActionPicker";
 
 const availability = vi.hoisted(() => ({
@@ -69,10 +75,11 @@ describe("Shared action picker", () => {
     domains,
   )("shows every destination's complete menu from %s", (source) => {
     const tabs = openPicker(source);
-    expect(tabs.map((tab) => tab.getAttribute("value"))).toEqual(domains);
+    const groups = Object.keys(actionGroups) as ActionGroup[];
+    expect(tabs.map((tab) => tab.getAttribute("value"))).toEqual(groups);
     for (const [i, tab] of tabs.entries()) {
       fireEvent.click(tab);
-      expect(values(), domains[i]).toEqual(actionsFor(domains[i]));
+      expect(values(), groups[i]).toEqual(actionsFor(groups[i]));
     }
   });
   it("keeps an old selection readable without offering a disconnected integration or folder move to other rules", () => {

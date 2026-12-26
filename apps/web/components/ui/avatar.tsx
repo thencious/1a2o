@@ -39,7 +39,7 @@ const AvatarFallback = React.forwardRef<
   <AvatarPrimitive.Fallback
     ref={ref}
     className={cn(
-      "flex h-full w-full items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800",
+      "flex h-full w-full items-center justify-center rounded-full bg-muted",
       className,
     )}
     {...props}
@@ -57,14 +57,13 @@ const AvatarFallbackColor = React.forwardRef<
   AvatarFallbackColorProps
 >(({ content, className, ...props }, ref) => {
   const colors = [
-    // "bg-gray-50 text-gray-600 ring-gray-500/10",
-    "bg-red-50 text-red-700 ring-red-600/10",
-    "bg-yellow-50 text-yellow-800 ring-yellow-600/20",
-    "bg-green-50 text-green-700 ring-green-600/10",
-    "bg-blue-50 text-blue-700 ring-blue-600/10",
-    "bg-indigo-50 text-indigo-700 ring-indigo-600/10",
-    "bg-purple-50 text-purple-700 ring-purple-600/10",
-    "bg-pink-50 text-pink-700 ring-pink-600/10",
+    "ui-tone-red",
+    "ui-tone-yellow",
+    "ui-tone-green",
+    "ui-tone-blue",
+    "ui-tone-cyan",
+    "ui-tone-purple",
+    "ui-tone-orange",
   ];
 
   const charCode = content.toUpperCase().charCodeAt(0);
@@ -75,7 +74,7 @@ const AvatarFallbackColor = React.forwardRef<
   return (
     <AvatarFallback
       ref={ref}
-      className={cn(`${colors[colorIndex]}`, className)}
+      className={cn("bg-[color:var(--ui-tint)]", colors[colorIndex], className)}
       {...props}
     >
       {content}

@@ -1,7 +1,9 @@
+// Keep the existing routing key so saved mail model choices still apply.
+export const mailRuleAction = "Choose rule";
 export const actionGroups = {
   "Commands and chat": {
     "AI slash command": "AI commands entered with /",
-    "Messages /draft reply": "/draft · Draft a message",
+    "Messages /draft reply": "Write with conversation history",
     "Messages /add contact extraction": "/add · Extract contact details",
     "Messages /invite meeting extraction": "/invite · Extract meeting details",
     "assistant-chat": "Assistant conversation",
@@ -14,22 +16,21 @@ export const actionGroups = {
     "Note to task summary and deadline": "Turn a note into a task",
   },
   "Messages and calendars": {
-    "Messages classification": "Apply conversation rules",
-    "Calendars classification": "Apply calendar rules",
+    "Messages classification": "Apply conversation automations",
+    "Calendars classification": "Apply calendar automations",
     "Calendar availability analysis": "Find calendar availability",
   },
-  "Mail and rules": {
-    "Workspace rule prompt": "Match or write content for a rule",
-    "Choose rule": "Match incoming mail to rules and tags",
+  "Mail and automation": {
+    "Workspace rule prompt": "Match or write content for an automation",
+    [mailRuleAction]: "Match mail to automations and labels",
     "Bulk inbox tags (up to 10)": "Tag older mail in batches",
-    "Args for rule": "Generate rule action details",
+    "Args for rule": "Generate action details for an automation",
     "Cold email check": "Detect cold email",
-    "Determine thread status": "Determine thread status",
     Clean: "Clean up the inbox",
     "Categorize sender": "Categorize a sender",
     "Categorize senders bulk": "Categorize senders in bulk",
     "Detect recurring pattern": "Detect recurring patterns",
-    "Prompt to rules": "Create rules from a description",
+    "Prompt to rules": "Create automations from a description",
     "Prompt to split": "Create inbox splits from a description",
     "Unsubscribe page state": "Interpret an unsubscribe page",
     "Document filing": "Choose where to file a document",

@@ -4,7 +4,44 @@ import { mocks as messageMocks } from "./fixtures/message-mocks.mjs";
 import { mocks as chatMocks } from "./fixtures/chat-mocks.mjs";
 
 const mount = (component, importPath, props = "") =>
-  `import React from'react';import{createRoot}from'react-dom/client';import{${component}}from'${importPath}';createRoot(document.getElementById('root')).render(<${component} ${props}/>);`;
+  `import React from "react";
+   import {createRoot} from "react-dom/client";
+   import {ThemeProvider} from "@/components/theme-provider";
+   import {${component}} from "${importPath}";
+   createRoot(document.getElementById("root")).render(
+     <ThemeProvider attribute="class" defaultTheme="system">
+       <${component} ${props}/>
+     </ThemeProvider>
+   );`;
+const toolPage = (page, entry, mocks = {}) => ({
+  source: `import './scripts/screenshots/fixtures/${entry}';
+    import React from 'react';
+    import {createRoot} from 'react-dom/client';
+    import {MailSidebar} from './apps/web/app/(app)/[emailAccountId]/mail/MailSidebar';
+    import {TooltipProvider} from './apps/web/components/ui/tooltip';
+    import {Layers,ChevronsUpDown} from 'lucide-react';
+    const account = <div className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm"><Layers size={16}/>All accounts<ChevronsUpDown className="ml-auto" size={16}/></div>;
+    createRoot(document.getElementById('workspace')).render(<TooltipProvider>
+      <MailSidebar unified emailAccountId="sample" labels={[]} folders={[]} categories={[]} countsById={new Map()} footer={account} />
+    </TooltipProvider>);`,
+  mocks: {
+    ...basics,
+    "@/components/WorkspaceRetention":
+      `export const useRevealWorkspace=()=>null,useVisibleWorkspacePathname=()=>"/sample/${page}",useWorkspaceHref=href=>href,useWorkspacePrefetch=()=>()=>false;`,
+    "@/utils/gmail/label":
+      "export const GmailLabel=new Proxy({},{get:(_,key)=>key});",
+    "@/hooks/useAppNavigation":
+      'import {workspaceNavigation} from "@/utils/workspace/navigation";export const useNavigation=()=>workspaceNavigation({accountId:"sample",scope:"all",rememberedHref:href=>href});',
+    "@/hooks/useAttention": "export const useAttention=()=>({});",
+    "@/components/SidebarTabNavigation":
+      "export const useSidebarGroups=()=>({groups:{tools:true,mail:false}});",
+    "@/components/ui/sidebar":
+      'import React from "react";export const SidebarTrigger=({children,className})=> <span className={"grid place-items-center "+className}>{children}</span>;',
+    ...mocks,
+  },
+  bootstrap: `<style>body{display:flex}#workspace{display:flex;flex-shrink:0}#root{min-width:0;flex:1;padding-top:20px}@media(max-width:767px){#workspace{display:none}}</style><div class="mail-account-theme" data-theme="mail" id="workspace"></div>`,
+});
+
 const calendarMocks = {
   ...basics,
   "@/hooks/useUser": 'export const useUser=()=>({data:{id:"showcase-user"}});',
@@ -299,9 +336,11 @@ const configs = {
     ),
     mocks: {
       ...basics,
+      "next/navigation":
+        "export const useSearchParams=()=>new URLSearchParams(location.search),usePathname=()=>location.pathname,useSelectedLayoutSegments=()=>null,useRouter=()=>({push(){},replace(){}});",
       "./agent-command":
         'export const command=async()=>({});export function agentSocketUrl(){throw Error("Synthetic session has no terminal server");}',
-      "./AgentTerminal": String.raw`import React,{forwardRef}from'react';export const AgentTerminal=forwardRef(function Terminal({threadId},ref){return <pre aria-label="Sample terminal output" style={{padding:18,margin:0,font:'13px/1.8 Consolas,monospace',color:'#c9c9c9',whiteSpace:'pre-wrap'}}><span style={{color:'#9bbedb'}}>codex · {threadId==='design'?'Website redesign':'Launch checklist'}</span>{'\n\n› '+(threadId==='design'?'Review the navigation and simplify the mobile layout.':'Prepare a concise release checklist. The draft is in notes.')+'\n\n'}<span style={{color:'#aaa'}}>• Read project instructions{'\n'}• Reviewed current implementation{'\n'}• Prepared changes and validation notes{'\n\n'}</span>{threadId==='design'?'The navigation now keeps the active section visible at narrow widths. The changes are ready for review.':'The checklist covers account connections, calendar permissions, notifications, and recovery. Ready for your feedback.'}{'\n\n'}<span style={{color:'#89a887'}}>✓ Completed</span>{'\n\n› '}</pre>});`,
+      "./AgentTerminal": String.raw`import React,{forwardRef}from'react';export const loadTerminal=async()=>{};export const AgentTerminal=forwardRef(function Terminal({id:threadId},ref){return <pre aria-label="Sample terminal output" style={{padding:18,margin:0,font:'13px/1.8 Consolas,monospace',color:'var(--ui-text)',whiteSpace:'pre-wrap'}}><span style={{color:'var(--ui-link)'}}>codex · {threadId==='design'?'Website redesign':'Launch checklist'}</span>{'\n\n› '+(threadId==='design'?'Review the navigation and simplify the mobile layout.':'Prepare a concise release checklist. The draft is in notes.')+'\n\n'}<span style={{color:'var(--ui-muted)'}}>• Read project instructions{'\n'}• Reviewed current implementation{'\n'}• Prepared changes and validation notes{'\n\n'}</span>{threadId==='design'?'The navigation now keeps the active section visible at narrow widths. The changes are ready for review.':'The checklist covers account connections, calendar permissions, notifications, and recovery. Ready for your feedback.'}{'\n\n'}<span style={{color:'var(--ui-success)'}}>✓ Completed</span>{'\n\n› '}</pre>});`,
     },
     route: async (route, url) => {
       if (!url.pathname.startsWith("/api/")) return false;
@@ -388,45 +427,41 @@ const configs = {
     },
   },
   rules: {
-    entry: "scripts/screenshots/fixtures/shared-rules-entry.tsx",
-    mocks: {
-      ...basics,
+    ...toolPage("automation", "shared-rules-entry", {
+      "@/utils/actions/rule": "export const setColdEmailSettingAction=async()=>({});",
       "@/utils/actions/local-automation":
-        "export const saveLocalAutomationAction=input=>window.fixture.save(input);export const testLocalAutomationAction=input=>window.fixture.test(input);",
+        "export const saveLocalAutomationAction=async()=>({}),testLocalAutomationAction=async()=>({});",
+      "@/utils/actions/workspace-rules":
+        "export const saveLabelColorsAction=async()=>({}),saveWorkflowsAction=async()=>({}),runManualRuleAction=async()=>({}),draftWorkspaceRuleAction=async()=>({}),consumeRuleDraftAction=async()=>({});",
+      "@/utils/actions/todo":
+        "export const saveTaskRulesAction=async()=>({}),getTodoPreferencesAction=async()=>({});",
+      "@/hooks/useAccounts": "export const useAccounts=()=>({});",
+      "@/hooks/useMessages": "export const useInfiniteMessages=()=>({});",
+      "@/hooks/useProductAnalytics": "export const useProductAnalytics=()=>({captureAction(){}});",
+      "@/hooks/useIntegrationArgOptions": "export const useIntegrationArgOptions=()=>({data:{options:[]}});",
+      "@/hooks/useMessagingChannels": "export const useMessagingChannels=()=>({data:{channels:[]}});",
+      "@/hooks/useFeatureFlags": "export const useIntegrationActionsEnabled=()=>true,useIntegrationsEnabled=()=>true;",
+      "@/app/(app)/[emailAccountId]/assistant/History": "export const History=()=>null;",
+      "@/app/(app)/[emailAccountId]/assistant/Process": "export const Process=()=>null;",
+      "@/app/(app)/[emailAccountId]/assistant/settings/SettingsTab": "export const SettingsTab=()=>null;",
+      "@/app/(app)/[emailAccountId]/assistant/RulesPromptNew": "export const RulesPrompt=()=>null;",
+      "../assistant/Rules": "export const Rules=()=>null;",
+      "../assistant/RuleDialog": "export const RuleDialog=()=>null;",
+      "../assistant/BulkRunRules": "export const BulkRunRules=()=>null;",
       "@/components/PlanBadge": 'export const getActionColor=()=>"blue";',
       "@/utils/action-display":
         'import{TagIcon}from"lucide-react";export const getActionDisplay=action=>"Label as "+action.label;export const getVisibleActions=actions=>actions;export const getActionIcon=()=>TagIcon;',
+    }),
+    ready: async (page) => {
+      await page.getByRole("heading", { name: "Automation", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Add Automation" }).waitFor();
+      await page.getByRole("columnheader", { name: /Prompt/ }).waitFor();
     },
-    ready: (page) =>
-      page.getByRole("columnheader", { name: "Prompt", exact: true }).waitFor(),
   },
   usage: {
-    source: `import './scripts/screenshots/fixtures/usage-entry';
-      import React from 'react';
-      import {createRoot} from 'react-dom/client';
-      import {MailSidebar} from './apps/web/app/(app)/[emailAccountId]/mail/MailSidebar';
-      import {TooltipProvider} from './apps/web/components/ui/tooltip';
-      import {Layers,ChevronsUpDown} from 'lucide-react';
-      const account = <div className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm"><Layers size={16}/>All accounts<ChevronsUpDown className="ml-auto" size={16}/></div>;
-      createRoot(document.getElementById('workspace')).render(<TooltipProvider>
-        <MailSidebar unified emailAccountId="sample" labels={[]} folders={[]} categories={[]} countsById={new Map()} footer={account} />
-      </TooltipProvider>);`,
-    mocks: {
-      ...basics,
+    ...toolPage("usage", "usage-entry", {
       nuqs: 'import{useState}from"react";export const useQueryState=(name,options)=>useState(options.defaultValue);',
-      "@/components/WorkspaceRetention":
-        'export const useRevealWorkspace=()=>null,useVisibleWorkspacePathname=()=>"/sample/usage",useWorkspaceHref=href=>href;',
-      "@/utils/gmail/label":
-        "export const GmailLabel=new Proxy({},{get:(_,key)=>key});",
-      "@/hooks/useAppNavigation":
-        'import {workspaceNavigation} from "@/utils/workspace/navigation";export const useNavigation=()=>workspaceNavigation({accountId:"sample",scope:"all",rememberedHref:href=>href});',
-      "@/hooks/useAttention": "export const useAttention=()=>({});",
-      "@/components/SidebarTabNavigation":
-        "export const useSidebarGroups=()=>({groups:{tools:true,mail:false}});",
-      "@/components/ui/sidebar":
-        'import React from "react";import{PanelLeft}from"lucide-react";export const SidebarTrigger=()=> <span className="grid size-7 place-items-center"><PanelLeft size={16}/></span>;',
-    },
-    bootstrap: `<style>body{display:flex;background:#202020;color:#ddd;font:14px system-ui;color-scheme:dark}#workspace{display:flex;flex-shrink:0}#root{min-width:0;flex:1;padding-top:20px}</style><div class="mail-account-theme" data-theme="mail" id="workspace"></div>`,
+    }),
     ready: async (page) => {
       await page
         .getByText("Messages classification", { exact: true })
@@ -437,9 +472,9 @@ const configs = {
     fullPage: true,
   },
   "bulk-unsubscribe": {
-    source: `import React from'react';import{createRoot}from'react-dom/client';import{TooltipProvider}from'./apps/web/components/ui/tooltip';import{BulkUnsubscribe}from'./apps/web/app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection';createRoot(document.getElementById('root')).render(<TooltipProvider><BulkUnsubscribe/></TooltipProvider>);`,
-    mocks: bulkMocks,
-    style: "body{padding:24px}",
+    ...toolPage("bulk-unsubscribe", "bulk-entry", bulkMocks),
+    style: "#root{padding:24px}",
+    viewport: { width: 1696, height: 960 },
     route: async (route, url) => {
       if (!url.pathname.startsWith("/api/")) return false;
       const account = route.request().headers()["x-email-account-id"];
@@ -504,6 +539,22 @@ configs["contacts-combine"] = {
 };
 
 const selected = process.argv.slice(2);
+// The component reference is an opt-in QA target outside the default gallery.
+if (selected.includes("controls")) {
+  await capture("controls", {
+    entry: "scripts/screenshots/fixtures/workspace-controls.tsx",
+    mocks: basics,
+    viewport: { width: 820, height: 760 },
+    fullPage: true,
+    ready: async (page) => {
+      const calendar = page.getByRole("combobox", { name: "Calendar" });
+      await calendar.click();
+      await page.getByRole("option", { name: "Personal" }).click();
+      await calendar.getByText("Personal").waitFor();
+      await page.getByLabel("Title").focus();
+    },
+  });
+}
 for (const [name, config] of Object.entries(configs)) {
   if (!selected.length || selected.includes(name)) await capture(name, config);
 }

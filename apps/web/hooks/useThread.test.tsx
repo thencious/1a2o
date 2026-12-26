@@ -403,6 +403,72 @@ describe("useThread", () => {
     ).toEqual([["outgoing:send-1", "<p>On my way</p>"]]);
   });
 
+  it("keeps prior pages through a slow next read, uses bounded requests, and stops at the real end", () => {
+    const listeners = new Set<() => void>();
+    const pages = new Map<string | null, QuerySnapshot<ConversationView>>();
+    for (let page = 0; page < 3; page++) {
+      const start = page * 50;
+      const messages = Array.from({ length: page === 2 ? 2 : 50 }, (_, i) =>
+        message({
+          key: { accountId: "account", messageId: `m-${start + i + 1}` },
+        }),
+      );
+      pages.set(
+        start ? `m-${start}` : null,
+        readySnapshot(
+          view({ messages, nextPage: page < 2 ? `m-${start + 50}` : null }),
+        ),
+      );
+    }
+    const second = pages.get("m-50")!;
+    pages.set("m-50", {
+      ...second,
+      status: "loading",
+      refreshing: true,
+      data: null,
+    });
+    const closed = vi.fn();
+    mail.client.observeConversation.mockImplementation(
+      (_, { after, pageSize }) => {
+        expect(pageSize).toBeLessThanOrEqual(100);
+        return {
+          getSnapshot: () => pages.get(after),
+          subscribe: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+          },
+          close: closed,
+        };
+      },
+    );
+    const { result, unmount } = renderHook(() => useThread({ id: "c-1" }));
+    act(() => {
+      result.current.localAvailability?.loadMore();
+      result.current.localAvailability?.loadMore();
+    });
+    expect(result.current.data?.thread.messages).toHaveLength(50);
+    expect(result.current.localAvailability?.loadingMore).toBe(true);
+    act(() => {
+      pages.set("m-50", second);
+      for (const fn of listeners) fn();
+    });
+    expect(result.current.data?.thread.messages).toHaveLength(100);
+    act(() => {
+      result.current.localAvailability?.loadMore();
+    });
+    expect(result.current.data?.thread.messages.map((m) => m.id)).toEqual(
+      Array.from({ length: 102 }, (_, i) => `m-${i + 1}`),
+    );
+    expect(result.current.localAvailability?.nextPage).toBeNull();
+    act(() => {
+      result.current.localAvailability?.loadMore();
+    });
+    expect(mail.client.observeConversation).toHaveBeenCalledTimes(3);
+    unmount();
+    expect(closed).toHaveBeenCalledTimes(3);
+    expect(listeners.size).toBe(0);
+  });
+
   it("does not load a reader without a thread id", () => {
     const { result } = renderHook(() => useThread({ id: null }));
     expect(result.current.data).toBeUndefined();

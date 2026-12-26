@@ -13,7 +13,7 @@ The account route selects a workspace. The workspace renders provider-neutral da
 | Contacts | `utils/contacts/merge.ts` combines profiles while retaining source IDs. `directory.ts` loads the sources on the server. `directory-index.ts` builds the search, network counts and source lookup from that result. The list and detail views consume the same identities. |
 | Calendars and meetings | The `calendars/` route displays events and booking settings. `utils/calendar/` integrates providers, `utils/booking/` handles bookings, and `packages/scheduling` computes availability and timezone offsets. Booking email templates live in `packages/transactional-email/emails/`. |
 | Tasks and Notes | The `todo/` and `notes/` routes use the same authenticated frame host. The two editors, their shared runtime, and the offline shell live in `apps/web/public/open-todo-zero/`. Editor source and styling live in `utils/notes-editor/`. |
-| Chat and Tools | The `assistant/` route hosts Chat. The `automation/`, `usage/` and cleanup routes host Tools. `utils/ai/assistant/tools/` owns Chat actions. Rule changes check the account, the last read revision and organization ownership. |
+| Chat and Tools | The `assistant/` route hosts Chat. The `automation/`, `usage/` and cleanup routes host Tools. `utils/ai/assistant/tools/` owns Chat actions. Automation changes check the account, the last read revision and organization ownership. |
 | Agents | The `agents/` route hosts the session picker, terminal and scheduler. `scripts/local-agents/` owns terminal processes and scheduled execution on the host. |
 | Platforms | `apps/desktop` owns Electron integration. `apps/android` owns WebView pairing, notifications, file access and the offline asset cache. Windows startup, notifications, releases and local workers live in `scripts/local-openrouter/`. |
 
@@ -50,7 +50,7 @@ Account session
 - **Authentication** loads signup and mailbox-linking logic only on those flows. A session check should never initialize a provider to provision an account.
 - **Provider routes** use `withEmailProvider` for owner-only access. `getProviderMailbox` selects the email, provider and credential fields together under the session user ID and mailbox ID. Only the provider factory receives the connection. Keep credentials out of request metadata, logs and the shared account cache. Read-only account and organization routes retain their separate permission and consent checks.
 - **Calendar connections** pass the connection ID from the provider to event and availability requests. `utils/calendar/save-calendar-tokens.ts` limits credential refreshes to that mailbox, provider and connection. When an older caller lacks the ID the store requires one unambiguous match. A concurrent reconnect wins over an outdated refresh.
-- **Drive attachments** use `utils/drive/connection.ts` for the credential selection. Refreshes share one request for one connection revision and condition every update on that same revision. A temporary service failure leaves the connection intact. Attachment rules consult the existing document index before loading a Drive SDK or requesting credentials.
+- **Drive attachments** use `utils/drive/connection.ts` for the credential selection. Refreshes share one request for one connection revision and condition every update on that same revision. A temporary service failure leaves the connection intact. Attachment automations consult the existing document index before loading a Drive SDK or requesting credentials.
 - **Optional integrations** load on first use. `utils/messaging/chat-sdk/adapters.ts` initializes one registry, shares concurrent setup and permits a retry after failure. Only configured networks load their SDKs. `utils/queue/dispatch.ts` loads the selected transport. Keep these imports out of the synchronous workspace startup path.
 
 ### Mail storage
@@ -83,11 +83,17 @@ All four entry points in `utils/llms/index.ts` share the same provider metadata 
 
 Text and structured calls share one generation loop. Protect the prompt once, retry eligible provider failures, and record billable validation failures before retrying. Keep successful usage writes and model attribution outside the retry loop. Losing a local analytics write must never repeat a paid request. Chat and tool streams share model resolution, cancellation and completion handling.
 
-## Rules across tabs
+## Automation across tabs
 
-`utils/automation/workspace.ts` defines the rule schema, trigger context and destination actions. `action-catalog.ts` maps native mail operations and task policies to that schema. Both the Mail editor and the workspace editor render `automation/ActionPicker.tsx`. A trigger supplies context and a possible target. The destination owns the action list. Keep provider and feature checks in `mail-options.ts` so enabling an action makes it available from every trigger.
+`utils/automation/workspace.ts` defines the automation schema, trigger context and destination actions. `action-catalog.ts` maps native mail operations and task policies to that schema. Both the Mail editor and the workspace editor render `automation/ActionPicker.tsx`. A trigger supplies context and a possible target. The destination owns the action list. Keep provider and feature checks in `mail-options.ts` so enabling an action makes it available from every trigger.
 
-`RuleDestination.tsx` and the account-scoped targets route resolve missing context. The runner in `utils/automation/execute.ts` checks the action again and records a separate result for each step. Mail rules store cross-tab steps with the typed adapter in `mail-action.ts` and execute them through `mail-dispatch.ts`. In the other direction, `mail-execution.ts` loads the selected email from the owner's mailbox and uses the existing mail engine. The action never substitutes the trigger's unrelated item ID for a missing destination.
+Preserve the same three steps for every tab.
+
+1. **Trigger** supplies the item and eligible automations. Manual input and hotkeys use `manualSteps`. Automatic events use `planDelivery`. A timer is an action in one automation and a trigger in another. Each schedule records which automation activations have already seen it, independently of the rotating history.
+2. **Prompt** optionally checks a condition, generates content or does both in order. `rule-priority.ts` combines batched and individual decisions in visible automation order. A pending decision holds only the results that depend on it.
+3. **Action** uses the same ordered pipeline for every destination. `preview.ts` can resolve text results from the sample and marks dependencies that require live execution. The background runner rechecks eligibility before writes and publishes labels only for the current observation.
+
+`RuleDestination.tsx` and the account-scoped targets route resolve missing context. The runner in `utils/automation/execute.ts` checks the action again and records a separate result for each step. Mail automations store cross-tab steps with the typed adapter in `mail-action.ts` and execute them through `mail-dispatch.ts`. In the other direction, `mail-execution.ts` loads the selected email from the owner's mailbox and uses the existing mail engine. The action never substitutes the trigger's unrelated item ID for a missing destination.
 
 Task policy actions use the selected task's `rulePolicy` overrides. The editor and server share `public/open-todo-zero/task-analysis.mjs`. Keep editor dependencies in the Android offline manifest as well. `utils/automation/shared-actions.test.ts` exercises the full action catalog against each trigger tab, including validation and storage round trips.
 
@@ -95,7 +101,7 @@ Task policy actions use the selected task's `rulePolicy` overrides. The editor a
 
 - **Reading mail.** Web and desktop supply account credentials and decode responses through the same mail protocol. Eight JSON mailbox-read endpoints enter through `utils/mail-api/mailbox-read.ts`. It validates the route account, protocol version, schema and account IDs in the payload before handing a typed request to the provider source. Individual routes own their result schema and operation-specific statuses. Writes, undo and streaming attachments have their own contracts.
 - **Tagging new mail.** The local OpenRouter worker discovers arrivals from each account's saved checkpoint and enqueues durable jobs. A failed inbox scan has its own retry state even when there are zero queued messages. Discovery and classification have separate progress, quota and retry concerns.
-- **Reporting a connection problem.** The user warnings endpoint returns the affected mailbox IDs and their reconnect links. The Accounts page and the shell subscribe to the same response. Features publish alerts through `AppAlertBanner` with an ID for the underlying condition. The shell's `AppBannerOutlet` groups active alerts into one dismissible row.
+- **Reporting a connection problem.** The user warnings endpoint returns the affected mailbox IDs and their reconnect links. The Accounts page and the shell subscribe to the same response. Features publish `WorkspaceAlert` with a stable ID for the condition, a description and any recovery actions. The triangle beside Settings and the inline Warnings panel above General preferences share `WorkspaceWarningDetails` in `components/workspace/WorkspaceAlerts.tsx`. The sidebar button opens a popover, so a new incident never moves the reader, list or editor. During a switch to Settings, a paused tab contributes only its text and a link back to the source tab. Its retry handlers stay with the live view. A live monitor takes priority over a paused report. The `attention` color token comes from the logo and applies to both the triangle and navigation dots. `utils/workspace/alert-store.ts` counts a shared incident once and keeps dismissed incidents available until every source recovers. A later occurrence draws attention again.
 - **Opening a workspace.** A retained tab keeps its component state. The visible tab observes its document and embedded editors for focus and scroll. List selection changes reuse contact indexes. Message filters count a combined conversation once per network.
 - **Saving an edit.** Tasks and Notes keep their existing device storage keys. `workspace-runtime.js` supplies the keys and the request/reply channel for embedded editors. `workspace-data.mjs` supplies the merge algorithm used by the editors and the worker. The cloud writer follows host availability. [Sync details and recovery](SYNC.md)
 - **Pairing Android.** Android serves the same workspaces through its paired host and caches the editor files listed in `offline-assets.json`. Add a new offline editor dependency to both the template that uses it and that manifest. [Android guide](ANDROID.md)
@@ -106,11 +112,12 @@ Use Node 24 and the pnpm version pinned in the root package. Run the following f
 
 | Check | Command |
 | --- | --- |
-| Provider emulators, mailbox catch-up, push and rules | `pnpm -F inbox-zero-ai test-integration --maxWorkers=2` |
+| Provider emulators, mailbox catch-up, push and automations | `pnpm -F inbox-zero-ai test-integration --maxWorkers=2` |
 | Mail wire protocol and route responses | `pnpm -F inbox-zero-ai exec vitest run app/api/mail/v1 utils/mail-api` |
 | Workspace behavior, combined conversations and contacts | `pnpm -F inbox-zero-ai exec vitest run utils/workspace utils/messages utils/contacts utils/agents` |
 | Mailbox persistence, replay, indexes and host compatibility | `pnpm -F @inboxzero/mail-sqlite exec vitest run` and `pnpm -F inbox-zero-ai exec vitest run utils/mail-engine` |
-| Chat rule changes | `pnpm -F inbox-zero-ai exec vitest run utils/ai/assistant/chat-rule-tools` |
+| Trigger and action combinations, timers, previews and retries | `pnpm -F inbox-zero-ai exec vitest run utils/automation automation/WorkflowTest.test.tsx SchedulerRules.test settings/ColdEmailSettings.test.tsx` |
+| Chat automation changes | `pnpm -F inbox-zero-ai exec vitest run utils/ai/assistant/chat-rule-tools` |
 | Generation, retry and usage accounting | `pnpm -F inbox-zero-ai exec vitest run utils/llms utils/ai-routing` |
 | Web types including unit and integration fixtures | `pnpm -F inbox-zero-ai exec tsc -p tsconfig.json --noEmit` |
 | Native desktop shell and bundled mailbox | `pnpm -F @inboxzero/desktop test` |

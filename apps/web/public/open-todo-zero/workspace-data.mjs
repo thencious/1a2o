@@ -14,10 +14,21 @@ export function noteDocument(markdown) {
     while (lines.length && !lines[0].trim()) lines.shift();
     first = (lines.shift() || "").replace(/^#{1,6}\s*/, "").trim();
   }
+  // A table at the top of an untitled note needs both its header and its separator.
+  if (
+    first.includes("|") &&
+    /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[0] || "")
+  ) {
+    return `# \n\n${[first, ...lines].join("\n")}`;
+  }
   return first || lines.some((line) => line.trim())
     ? `# ${first}\n${lines.join("\n")}`
     : "";
 }
+export function isNoteFolder(item) {
+  return item.kind === "note-folder";
+}
+
 export function mergeWorkspaceItems(base, local, remote) {
   const baseline = new Map(base.map((item) => [item.id, item]));
   const own = new Map(local.map((item) => [item.id, item]));
@@ -44,7 +55,7 @@ export function mergeWorkspaceItems(base, local, remote) {
     // Deletion wins for the original identity; edited content survives as a recovery copy.
     if (!mine || !theirs) {
       const edited = mine || theirs;
-      if (edited) {
+      if (edited && !isNoteFolder(edited)) {
         const copy = recoveryCopy(edited);
         output.set(copy.id, copy);
       }
@@ -73,9 +84,14 @@ export function mergeWorkspaceItems(base, local, remote) {
         mineField &&
         theirsField &&
         !equal(mine[field], theirs[field]) &&
-        !["updatedAt", "order", "noteOrder", "aiState", "aiError"].includes(
-          field,
-        )
+        ![
+          "updatedAt",
+          "order",
+          "noteOrder",
+          "noteFolderId",
+          "aiState",
+          "aiError",
+        ].includes(field)
       )
         conflict = true;
     }
@@ -141,13 +157,12 @@ function withRecoveryHistory(current, sources, variants = []) {
     const { recoveredVersions, ...snapshot } = version;
     versions.set(hash, snapshot);
   }
-  const result = { ...current };
+  const { recoveredVersions, ...result } = current;
   if (versions.size)
     result.recoveredVersions = [...versions.values()].sort(
       (a, b) =>
         (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0),
     );
-  else delete result.recoveredVersions;
   return result;
 }
 
@@ -161,6 +176,7 @@ function versionFingerprint(item) {
           "updatedAt",
           "order",
           "noteOrder",
+          "noteFolderId",
           "recoveredFrom",
           "recoveredVersions",
         ].includes(key),

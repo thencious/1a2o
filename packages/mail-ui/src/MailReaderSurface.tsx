@@ -1,3 +1,4 @@
+import { ScrollPreload } from "./ScrollPreload";
 import type { ReactElement, ReactNode, Ref } from "react";
 
 export type MailReaderToolbarButton = {
@@ -154,15 +155,10 @@ export type MailReaderSurfaceProps = {
   containerRef?: Ref<HTMLDivElement>;
   sidePanel?: ReactNode;
   localAvailability?: {
-    hasMore: boolean;
+    nextPage: string | null;
     loadingMore: boolean;
     loadMore: () => unknown;
   };
-  renderLoadMoreButton?: (input: {
-    disabled: boolean;
-    loading: boolean;
-    onClick: () => void;
-  }) => ReactNode;
 };
 
 export function MailReaderSurface({
@@ -172,11 +168,6 @@ export function MailReaderSurface({
   containerRef,
   sidePanel,
   localAvailability,
-  renderLoadMoreButton = ({ disabled, loading, onClick }) => (
-    <button disabled={disabled} onClick={onClick} type="button">
-      {loading ? "Loading messages…" : "Load older messages"}
-    </button>
-  ),
 }: MailReaderSurfaceProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1" ref={containerRef}>
@@ -187,14 +178,14 @@ export function MailReaderSurface({
         data-testid="thread-reader"
       >
         <div className={readerMeasure({ layout })}>
-          {localAvailability?.hasMore
-            ? renderLoadMoreButton({
-                disabled: localAvailability.loadingMore,
-                loading: localAvailability.loadingMore,
-                onClick: () => localAvailability.loadMore(),
-              })
-            : null}
           {children}
+          {localAvailability && (
+            <ScrollPreload
+              next={localAvailability.nextPage}
+              busy={localAvailability.loadingMore}
+              onLoad={localAvailability.loadMore}
+            />
+          )}
         </div>
       </div>
       {sidePanel}

@@ -33,7 +33,7 @@ test("creates, authorizes, lists, and revokes an API key", async ({
   });
   await createDialog.getByLabel("Name (optional)").fill(API_KEY_NAME);
   await expect(createDialog.getByRole("checkbox")).toHaveCount(4);
-  for (const name of ["Read rules", "Write rules", "Read stats"]) {
+  for (const name of ["Read automations", "Write automations", "Read stats"]) {
     await expect(createDialog.getByRole("checkbox", { name })).toBeChecked();
   }
   await expect(
@@ -63,7 +63,7 @@ test("creates, authorizes, lists, and revokes an API key", async ({
   await page.getByRole("button", { name: /^View keys/ }).click();
   const keysDialog = page.getByRole("dialog", { name: "API Keys" });
   const keyRow = keysDialog.getByRole("row").filter({ hasText: API_KEY_NAME });
-  await expect(keyRow).toContainText("Read rules");
+  await expect(keyRow).toContainText("Read automations");
   await keyRow.getByRole("button", { name: "Revoke" }).click();
   await expect(
     page.getByText("API key deactivated!", { exact: true }),

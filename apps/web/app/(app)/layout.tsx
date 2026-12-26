@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import { sidebarOrderBootstrap } from "@/utils/workspace/sidebar-order";
 import type React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import localFont from "next/font/local";
 import {
   WorkspaceRetentionProvider,
   WorkspaceRetentionOutlet,
@@ -29,10 +29,11 @@ import { MessageRulesRuntime } from "@/components/MessageRulesRuntime";
 import { PostHogIdentify } from "@/providers/PostHogProvider";
 import { CommandK } from "@/components/CommandK";
 import { AppProviders } from "@/providers/AppProviders";
+import { readLabelColors } from "@/utils/automation/label-color-store";
 import { AssessUser } from "@/app/(app)/[emailAccountId]/assess";
 import { SentryIdentify } from "@/app/(app)/sentry-identify";
 import { AiAutomationStatusBanner } from "@/app/(app)/AiAutomationStatusBanner";
-import { AppBannerProvider } from "./AppAlertBanner";
+import { WorkspaceAlertsProvider } from "@/components/workspace/WorkspaceAlerts";
 import { ErrorMessages } from "@/app/(app)/ErrorMessages";
 import { DesktopMailIndicators } from "@/app/(app)/DesktopMailIndicators";
 import { DesktopBrowserLinks } from "./DesktopBrowserLinks";
@@ -49,14 +50,6 @@ import { createScopedLogger } from "@/utils/logger";
 import { booleanString } from "@/utils/zod";
 
 const logger = createScopedLogger("AppLayout");
-
-const inter = localFont({
-  src: "../../styles/fonts/InterVariable.woff2",
-  weight: "100 900",
-  variable: "--font-inter",
-  preload: true,
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   robots: {
@@ -107,6 +100,11 @@ export default async function AppLayout({
   const messagingEnabled =
     process.env.LOCAL_BEEPER_ENABLED === "true" &&
     process.env.LOCAL_BEEPER_OWNER_ID === session.user.id;
+  const labelColors =
+    session.user.id ===
+    (process.env.LOCAL_BEEPER_OWNER_ID || process.env.LOCAL_AGENTS_OWNER_ID)
+      ? await readLabelColors(session.user.id).catch(() => undefined)
+      : {};
   const feedbackEnabled =
     !bypassPremiumChecks || Boolean(process.env.FEEDBACK_WEBHOOK_URL);
 
@@ -131,48 +129,48 @@ export default async function AppLayout({
   });
 
   return (
-    <div className={inter.variable}>
-      <div className="font-inter">
-        <AppProviders key={session.user.id}>
-          <WorkspaceRetentionProvider>
-            <SettingsNavigation />
-            <AppBannerProvider>
-              <SidebarGroupsProvider initialGroups={sidebarGroups}>
-                <SideNavWithTopNav
-                  defaultOpen={!isClosed}
-                  chatSidebarWidth={chatSidebarWidth}
-                  sidebarWidth={sidebarWidth}
-                >
-                  <DesktopMailIndicators />
-                  <DesktopUpdateToast />
-                  <DesktopBrowserLinks />
-                  <AiAutomationStatusBanner />
-                  {messagingEnabled && <MessageRulesRuntime />}
-                  <ErrorMessages
-                    checkBeeper={messagingEnabled}
-                    checkLinkedIn={bypassPremiumChecks}
-                  />
-                  <ProviderRateLimitBanner />
-                  <WorkspaceRetentionOutlet>
-                    {children}
-                  </WorkspaceRetentionOutlet>
-                </SideNavWithTopNav>
-              </SidebarGroupsProvider>
-            </AppBannerProvider>
-          </WorkspaceRetentionProvider>
-          <EmailViewer />
-          <AnnouncementDialog />
-          <ErrorBoundary extra={{ component: "AppLayout" }}>
-            {process.env.NEXT_PUBLIC_POSTHOG_KEY && <PostHogIdentify />}
+    <div className="workspace-root">
+      <script
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: constant bootstrap script, no interpolated user data
+        dangerouslySetInnerHTML={{ __html: sidebarOrderBootstrap }}
+      />
+      <AppProviders key={session.user.id} labelColors={labelColors}>
+        <WorkspaceRetentionProvider>
+          <SettingsNavigation />
+          <WorkspaceAlertsProvider>
+            <SidebarGroupsProvider initialGroups={sidebarGroups}>
+              <SideNavWithTopNav
+                defaultOpen={!isClosed}
+                chatSidebarWidth={chatSidebarWidth}
+                sidebarWidth={sidebarWidth}
+              >
+                <DesktopMailIndicators />
+                <DesktopUpdateToast />
+                <DesktopBrowserLinks />
+                <AiAutomationStatusBanner />
+                {messagingEnabled && <MessageRulesRuntime />}
+                <ErrorMessages
+                  checkBeeper={messagingEnabled}
+                  checkLinkedIn={bypassPremiumChecks}
+                />
+                <ProviderRateLimitBanner />
+                <WorkspaceRetentionOutlet>{children}</WorkspaceRetentionOutlet>
+              </SideNavWithTopNav>
+            </SidebarGroupsProvider>
+          </WorkspaceAlertsProvider>
+        </WorkspaceRetentionProvider>
+        <EmailViewer />
+        <AnnouncementDialog />
+        <ErrorBoundary extra={{ component: "AppLayout" }}>
+          {process.env.NEXT_PUBLIC_POSTHOG_KEY && <PostHogIdentify />}
 
-            <CommandK feedbackEnabled={feedbackEnabled} />
-            <AssessUser />
-            {process.env.NEXT_PUBLIC_SENTRY_DSN && (
-              <SentryIdentify email={session.user.email} />
-            )}
-          </ErrorBoundary>
-        </AppProviders>
-      </div>
+          <CommandK feedbackEnabled={feedbackEnabled} />
+          <AssessUser />
+          {process.env.NEXT_PUBLIC_SENTRY_DSN && (
+            <SentryIdentify email={session.user.email} />
+          )}
+        </ErrorBoundary>
+      </AppProviders>
     </div>
   );
 }

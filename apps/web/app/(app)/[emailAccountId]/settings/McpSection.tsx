@@ -313,7 +313,7 @@ function McpPermissionControls({
 
 const MCP_PERMISSIONS = [
   { scope: "mcp:read", label: "Read and search mail" },
-  { scope: "mcp:write", label: "Drafts, organization, and rules" },
+  { scope: "mcp:write", label: "Drafts, organization, and automations" },
   { scope: "mcp:send", label: "Send email" },
   { scope: "offline_access", label: "Offline access" },
 ] as const;

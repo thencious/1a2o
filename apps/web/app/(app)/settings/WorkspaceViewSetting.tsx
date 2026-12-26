@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  calendarViews,
   useDefaultAgentEditor,
   useDefaultCalendarView,
 } from "@/hooks/useWorkspaceViewDefaults";
@@ -38,8 +39,10 @@ export function WorkspaceViewSetting({
           onValueChange={(value) => {
             if (agents && (value === "cli" || value === "chat"))
               setEditor(value);
-            if (!agents && (value === "month" || value === "week"))
-              setCalendar(value);
+            if (!agents) {
+              const view = calendarViews.find((item) => item.value === value);
+              if (view) setCalendar(view.value);
+            }
           }}
         >
           <SelectTrigger aria-label={label}>
@@ -52,10 +55,11 @@ export function WorkspaceViewSetting({
                 <SelectItem value="chat">Chat editor</SelectItem>
               </>
             ) : (
-              <>
-                <SelectItem value="month">Monthly</SelectItem>
-                <SelectItem value="week">Weekly</SelectItem>
-              </>
+              calendarViews.map(({ value, frequency }) => (
+                <SelectItem key={value} value={value}>
+                  {frequency}
+                </SelectItem>
+              ))
             )}
           </SelectContent>
         </Select>

@@ -111,7 +111,7 @@ export function useEngineMailThreads({
     isLoading:
       enabled && !displayedMailbox && (!client || mailbox.status === "loading"),
     error: mailboxQueryError(mailbox.error),
-    hasMore: mailbox.canLoadMore,
+    nextPage: mailbox.canLoadMore ? mailbox.data?.nextPage : null,
     isLoadingMore: mailbox.isLoadingMore,
     loadMore: mailbox.loadMore,
     // Until the first full sync lands, an empty local result doesn't mean the

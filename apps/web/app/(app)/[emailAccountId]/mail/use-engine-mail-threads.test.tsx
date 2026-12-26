@@ -32,7 +32,7 @@ describe("useEngineMailThreads", () => {
     );
     expect(result.current.threads).toHaveLength(1);
     expect(result.current.isLoading).toBe(false);
-    expect(result.current.hasMore).toBe(false);
+    expect(result.current.nextPage).toBeNull();
     rerender({ emailAccountId: "not-cached" });
     expect(result.current.threads).toEqual([]);
     expect(result.current.isLoading).toBe(true);
@@ -103,7 +103,7 @@ describe("useEngineMailThreads", () => {
     );
 
     await waitFor(() => expect(result.current.threads).toHaveLength(1));
-    expect(result.current.hasMore).toBe(false);
+    expect(result.current.nextPage).toBeNull();
 
     await result.current.loadMore();
 

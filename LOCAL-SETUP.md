@@ -146,10 +146,10 @@ Open `http://localhost:3000/mail?accountScope=all&split=all` and connect mailbox
 Use **Stop 1a2o.cmd** to stop this installation's services.
 
 Starting the local runner with an OpenRouter key starts automation for connected
-mailboxes. Its setup enables standard tagging and reply-draft rules. Bulk
+mailboxes. Its setup enables standard tagging and reply-draft automations. Bulk
 processing applies labels only; recent-mail processing permits labels and saved
 drafts. It filters out automatic send and archive actions in this local AI path.
-Review mailbox rules before starting it if you need different behavior.
+Review mailbox automations before starting it if you need different behavior.
 
 For a desktop app icon, run the installer from PowerShell:
 
@@ -178,7 +178,7 @@ The runner generates a private `CRON_SECRET` on first start if one is absent.
 - Each bulk AI call classifies up to ten emails independently. At 900 full
   batches, the theoretical maximum is 9,000 older emails/day; retries, partial
   batches, and other usage reduce that figure.
-- New mail uses the native rule/draft pipeline and can require multiple AI calls.
+- New mail uses the mail automation and drafting pipeline and can require multiple AI calls.
   A reserve of 100 calls does not guarantee processing 100 messages.
 - Decisions are saved before labels are written. Provider write failures can
   retry those decisions without another classification call.
@@ -211,7 +211,7 @@ cache is disposable. Changes to `NEXT_PUBLIC_*` settings require a rebuild.
 
 ## Unified messages
 
-**Messages** stays in the main sidebar. **Rules** and the original **Channels**
+**Messages** stays in the main sidebar. **Automation** and the original **Channels**
 email-to-chat delivery settings are under **Tools**, collapsed by default.
 
 The **Messages** sidebar page uses a compact conversation list and resizable
@@ -285,22 +285,21 @@ opened here. This integration was verified with Codex CLI 0.166.0; see the
 [CLI reference](https://learn.chatgpt.com/docs/cli/reference) and
 [app-server documentation](https://learn.chatgpt.com/docs/app-server).
 
-## Message and calendar labeling rules
+## Message and calendar labeling automations
 
-Tools → Rules separates Mail, Messages, and Calendars above the Rules, Test,
-History, and Settings tabs. Mail keeps its existing email automation. Messages
-starts with editable Business, Casual, Notification, and Other rules. Use New rule
-to describe a condition and configure its Label as action. Rules are evaluated
-in priority order; the first match supplies the label. Custom labels are supported.
-Calendar rules start empty and apply labels displayed locally on calendar events;
-they do not edit provider events or change calendar permissions.
+Open **Tools → Automation** and select **Messages** or **Calendars**.
+Choose **Add Automation** to set a trigger, an optional prompt, and a **Label as** action.
+Messages starts with editable Business, Casual, Notification, and Other automations.
+Automations run from top to bottom. Choose **Exclusive within group** to have the
+first matching exclusive label replace the others in its group.
+Calendar labels appear locally and leave the original events and permissions intact.
 
 Conversation labels refresh automatically while the app runs, including when
 another section is open. Matching uses up to ten items per OpenRouter request
 through the same quota gateway as Mail. Unchanged items reuse encrypted saved
-results; failures back off and retry. Rules, labels, and recent match history
+results; failures back off and retry. Automations, labels, and recent match history
 are stored encrypted under the ignored `.context/automation` directory and are
-restricted to the configured local owner. Pausing rules preserves existing labels.
+restricted to the configured local owner. Pausing automations preserves existing labels.
 
 ## Verification
 
@@ -345,7 +344,7 @@ the account's model catalog and errors are shown without silent provider fallbac
 Chat also exposes `discover1a2oTools` and `run1a2oTool` for app-wide capabilities:
 owned-mailbox reads, messages/replies/reactions/recall/forwarding, unified contacts,
 calendar events and settings, Tasks and Notes, their transfers and calendar sync,
-message/calendar/task rules, agent panels and schedules, and historical usage.
+message/calendar/task automations, agent panels and schedules, and historical usage.
 Discovery returns per-domain schemas, and execution reuses the app's service
 validation, user ownership, optimistic revisions, idempotent sends and provider
 permissions. The existing email confirmation cards remain in place. Message

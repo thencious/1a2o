@@ -1,30 +1,63 @@
 "use client";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import {
+  useCallback,
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import "@xterm/xterm/css/xterm.css";
-import type { Terminal } from "@xterm/xterm";
+import type { ITheme, Terminal } from "@xterm/xterm";
+import { useWorkspaceSession } from "@/components/WorkspaceSessions";
 import { agentCommandAction } from "@/utils/actions/agents";
 import { getActionErrorMessage } from "@/utils/error";
 import { agentSocketUrl, type AgentConnection } from "./agent-command";
 import { isCodexPromptHint } from "./conversation-drafts";
 
 import { terminalActivity, type AgentActivity } from "./agent-activity";
+import { terminalDisplay } from "./terminal-display";
+import { terminalFileLinks } from "./terminal-files";
+import { pinTerminalPrompt } from "./terminal-prompt";
+import promptStyles from "./agent-prompt.module.css";
+import { trackTerminalViewport } from "./terminal-viewport";
 import { terminalModel } from "./panel-model";
 import type { ModelChoice } from "./agent-schedules";
 import type { ThreadComposer } from "./thread-composer";
+
+const terminalFont = "Cascadia Mono, Consolas, monospace";
+
+function terminalTheme(background: string, light: boolean): ITheme {
+  return {
+    background,
+    foreground: light ? "#242424" : "#e5e5e5",
+    cursor: light ? "#181818" : "#f5f5f5",
+    cursorAccent: background,
+    selectionBackground: light ? "#2463af40" : "#91bdff40",
+    overviewRulerBorder: "#00000000",
+  };
+}
 
 export type AgentTerminalHandle = {
   key: (data: string) => void;
   focus: () => void;
 };
+export function loadTerminal() {
+  return Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
+}
+
 export const AgentTerminal = forwardRef<
   AgentTerminalHandle,
   {
     id: string;
-    threadId: string;
+    readingKey: string;
+    background?: string;
+    light?: boolean;
     composer?: ThreadComposer;
     active?: boolean;
     onActivity?: (activity?: AgentActivity) => void;
     onModel?: (selection: ModelChoice) => void;
+    onRevealFile: (path: string) => void;
     onError: (message: string) => void;
     onStatus: (connection: AgentConnection) => void;
     onSession: (panel: {
@@ -36,11 +69,14 @@ export const AgentTerminal = forwardRef<
 >(function AgentTerminal(
   {
     id,
-    threadId,
+    readingKey,
+    background = "#171717",
+    light = false,
     composer,
     active = true,
     onActivity,
     onModel,
+    onRevealFile,
     onError,
     onStatus,
     onSession,
@@ -49,33 +85,62 @@ export const AgentTerminal = forwardRef<
 ) {
   const host = useRef<HTMLDivElement>(null),
     pane = useRef<HTMLDivElement>(null),
+    inputBorder = useRef<HTMLDivElement>(null),
+    pinned = useRef<HTMLButtonElement>(null),
     socket = useRef<WebSocket | null>(null),
     focus = useRef<(() => void) | null>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const scope = useRef(readingKey);
+  scope.current = readingKey;
+  const currentTheme = useRef(terminalTheme(background, light));
+  // Changing theme or portrait must preserve the PTY, scrollback and draft.
+  useLayoutEffect(() => {
+    currentTheme.current = terminalTheme(background, light);
+    const terminal = terminalRef.current;
+    if (terminal) terminal.options.theme = currentTheme.current;
+  }, [background, light]);
+  // A new CLI starts before it has a thread ID. Bind its draft store in
+  // place when the session arrives, preserving the socket and queued input.
+  const currentComposer = useRef(composer);
+  useLayoutEffect(() => {
+    currentComposer.current = composer;
+  }, [composer]);
   const modelHandler = useRef(onModel);
   modelHandler.current = onModel;
   const activityHandler = useRef(onActivity);
   activityHandler.current = onActivity;
-  const activeEditor = useRef(active);
-  activeEditor.current = active;
+  const activeEditor = useRef(false);
+  const display = useRef<ReturnType<typeof terminalDisplay> | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    activeEditor.current = true;
+    const update = () => display.current?.(!document.hidden);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      activeEditor.current = false;
+      document.removeEventListener("visibilitychange", update);
+      display.current?.(false);
+    };
+  }, [active]);
   const syncEditor = useRef<() => void>(() => {});
   useEffect(() => {
-    if (active) syncEditor.current();
-  }, [active]);
+    if (active && composer) syncEditor.current();
+  }, [active, composer]);
   const focusRequested = useRef(false);
   const writeInput = useRef<((data: string) => void) | null>(null);
-  const retained = useRef<{ host: HTMLDivElement; dispose: () => void } | null>(
-    null,
-  );
+  const revealHandler = useRef(onRevealFile);
+  revealHandler.current = onRevealFile;
   const errorHandler = useRef(onError);
   errorHandler.current = onError;
   const statusHandler = useRef(onStatus);
   statusHandler.current = onStatus;
   const sessionHandler = useRef(onSession);
   sessionHandler.current = onSession;
-  function focusTerminal() {
+  const focusTerminal = useCallback(() => {
     if (focus.current) focus.current();
     else focusRequested.current = true;
-  }
+  }, []);
   useImperativeHandle(
     ref,
     () => ({
@@ -84,42 +149,61 @@ export const AgentTerminal = forwardRef<
       },
       focus: focusTerminal,
     }),
-    [],
+    [focusTerminal],
   );
-  useEffect(() => {
-    if (!threadId || !host.current) return;
-    const element = host.current;
+  useWorkspaceSession(host, id, (element) => {
     const wheelTarget = pane.current ?? element;
-    const disposeIfRemoved = () => {
-      if (element.isConnected) return;
-      retained.current?.dispose();
-      retained.current = null;
-    };
-    if (retained.current?.host === element) return disposeIfRemoved;
     let disposed = false,
       cleanup: () => void = () => {};
     async function open() {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([
-        import("@xterm/xterm"),
-        import("@xterm/addon-fit"),
-      ]);
+      const [{ Terminal }, { FitAddon }] = await loadTerminal();
       if (disposed || !element.isConnected) return;
       const terminal = new Terminal({
-        fontFamily: "Cascadia Mono, Consolas, monospace",
+        fontFamily: terminalFont,
         fontSize: 12,
         cursorBlink: true,
         scrollback: 10_000,
+        overviewRuler: {
+          width: 10,
+          showTopBorder: false,
+          showBottomBorder: false,
+        },
         scrollOnUserInput: true,
         allowProposedApi: false,
-        theme: {
-          background: "#171717",
-          foreground: "#d4d4d4",
-          cursor: "#e5e5e5",
-        },
+        theme: currentTheme.current,
+        minimumContrastRatio: 4.5,
       });
       const fit = new FitAddon();
       terminal.loadAddon(fit);
-      terminal.open(element);
+      display.current = terminalDisplay(terminal, element);
+      display.current(activeEditor.current && !document.hidden);
+      let screen: HTMLElement | null | undefined;
+      const outline = terminal.onRender(() => {
+        screen ??=
+          terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+        const border = inputBorder.current;
+        if (!border || !screen) return;
+        const buffer = terminal.buffer.active;
+        const prompt =
+          buffer.type === "normal" && buffer.viewportY === buffer.baseY
+            ? readCodexPrompt(terminal)
+            : undefined;
+        border.hidden = !prompt;
+        if (!prompt) return;
+        // xterm rounds each row to the device pixel grid. Use its painted
+        // height so a wrapped prompt stays aligned at any display scale.
+        const height = Number.parseFloat(screen.style.height) / terminal.rows;
+        border.style.top = `${(prompt.start - buffer.viewportY) * height}px`;
+        border.style.height = `${(prompt.end - prompt.start + 1) * height}px`;
+      });
+      terminalRef.current = terminal;
+      const viewport = trackTerminalViewport(terminal, () => scope.current);
+      const unpin =
+        pinned.current &&
+        pinTerminalPrompt(terminal, pinned.current, viewport.release);
+      const fileLinks = terminal.registerLinkProvider(
+        terminalFileLinks(terminal, (path) => revealHandler.current(path)),
+      );
       if (focusRequested.current) {
         focusRequested.current = false;
         terminal.textarea?.focus({ preventScroll: true });
@@ -144,7 +228,9 @@ export const AgentTerminal = forwardRef<
         if (!text) return;
         event.preventDefault();
         event.stopPropagation();
+        viewport.release();
         // The paste must reach Codex as text, even if it contains escape codes.
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip terminal controls from clipboard text.
         const safe = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
         if (
           awaitingSnapshot ||
@@ -172,12 +258,18 @@ export const AgentTerminal = forwardRef<
           pending.push({ data, submittedPrompt });
           return;
         }
-        if (submittedPrompt) composer?.terminalSubmitted(submittedPrompt);
+        if (submittedPrompt)
+          currentComposer.current?.terminalSubmitted(submittedPrompt);
         socket.current.send(JSON.stringify({ type: "input", data }));
       };
       writeInput.current = send;
       const resize = () => {
-        if (!element.clientWidth || !element.clientHeight || awaitingSnapshot)
+        if (
+          !terminal.element ||
+          !element.clientWidth ||
+          !element.clientHeight ||
+          awaitingSnapshot
+        )
           return;
         const dimensions = fit.proposeDimensions();
         if (!dimensions || dimensions.cols < 10 || dimensions.rows < 4) return;
@@ -187,7 +279,7 @@ export const AgentTerminal = forwardRef<
           !managedResize &&
           (terminal.cols !== cols || terminal.rows !== rows)
         )
-          terminal.resize(cols, rows);
+          viewport.resize(cols, rows);
         const size = `${cols}:${rows}`;
         if (socket.current?.readyState !== WebSocket.OPEN || size === lastSize)
           return;
@@ -284,6 +376,7 @@ export const AgentTerminal = forwardRef<
             modelHandler.current(selection);
           }
         }
+        const composer = currentComposer.current;
         if (!composer || disposed || awaitingSnapshot) return;
         const prompt = readCodexPrompt(terminal);
         if (!prompt) return;
@@ -302,22 +395,42 @@ export const AgentTerminal = forwardRef<
         // into the PTY. Live output is authoritative, even on an empty prompt.
         if (
           !restore ||
+          currentComposer.current !== composer ||
           revision !== inputRevision ||
           disposed ||
           !activeEditor.current ||
           text !== readDraft()
         )
           return;
-        const saved = composer.snapshot().draft.text;
+        const saved = composer.flushInput().text;
         if (saved !== text && !replaceDraft(saved, text))
           errorHandler.current(
             "Your draft is saved in Chat editor. The CLI prompt could not accept it.",
           );
       }
       syncEditor.current = () => {
-        void observePrompt(true);
+        observePrompt(true).catch((error: Error) =>
+          errorHandler.current(error.message),
+        );
       };
+      // xterm sends device and focus replies through onData too, even while
+      // Chat is visible. Forward them without claiming an edit to the draft.
+      let keyData: string | undefined;
+      const keyboard = terminal.onKey(({ key }) => {
+        keyData = key;
+      });
       const input = terminal.onData((data) => {
+        const fromKey = data === keyData;
+        keyData = undefined;
+        const pasted =
+          data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~");
+        if (
+          !activeEditor.current ||
+          (!fromKey && !pasted && data.startsWith("\x1b"))
+        ) {
+          send(data);
+          return;
+        }
         const submittedPrompt = data === "\r" ? readDraft() : undefined;
         ++inputRevision;
         edited = true;
@@ -327,7 +440,7 @@ export const AgentTerminal = forwardRef<
           caret = 0;
           pastes.length = 0;
         } else if (readCodexPrompt(terminal)) {
-          if (data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) {
+          if (pasted) {
             const value = data.slice(6, -6).replace(/\r\n?/g, "\n");
             pastes.push(value);
             insertTyped(value);
@@ -344,6 +457,7 @@ export const AgentTerminal = forwardRef<
           } else if (data === "\x1b[C" || data === "\x1bOC") {
             caret += String.fromCodePoint(typed.codePointAt(caret) ?? 0).length;
             caret = Math.min(caret, typed.length);
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: Escape sequences are terminal commands, not typed text.
           } else if (!/[\x00-\x1f\x7f]/.test(data)) insertTyped(data);
           else {
             typed = "";
@@ -360,7 +474,7 @@ export const AgentTerminal = forwardRef<
             // Prevent xterm from sending an interrupt when copying selected text.
             if (navigator.clipboard?.writeText) {
               event.preventDefault();
-              void navigator.clipboard
+              navigator.clipboard
                 .writeText(terminal.getSelection())
                 .catch(() => {
                   document.execCommand("copy");
@@ -384,6 +498,7 @@ export const AgentTerminal = forwardRef<
           keys[event.key]
         ) {
           event.preventDefault();
+          viewport.release();
           terminal.scrollToBottom();
           if (event.key === "Enter") insertTyped("\n");
           send(keys[event.key]);
@@ -434,8 +549,7 @@ export const AgentTerminal = forwardRef<
                   initialOutput = false;
                   managedResize = message.managedResize === true;
                   attempts = 0;
-                  const { baseY, viewportY } = terminal.buffer.active;
-                  const restorePosition = baseY - viewportY;
+                  viewport.beforeReplay();
                   const reset = connectedBefore ? "\x1bc" : "";
                   connectedBefore = true;
                   if (
@@ -446,27 +560,29 @@ export const AgentTerminal = forwardRef<
                     message.rows >= 4 &&
                     message.rows <= 300
                   ) {
-                    terminal.resize(message.cols, message.rows);
+                    viewport.resize(message.cols, message.rows);
                   }
                   terminal.write(reset + message.data, () => {
                     if (disposed || socket.current !== ws) return;
                     awaitingSnapshot = false;
-                    void observePrompt(true);
+                    viewport.afterReplay();
+                    observePrompt(true).catch((error: Error) =>
+                      errorHandler.current(error.message),
+                    );
                     resize();
                     for (const item of pending.splice(0)) {
                       if ("paste" in item) terminal.paste(item.paste);
                       else send(item.data, item.submittedPrompt);
                     }
-                    if (restorePosition > 0)
-                      terminal.scrollToLine(
-                        terminal.buffer.active.baseY - restorePosition,
-                      );
                     if (!exited) statusHandler.current({ status: "Connected" });
                   });
                   return;
                 }
                 terminal.write(message.data, () => {
-                  if (socket.current === ws) void observePrompt();
+                  if (socket.current === ws)
+                    observePrompt().catch((error: Error) =>
+                      errorHandler.current(error.message),
+                    );
                 });
               }
               if (
@@ -483,7 +599,7 @@ export const AgentTerminal = forwardRef<
                 // resize between that output and its next ConPTY frame.
                 terminal.write("", () => {
                   if (socket.current === ws)
-                    terminal.resize(message.cols, message.rows);
+                    viewport.resize(message.cols, message.rows);
                 });
               }
               if (message.type === "session")
@@ -553,7 +669,10 @@ export const AgentTerminal = forwardRef<
         remainingRows += rows;
         const wholeRows = Math.trunc(remainingRows);
         remainingRows -= wholeRows;
-        if (wholeRows) terminal.scrollLines(wholeRows);
+        if (wholeRows) {
+          viewport.release();
+          terminal.scrollLines(wholeRows);
+        }
         event.preventDefault();
         event.stopPropagation();
       };
@@ -567,27 +686,26 @@ export const AgentTerminal = forwardRef<
         socket.current = null;
         ws?.close();
         syncEditor.current = () => {};
+        display.current = null;
         writeInput.current = null;
         pending.length = 0;
         element.removeEventListener("paste", paste, true);
         focus.current = null;
         wheelTarget.removeEventListener("wheel", scrollHistory, true);
         observer.disconnect();
+        outline.dispose();
+        viewport.dispose();
+        unpin?.();
+        fileLinks.dispose();
+        keyboard.dispose();
         input.dispose();
+        if (terminalRef.current === terminal) terminalRef.current = null;
         terminal.dispose();
       };
       resize();
       statusHandler.current({ status: "Connecting" });
       connect();
     }
-    retained.current = {
-      host: element,
-      dispose: () => {
-        disposed = true;
-        cleanup();
-        socket.current = null;
-      },
-    };
     open().catch((error) => {
       cleanup();
       if (!disposed)
@@ -596,23 +714,46 @@ export const AgentTerminal = forwardRef<
           detail: error.message,
         });
     });
-    return disposeIfRemoved;
-  }, [id, threadId, composer]);
+    return () => {
+      disposed = true;
+      cleanup();
+      socket.current = null;
+    };
+  });
   return (
     <div
       ref={pane}
+      data-workspace-scroll="managed"
       role="group"
       aria-label="Agent terminal"
-      className="relative min-h-0 flex-1 overflow-hidden bg-[#171717] p-1"
+      className="relative min-h-0 flex-1 overflow-hidden p-1"
+      style={{ backgroundColor: background }}
       onClick={focusTerminal}
       onKeyDown={(event) => event.stopPropagation()}
     >
       <div ref={host} className="absolute inset-1" />
+      <div
+        ref={inputBorder}
+        data-agent-input-border=""
+        aria-hidden="true"
+        hidden
+        className={promptStyles.cliInput}
+      />
+      <button
+        type="button"
+        ref={pinned}
+        data-terminal-prompt=""
+        title="Jump to prompt"
+        aria-label="Jump to prompt"
+        className={`${promptStyles.line} ${promptStyles.cli}`}
+        style={{ fontFamily: terminalFont }}
+      />
     </div>
   );
 });
 
 function draftReplacementInput(previous: string, value: string) {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject terminal controls in a restored prompt.
   if (/[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value)) return;
   // Codex kills up to the current line boundary, then the newline on the next
   // keystroke. Clear both sides of the cursor before a single bracketed paste.
@@ -621,13 +762,13 @@ function draftReplacementInput(previous: string, value: string) {
   return (
     "\x15".repeat(strokes) +
     "\x0b".repeat(strokes) +
-    (value ? "\x1b[200~" + value + "\x1b[201~" : "")
+    (value ? `\x1b[200~${value}\x1b[201~` : "")
   );
 }
 
 // Only read the editable prompt containing the live cursor. A submitted user
 // message in scrollback uses the same glyph but has no cursor in its block.
-function readCodexPrompt(terminal: Terminal): { text: string } | undefined {
+function readCodexPrompt(terminal: Terminal) {
   const buffer = terminal.buffer.active;
   const cursor = buffer.baseY + buffer.cursorY;
   for (let row = cursor; row >= buffer.baseY; row--) {
@@ -642,8 +783,9 @@ function readCodexPrompt(terminal: Terminal): { text: string } | undefined {
     if (line.getCell(0)?.isDim()) return;
     const first = line.getCell(2);
     // A repaint or terminal replay can move the cursor independently of the hint.
-    if (first?.isDim()) return { text: "" };
+    if (first?.isDim()) return { text: "", start: row, end: row };
     let text = contents.slice(2);
+    let end = row;
     for (let next = row + 1; next < buffer.baseY + terminal.rows; next++) {
       const continuation = buffer.getLine(next);
       if (!continuation) break;
@@ -652,13 +794,15 @@ function readCodexPrompt(terminal: Terminal): { text: string } | undefined {
       if (!value && next > cursor) break;
       if (continuation.isWrapped && !value.startsWith("  ")) {
         text += value;
+        end = next;
         continue;
       }
       if (value && !value.startsWith("  ")) break;
       const cell = continuation.getCell(2);
       if (next > cursor && (cell?.isDim() || cell?.isBold())) break;
-      text += "\n" + value.slice(2);
+      text += `\n${value.slice(2)}`;
+      end = next;
     }
-    return { text };
+    return { text, start: row, end };
   }
 }

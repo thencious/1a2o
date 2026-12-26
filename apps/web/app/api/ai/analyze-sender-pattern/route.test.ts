@@ -108,6 +108,7 @@ describe("analyze sender pattern route", () => {
   it("skips analysis when any sender casing variant was already analyzed", async () => {
     vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue({
       id: "email-account-1",
+      userId: "test-owner",
     } as any);
     vi.mocked(prisma.newsletter.findFirst).mockResolvedValue({
       id: "newsletter-1",
@@ -137,6 +138,7 @@ describe("analyze sender pattern route", () => {
     vi.mocked(shouldLearnAiSenderPatterns).mockReturnValue(false);
     vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue({
       id: "email-account-1",
+      userId: "test-owner",
       user: { aiProvider: null, aiModel: null },
     } as any);
 

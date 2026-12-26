@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import useSWR, { SWRConfig } from "swr";
@@ -444,14 +445,14 @@ export function BulkUnsubscribe() {
             muxPlaybackId: "qxP8P5aKm7k7I01seCEMP1ZepHQAmdKCcW02x1fM7xQm00",
           }}
         />
-        <ScanOlderEmailsButton
+        <RescanInboxesButton
           isLoading={isStatsLoading}
           onScan={() => scan(true)}
         />
       </div>
 
       <DismissibleVideoCard
-        className="my-4"
+        className="my-4 hidden lg:block"
         icon={<ArchiveIcon className="size-5" />}
         title="Getting started with Bulk Unsubscribe"
         description={
@@ -475,7 +476,7 @@ export function BulkUnsubscribe() {
             clearSelection();
             setOpenedNewsletterName(undefined);
           }}
-          className="h-9 max-w-full rounded-md border bg-background px-3 text-sm"
+          className="ui-field h-9 max-w-full"
         >
           <option value="all">All inboxes</option>
           {accountData?.emailAccounts.map((account) => (
@@ -504,8 +505,7 @@ export function BulkUnsubscribe() {
       )}
       {!!scanErrors.length && (
         <p role="alert" className="mt-2 text-sm text-muted-foreground">
-          Email scan incomplete for {scanErrors.join(", ")}. Scan older emails
-          to continue.
+          Email scan incomplete for {scanErrors.join(", ")}. Rescan to continue.
         </p>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
@@ -514,13 +514,13 @@ export function BulkUnsubscribe() {
             <Button
               variant="outline"
               size="sm"
-              className="h-10 w-full justify-between sm:w-auto"
+              className="h-9 w-full justify-between sm:w-auto"
             >
               <span className="flex items-center">
                 {selectedFilter?.icon}
                 <span className="ml-2">{selectedFilter?.label ?? "All"}</span>
               </span>
-              <ChevronDown className="ml-2 h-4 w-4 text-gray-400" />
+              <ChevronDown className="ml-2 h-4 w-4 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-[320px]">
@@ -574,11 +574,11 @@ export function BulkUnsubscribe() {
                 <Button
                   variant={isSuggestedMode ? "secondary" : "outline"}
                   size="sm"
-                  className="col-span-2 h-10 w-full sm:w-auto"
+                  className="col-span-2 h-9 w-full sm:w-auto"
                   aria-pressed={isSuggestedMode}
                   onClick={onToggleSuggestedMode}
                 >
-                  <SparklesIcon className="size-4 text-amber-500" />
+                  <SparklesIcon className="size-4 text-[color:var(--ui-warning)]" />
                   <span className="ml-2">
                     {isSuggestedMode ? "Showing" : "Select"}{" "}
                     {suggestedRows.length} suggested
@@ -597,7 +597,7 @@ export function BulkUnsubscribe() {
         )}
         <Tooltip>
           <TooltipTrigger asChild>
-            <div className="col-span-2 flex h-10 items-center gap-2 whitespace-nowrap text-sm text-muted-foreground sm:ml-auto">
+            <div className="col-span-2 flex h-9 items-center gap-2 whitespace-nowrap text-sm text-muted-foreground sm:ml-auto">
               <Switch
                 id="archive-on-unsubscribe"
                 size="sm"
@@ -653,18 +653,10 @@ export function BulkUnsubscribe() {
                 onIncludeLinkless={() => setIncludeWithoutUnsubscribeLink(true)}
               />
             )}
-            {visibleRows.length > visibleCount && (
-              <div className="px-6 py-4">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => setVisibleCount((count) => count + 100)}
-                >
-                  Show more ({visibleRows.length - visibleCount} remaining)
-                </Button>
-              </div>
-            )}
+            <ScrollPreload
+              next={visibleRows.length > visibleCount && visibleCount}
+              onLoad={() => setVisibleCount(visibleCount + 100)}
+            />
           </LoadingContent>
         )}
       </Card>
@@ -730,7 +722,7 @@ function NewsletterPanelScope({
     </EmailAccountScopeProvider>
   );
 }
-function ScanOlderEmailsButton({
+function RescanInboxesButton({
   isLoading,
   onScan,
 }: {
@@ -743,7 +735,7 @@ function ScanOlderEmailsButton({
       size="sm"
       disabled={isLoading}
       onClick={onScan}
-      aria-label="Scan older emails"
+      aria-label="Rescan inboxes"
     >
       {isLoading ? (
         <Loader2Icon className="size-4 animate-spin" />
@@ -751,7 +743,7 @@ function ScanOlderEmailsButton({
         <HistoryIcon className="size-4" />
       )}
       <span className="ml-2">
-        {isLoading ? "Scanning emails..." : "Scan older emails"}
+        {isLoading ? "Scanning emails..." : "Rescan inboxes"}
       </span>
     </Button>
   );

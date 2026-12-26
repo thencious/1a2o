@@ -1,6 +1,7 @@
 import { getIntegrationActionLabel } from "@/utils/mcp/tool-specs";
 import { ActionType } from "@/generated/prisma/enums";
 import { taskActionNames, type TaskRule } from "@/utils/todo/task-rules";
+import type { ActionKind, Domain, RuleAction } from "./workspace";
 
 // A destination owns its actions. A trigger only supplies a possible default target.
 export const mailOperations = {
@@ -8,7 +9,6 @@ export const mailOperations = {
   "mail.move": {
     type: ActionType.MOVE_FOLDER,
     name: "Move to folder",
-    selectMailbox: true,
   },
   "mail.draftReply": {
     type: ActionType.DRAFT_EMAIL,
@@ -51,7 +51,6 @@ export const mailOperations = {
     name: getIntegrationActionLabel(),
     approval: true,
     standalone: true,
-    selectMailbox: true,
   },
   "mail.notify": {
     type: ActionType.NOTIFY_SENDER,
@@ -64,14 +63,12 @@ export const mailOperations = {
     name: "Draft reply in chat",
     body: true,
     approval: true,
-    selectMailbox: true,
     channel: true,
   },
   "mail.chatNotify": {
     type: ActionType.NOTIFY_MESSAGING_CHANNEL,
     name: "Notify in chat",
     approval: true,
-    selectMailbox: true,
     channel: true,
   },
 } as const;
@@ -88,7 +85,6 @@ export function mailFields(kind: MailOperation): {
   recipient?: true;
   approval?: true;
   standalone?: true;
-  selectMailbox?: true;
   channel?: true;
 } & { type: ActionType; name: string } {
   return mailOperations[kind];
@@ -96,11 +92,9 @@ export function mailFields(kind: MailOperation): {
 export function needsEmail(kind: MailOperation) {
   return !mailFields(kind).standalone;
 }
-export function canUseCurrentMailbox(kind: string) {
-  return isMailOperation(kind) && !mailFields(kind).selectMailbox;
-}
 export function needsApproval(kind: string) {
   return (
+    kind === "general.operation" ||
     kind === "agents.send" ||
     (isMailOperation(kind) && !!mailFields(kind).approval)
   );
@@ -119,18 +113,28 @@ export function taskPolicyKey(kind: string): Policy | undefined {
     : undefined;
 }
 
+export function labelsSource(action: RuleAction, source: Domain) {
+  return !action.target && action.kind === `${source}.label`;
+}
+
+export function returnsText(kind: ActionKind) {
+  return kind === "general.input" || kind === "general.show";
+}
+
 export function conversationCommand(kind: string) {
-  return (
-    kind === "messages.reply" ||
-    kind === "messages.later" ||
-    kind === "calendars.invite" ||
-    kind === "contacts.extract"
-  );
+  return kind === "messages.later" || kind === "calendars.invite";
 }
 export function needsConversation(kind: string) {
   return (
     conversationCommand(kind) ||
     kind === "messages.text" ||
     kind === "messages.label"
+  );
+}
+
+export function usesConversationTarget(action: RuleAction) {
+  return (
+    needsConversation(action.kind) ||
+    (action.kind === "contacts.save" && !!action.fromPrompt)
   );
 }

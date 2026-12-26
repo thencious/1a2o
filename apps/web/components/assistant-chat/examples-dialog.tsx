@@ -66,7 +66,7 @@ export function ExamplesDialog({
       const selectedRules = selectedExamples.map((index) =>
         convertMentionsToLabels(persona.promptArray[index]),
       );
-      const formattedPrompt = `Add the following rules:\n${selectedRules.map((rule) => `- ${rule}`).join("\n")}`;
+      const formattedPrompt = `Add the following automations:\n${selectedRules.map((rule) => `- ${rule}`).join("\n")}`;
       setInput(formattedPrompt);
     }
 

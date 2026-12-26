@@ -173,7 +173,7 @@ export async function cancelScheduledActions({
   messageId,
   threadId,
   ruleId,
-  reason = "Superseded by new rule",
+  reason = "Superseded by new automation",
 }: {
   emailAccountId: string;
   messageId: string;

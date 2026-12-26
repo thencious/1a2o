@@ -22,6 +22,7 @@ import type { AgentsMetadata } from "@/utils/agents/types";
 import { command } from "./agent-command";
 import {
   isDelivering,
+  isSchedulePreview,
   stepScheduleChoice,
   scheduleStatus,
   weeklySummary,
@@ -142,6 +143,9 @@ export function AgentScheduleCard({
   const disabled = running || busy || !panel;
   const message = snapshot.text ?? task.message ?? "";
   const active = task.status === "scheduled";
+  const hasPreviewTime =
+    isSchedulePreview(task) &&
+    (task.due != null || typeof task.delay !== "string");
   const paused = task.status === "paused";
   const status = scheduleStatus(task, metadata);
 
@@ -181,10 +185,14 @@ export function AgentScheduleCard({
       return;
     }
     const ok = await operate(async () => {
-      if (active && task.due && task.due <= Date.now() / 1000)
+      if (
+        (active || hasPreviewTime) &&
+        task.due &&
+        task.due <= Date.now() / 1000
+      )
         throw new Error("This timer has elapsed. Choose a new delay.");
       if (paused) await command({ ...target, op: "pause" });
-      else if (!active)
+      else if (!active && !hasPreviewTime)
         await command({
           ...target,
           op: "timer",
@@ -328,7 +336,9 @@ export function AgentScheduleCard({
               <h2 title={title}>{title}</h2>
               <div className={styles.meta}>
                 <span>{status}</span>
-                {active && task.due && <Countdown task={task} />}
+                {(active || hasPreviewTime) && task.due && (
+                  <Countdown task={task} />
+                )}
               </div>
             </div>
             {controls}
@@ -352,6 +362,7 @@ export function AgentScheduleCard({
         <textarea
           ref={input}
           rows={compact ? 1 : 8}
+          data-schedule-input={task.id}
           aria-label={`Message for call ${index}`}
           placeholder="Write a prompt…"
           maxLength={200_000}

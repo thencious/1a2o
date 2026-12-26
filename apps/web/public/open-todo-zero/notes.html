@@ -6,64 +6,114 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>1a2o Notes</title>
-    <link rel="stylesheet" href="styles.css?v=shared-editor-1">
-    <link rel="stylesheet" href="notes.css?v=shared-editor-1">
-    <script defer src="workspace-runtime.js?v=shared-editor-1"></script>
-    <script defer src="browser-cloud-client.js?v=workspace-runtime-1"></script>
-    <script defer src="offline-host.js?v=shared-editor-1"></script>
-    <script defer src="vendor/obsidian-editor.js?v=shared-editor-1"></script>
-    <link rel="stylesheet" href="vendor/obsidian-editor.css?v=shared-editor-1">
-    <script defer src="notes-bridge.js?v=workspace-runtime-1"></script>
+    <script src="workspace-theme.js"></script>
+    <link rel="stylesheet" href="workspace-colors.css">
+    <link rel="stylesheet" href="styles.css?v=workspace-titles-1">
+    <link rel="stylesheet" href="notes.css?v=compose-2">
+    <script defer src="workspace-runtime.js?v=phone-4"></script>
+    <script defer src="browser-cloud-client.js?v=phone-3"></script>
+    <script defer src="offline-host.js?v=note-folders-1"></script>
+    <script defer src="vendor/obsidian-editor.js?v=editor-tables-1"></script>
+    <link rel="stylesheet" href="vendor/obsidian-editor.css?v=editor-tables-1">
+    <script defer src="notes-bridge.js?v=home-editor-1"></script>
     <script defer src="columns.js?v=notes-1"></script>
     <script type="module" src="openrouter.js?v=shared-task-rules-1"></script>
-    <script type="module" src="notes.js?v=shared-editor-1"></script>
-    <link rel="stylesheet" href="host.css?v=shared-editor-1">
+    <script type="module" src="notes.js?v=home-editor-1"></script>
+    <link rel="stylesheet" href="host.css?v=home-editor-1">
   </head>
   <body class="zenro-notes">
     <main>
       <div class="workspace" id="workspace">
         <section class="task-pane" aria-label="Notes list">
-          <div class="list-tools">
-            <h1>Notes</h1>
-            <button type="button" id="new-note" class="source-toggle">
-              + New note
+          <div class="list-tools" id="selection-tools" hidden>
+            <button
+              type="button"
+              class="notes-tool"
+              id="stop-selection"
+              aria-label="Cancel selection"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M6 18 18 6" />
+              </svg>
+            </button>
+            <span id="selection-count" role="status"></span>
+            <button type="button" id="move-selected" aria-haspopup="menu">
+              Add to folder
             </button>
           </div>
-
+          <div class="list-tools" id="notes-main-tools">
+            <h1>Notes</h1>
+            <button
+              type="button"
+              id="new-folder"
+              title="New folder"
+              aria-label="New folder"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                />
+                <path d="M9 13h6m-3-3v6" />
+              </svg>
+            </button>
+            <button type="button" id="new-note" class="workspace-primary">New note</button>
+          </div>
           <div class="notes-list-controls">
-            <input
-              type="search"
-              id="search-notes"
-              placeholder="Search notes…"
-              aria-label="Search notes"
-            ><select id="sort-notes" aria-label="Sort notes">
-              <option value="manual">Manual order</option>
-              <option value="created-desc">Created · newest first</option>
-              <option value="created-asc">Created · oldest first</option>
-              <option value="edited-desc">Edited · newest first</option>
-              <option value="edited-asc">Edited · oldest first</option>
-            </select><button
+            <label class="notes-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="7" />
+                <path d="m16 16 5 5" />
+              </svg>
+              <input
+                type="search"
+                id="search-notes"
+                placeholder="Search notes"
+                aria-label="Search notes"
+              >
+            </label>
+            <button
+              type="button"
+              id="sort-notes"
+              class="notes-tool notes-sort"
+              aria-label="Sort notes"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 4v16m-4-4 4 4 4-4" />
+                <path class="sort-manual" d="M17 20V4m-4 4 4-4 4 4" />
+                <path class="sort-date" d="M13 5h8M13 10h6M13 15h3" />
+              </svg>
+              <span id="notes-sort-label" aria-hidden="true">Sort</span>
+            </button>
+            <button
               type="button"
               id="toggle-date-filter"
+              class="notes-tool"
               aria-expanded="false"
               aria-controls="notes-date-filter"
+              aria-label="Filter notes by date"
             >
-              Date filter
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4h18v2l-7 8v5l-4 2v-7L3 6z" />
+              </svg>
+              <span>Filter</span>
             </button>
           </div>
           <div id="notes-date-filter" hidden>
             <div class="notes-filter-heading">
-              <label
-                >Filter by<select id="notes-date-field">
-                  <option value="created">Created</option>
-                  <option value="edited">Edited</option>
-                </select></label
-              ><button type="button" id="clear-date-filter">Clear</button>
+              <label for="notes-date-field">Filter by</label>
+              <select id="notes-date-field">
+                <option value="created">Created</option>
+                <option value="edited">Edited</option>
+              </select>
+              <button type="button" id="clear-date-filter">Clear</button>
             </div>
             <div class="notes-date-range">
               <label
                 >From<input id="notes-date-from" type="datetime-local"></label
-              ><label
+              >
+              <label
                 >Through<input id="notes-date-to" type="datetime-local"></label
               >
             </div>
@@ -71,10 +121,26 @@
           <div role="group" id="note-list" aria-label="Notes"></div>
         </section>
         <aside class="detail-pane" id="detail-pane" aria-label="Note editor">
-          <div id="detail-empty" class="detail-empty">
-            Create a note to start writing.
-          </div>
-          <div id="detail-content" hidden>
+          <div id="detail-content">
+            <button
+              type="button"
+              id="back-to-notes"
+              aria-label="Back to notes"
+              data-mobile-back
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              Notes
+            </button>
             <div class="editor-box">
               <div
                 id="note-editor-actions"
@@ -84,6 +150,7 @@
               >
                 <button
                   id="add-to-tasks"
+                  class="editor-transfer"
                   type="button"
                   aria-label="Add to tasks"
                   title="Add to tasks"
@@ -99,6 +166,7 @@
                   >
                     <path d="m3 6 2 2 4-4M13 6h8M3 14l2 2 4-4m4 2h8M3 21h18" />
                   </svg>
+                  <span>Add to tasks</span>
                 </button><button
                   id="source-toggle"
                   type="button"
@@ -142,6 +210,27 @@
         </aside>
       </div>
     </main>
+    <div id="notes-menu" role="menu" popover="manual"></div>
+    <dialog id="folder-dialog" aria-labelledby="folder-dialog-title">
+      <form>
+        <h2 id="folder-dialog-title">New folder</h2>
+        <input
+          type="text"
+          aria-label="Folder name"
+          placeholder="Folder name"
+          maxlength="100"
+          autocomplete="off"
+          required
+        >
+        <p id="folder-dialog-hint" hidden>
+          All notes in this folder will move to Unfiled.
+        </p>
+        <div class="folder-dialog-actions">
+          <button type="button">Cancel</button>
+          <button type="submit">Create</button>
+        </div>
+      </form>
+    </dialog>
     <section
       id="time-prompt"
       class="time-prompt"

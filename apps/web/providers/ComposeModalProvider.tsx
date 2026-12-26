@@ -15,7 +15,10 @@ import { useModal } from "@/hooks/useModal";
 import { useAccounts } from "@/hooks/useAccounts";
 import { ComposeEmailFormLazy } from "@/app/(app)/[emailAccountId]/compose/ComposeEmailFormLazy";
 import type { ReplyingToEmail } from "@/app/(app)/[emailAccountId]/compose/ComposeEmailForm";
-import { useAccount } from "@/providers/EmailAccountProvider";
+import {
+  EmailAccountScopeProvider,
+  useAccount,
+} from "@/providers/EmailAccountProvider";
 import { deleteDraftAction } from "@/utils/actions/mail";
 import { getActiveMailClient } from "@/utils/mail-engine/active-client";
 import type { ReplyDraftMode } from "@/utils/mail-engine/reply-drafts";
@@ -69,15 +72,22 @@ export function ComposeModalProvider(props: { children: React.ReactNode }) {
     message: ReplyingToEmail;
   }>();
   const handledMailto = useRef<string | null>(null);
-  // A popped-out reply belongs to the account it was written from.
+  const isMailView = pathname.endsWith("/mail") || pathname.endsWith("/home");
+  const isAllAccountsMailView =
+    isMailView && searchParams.get("accountScope") !== "single";
+  const { data: accountsData } = useAccounts(isAllAccountsMailView);
+  // Portals sit outside the scoped thread reader. Carry its sender through
+  // pop-out and only resolve another mailbox from the user's own accounts.
+  const replyAccount =
+    isAllAccountsMailView && poppedOutReply
+      ? accountsData?.emailAccounts.find(
+          (account) => account.id === poppedOutReply.emailAccountId,
+        )
+      : undefined;
   const reply =
-    poppedOutReply?.emailAccountId === emailAccountId
+    poppedOutReply?.emailAccountId === emailAccountId || replyAccount
       ? poppedOutReply
       : undefined;
-  const isMailView = pathname.endsWith("/mail");
-  const isAllAccountsMailView =
-    isMailView && searchParams.get("accountScope") === "all";
-  const { data: accountsData } = useAccounts(isAllAccountsMailView);
   const isOpen = isModalOpen && (!poppedOutReply || Boolean(reply));
   const returnOpenReply = useCallback(() => {
     if (isOpen) reply?.onReturn?.();
@@ -260,19 +270,21 @@ export function ComposeModalProvider(props: { children: React.ReactNode }) {
               )}
             >
               {reply ? (
-                <ComposeEmailFormLazy
-                  key={`${reply.draftSessionId}:${composerKey}`}
-                  draftKeyMessageId={reply.draftKeyMessageId}
-                  draftMode={reply.draftMode}
-                  draftSessionId={reply.draftSessionId}
-                  layout="window"
-                  onClose={closeCompose}
-                  onDiscard={discardReply}
-                  onRestore={restoreCompose}
-                  onSuccess={closeCompose}
-                  providerDraftMessageId={reply.providerDraftMessageId}
-                  replyingToEmail={reply.replyingToEmail}
-                />
+                <EmailAccountScopeProvider emailAccount={replyAccount}>
+                  <ComposeEmailFormLazy
+                    key={`${reply.draftSessionId}:${composerKey}`}
+                    draftKeyMessageId={reply.draftKeyMessageId}
+                    draftMode={reply.draftMode}
+                    draftSessionId={reply.draftSessionId}
+                    layout="window"
+                    onClose={closeCompose}
+                    onDiscard={discardReply}
+                    onRestore={restoreCompose}
+                    onSuccess={closeCompose}
+                    providerDraftMessageId={reply.providerDraftMessageId}
+                    replyingToEmail={reply.replyingToEmail}
+                  />
+                </EmailAccountScopeProvider>
               ) : (
                 <ComposeEmailFormLazy
                   key={`${linkCompose?.id ?? "new"}:${composerKey}`}

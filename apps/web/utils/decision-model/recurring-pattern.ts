@@ -33,7 +33,7 @@ export async function decideRecurringPattern({
   if (candidateRules.length === 0) {
     return {
       matchedRule: null,
-      explanation: "No eligible rule was available for pattern matching.",
+      explanation: "No eligible automation was available for pattern matching.",
     };
   }
 
@@ -85,8 +85,8 @@ export async function decideRecurringPattern({
     return {
       matchedRule: null,
       explanation: bestMatch
-        ? `The strongest rule had ${Math.round(bestMatch.probability * 100)}% confidence, below the recurring-pattern threshold.`
-        : "No rule cleared the recurring-pattern confidence threshold.",
+        ? `The strongest automation had ${Math.round(bestMatch.probability * 100)}% confidence, below the recurring-pattern threshold.`
+        : "No automation cleared the recurring-pattern confidence threshold.",
     };
   }
 

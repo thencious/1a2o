@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import { useMailboxWindow } from "@inboxzero/mail-react/use-mailbox-window";
-import { AppAlertBanner } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useAccount } from "@/providers/EmailAccountProvider";
@@ -36,7 +36,7 @@ export const MailEngineConnectionBanner = memo(
     if (!enabled || !copy) return null;
 
     return (
-      <AppAlertBanner
+      <WorkspaceAlert
         id={`mail-engine:${emailAccountId}:${connection}`}
         variant={connection === "offline" ? "status" : "warning"}
         title={copy.title}

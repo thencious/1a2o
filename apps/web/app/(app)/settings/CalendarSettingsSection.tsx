@@ -45,7 +45,7 @@ export function CalendarSettingsSection({
         </label>
         <select
           id={selectId}
-          className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+          className="ui-field h-9 w-full"
           value={account.id}
           onChange={(event) => setSelected(event.target.value)}
         >

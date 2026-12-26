@@ -56,13 +56,6 @@ export function textArgument(trigger: string, input: string, allow = true) {
   const argument = input.slice(offset).trimStart();
   return argument && !allow ? null : argument;
 }
-export function canTakeArgument(rule: Workflow) {
-  const [action] = rule.actions;
-  return (
-    rule.actions.length > 1 ||
-    (action?.kind !== "contacts.extract" && action?.kind !== "calendars.invite")
-  );
-}
 export function matchTextRule(input: string, rules: Workflow[]) {
   if (!input.trim()) return null;
   for (const rule of rules) {
@@ -70,7 +63,6 @@ export function matchTextRule(input: string, rules: Workflow[]) {
     const argument = textArgument(rule.command, input, takesArgument(rule));
     if (argument === null) continue;
     const action = rule.actions[0];
-    if (argument && !canTakeArgument(rule)) return null;
     return { rule, action, argument };
   }
   return null;
@@ -165,7 +157,8 @@ export function matchHotkeyRule(key: string, rules: Workflow[]) {
 
 function reservedShortcut(key: string, domain: string) {
   if (!key) return "Use Ctrl, Alt or Meta with a key, or a function key.";
-  if (key === quickRuleKey) return `The rule launcher already uses ${key}.`;
+  if (key === quickRuleKey)
+    return `The automation launcher already uses ${key}.`;
   for (const binding of SHORTCUTS) {
     if (binding.scope !== "global" && binding.scope !== domain) continue;
     if (
@@ -208,10 +201,11 @@ export function activationConflict(rule: Workflow, rules: Workflow[]) {
   } else {
     if (trigger === "/" || trigger.startsWith("/ "))
       return "The AI command menu already uses /. Add text after the slash.";
-    for (const { command, description } of globalSlashCommands) {
-      if (textArgument(command, raw) !== null)
-        return `${command} is already used by Chat. ${description}.`;
-    }
+    if (rule.trigger.startsWith("mail."))
+      for (const { command, description } of globalSlashCommands) {
+        if (textArgument(command, raw) !== null)
+          return `${command} is already used by Chat. ${description}.`;
+      }
   }
   for (const r of rules) {
     if (

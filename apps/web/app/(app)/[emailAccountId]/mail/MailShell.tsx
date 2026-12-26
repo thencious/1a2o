@@ -16,6 +16,7 @@ import {
 } from "react";
 import { parseAsString, useQueryState, useQueryStates } from "nuqs";
 import { toast } from "sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ListToolbar } from "@/app/(app)/[emailAccountId]/mail/ListToolbar";
 import { getMailSearchFolders } from "@/app/(app)/[emailAccountId]/mail/outlook-folder-list";
 import {
@@ -61,7 +62,7 @@ import { MailProductFrame } from "@inboxzero/mail-ui/MailProductFrame";
 import { useMailAccountTheme } from "@/providers/MailAccountThemeProvider";
 import Link from "next/link";
 import { getAccountRecoveryAction } from "@/utils/error-messages/recovery-action";
-import { AppAlertBanner, AppBannerOutlet } from "@/app/(app)/AppAlertBanner";
+import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { MailEngineConnectionBanner } from "@/utils/mail-engine/MailEngineConnectionBanner";
 import { useThreadSelection } from "@/app/(app)/[emailAccountId]/mail/use-thread-selection";
 import {
@@ -99,7 +100,7 @@ import { useDisplayedEmail } from "@/hooks/useDisplayedEmail";
 import { useLabels } from "@/hooks/useLabels";
 import { useFolders } from "@/hooks/useFolders";
 import { useMailSettings } from "@/hooks/useMailSettings";
-import { useAccounts } from "@/hooks/useAccounts";
+import { combinedMailAccounts, useAccounts } from "@/hooks/useAccounts";
 import { useThread } from "@/hooks/useThread";
 import { useShortcuts } from "@/lib/shortcuts/useShortcuts";
 import type { ShortcutHandlers } from "@/lib/shortcuts/registry";
@@ -217,23 +218,13 @@ export function MailShell() {
     [isAllAccounts, setOpenThreadQuery],
   );
   const combinedAccounts = useMemo(
-    () =>
-      (accountsData?.emailAccounts ?? [])
-        .filter(
-          (emailAccount) =>
-            emailAccount.includeInAllAccounts &&
-            emailAccount.account.disconnectedAt === null,
-        )
-        .map(({ id, email, name, image }) => ({
-          id,
-          email,
-          name,
-          image,
-        })),
+    () => combinedMailAccounts(accountsData?.emailAccounts),
     [accountsData?.emailAccounts],
   );
+  // Temporarily collapse the reader on narrow screens without writing a desktop preference.
+  const isMobile = useIsMobile();
   const layout: MailLayoutMode =
-    settings?.layout === MailLayout.SPLIT ? "split" : "list";
+    !isMobile && settings?.layout === MailLayout.SPLIT ? "split" : "list";
   const expandedPreview = settings?.expandedPreview ?? false;
 
   // Written through the SWR cache rather than mirrored in local state, so the
@@ -272,13 +263,12 @@ export function MailShell() {
     [emailAccountId, mutateSettings, settings],
   );
 
-  const toggleLayout = useCallback(
-    () =>
-      updatePreferences({
-        layout: layout === "split" ? MailLayout.LIST : MailLayout.SPLIT,
-      }),
-    [layout, updatePreferences],
-  );
+  const toggleLayout = useCallback(() => {
+    if (isMobile) return;
+    updatePreferences({
+      layout: layout === "split" ? MailLayout.LIST : MailLayout.SPLIT,
+    });
+  }, [isMobile, layout, updatePreferences]);
 
   const togglePreview = useCallback(
     () => updatePreferences({ expandedPreview: !expandedPreview }),
@@ -471,7 +461,7 @@ export function MailShell() {
     threads: remoteThreads,
     isLoading,
     error,
-    hasMore,
+    nextPage,
     isLoadingMore,
     loadMore,
     refetch: refetchThreadList,
@@ -1581,9 +1571,6 @@ export function MailShell() {
         activeLabelId={scopeLabelId}
         activeFolderId={scopeFolderId}
         isAllAccounts={isAllAccounts}
-        isDesktopApp={isDesktopApp}
-        onSelectAccount={selectAccount}
-        onSelectAllAccounts={selectAllAccounts}
         onMailboxItemDeleted={onMailboxItemDeleted}
         onNavigate={discardSearchDraft}
         isMobileNavOpen={isMailNavOpen}
@@ -1591,13 +1578,12 @@ export function MailShell() {
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <AppBannerOutlet />
         {isAllAccounts ? (
           combinedAccounts.map(({ id, email }) => {
             const state = combinedThreadState.accountConnections?.[id];
             if (state === "blocked_auth")
               return (
-                <AppAlertBanner
+                <WorkspaceAlert
                   key={id}
                   id={`mail-engine:${id}:blocked_auth`}
                   variant="warning"
@@ -1630,6 +1616,10 @@ export function MailShell() {
           {showList && (
             <MailListPanel layout={layout}>
               <ListToolbar
+                isDesktopApp={isDesktopApp}
+                isAllAccounts={isAllAccounts}
+                onSelectAccount={selectAccount}
+                onSelectAllAccounts={selectAllAccounts}
                 onOpenMailNav={() => setIsMailNavOpen(true)}
                 layout={layout}
                 searchQuery={searchParam ?? ""}
@@ -1726,7 +1716,7 @@ export function MailShell() {
                       onOpenThread={openAt}
                       onToggleSelect={selection.toggle}
                       onSelectRangeTo={selection.selectRangeTo}
-                      showLoadMore={!noTagsSelected && hasMore}
+                      nextPage={searchSettled && !noTagsSelected && nextPage}
                       isLoadingMore={isLoadingMore}
                       onLoadMore={loadMore}
                       showSentOpenStatus={
@@ -1853,7 +1843,7 @@ function OfflineMailboxWarning({
   }, []);
   if (cached && !sustained) return null;
   return (
-    <AppAlertBanner
+    <WorkspaceAlert
       id={`mail-engine:${id}:offline`}
       variant="warning"
       title={`Waiting to sync ${email}`}

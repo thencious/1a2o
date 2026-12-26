@@ -38,12 +38,20 @@ export type AgentTask = {
   default_due: number | null;
 };
 export type AgentsState = {
+  names?: Record<string, string>;
   panels: AgentPanel[];
   tasks: AgentTask[];
   schedulerError?: string;
 };
 export type AgentsMetadata = {
-  chats: { id: string; title: string; cwd: string; model: string }[];
+  chats: {
+    id: string;
+    title: string;
+    cwd: string;
+    model: string;
+    effort?: string;
+    lastEndedAt?: number;
+  }[];
   levels: Record<string, string[]>;
   defaultEfforts?: Record<string, string>;
   reset: { resets_at: number; send_at: number; used_percent: number } | null;

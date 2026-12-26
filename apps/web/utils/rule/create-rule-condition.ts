@@ -54,7 +54,7 @@ export function toCreateOrUpdateRuleCondition({
     };
   }
 
-  throw new Error("A rule must include at least one condition");
+  throw new Error("An automation must include at least one condition");
 }
 
 function valueOrNull(value?: string | null) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { ViewSwitcher } from "@/components/workspace/ViewSwitcher";
 import {
   Check,
   ChevronDown,
@@ -156,30 +157,35 @@ function TimingForm({
       }}
       noValidate
     >
-      <div className={styles.switcher} role="group" aria-label="Timing">
-        <button
-          type="button"
-          aria-pressed={!flexible}
-          onClick={() => {
-            setFlexible(false);
-            setError("");
-          }}
-        >
-          <Clock3 />
-          Delay
-        </button>
-        <button
-          type="button"
-          aria-pressed={flexible}
-          onClick={() => {
-            setFlexible(true);
-            setError("");
-          }}
-        >
-          <Moon />
-          Non-urgent
-        </button>
-      </div>
+      <ViewSwitcher
+        className={styles.switcher}
+        label="Timing"
+        value={flexible}
+        onChange={(next) => {
+          setFlexible(next);
+          setError("");
+        }}
+        options={[
+          {
+            value: false,
+            label: (
+              <>
+                <Clock3 />
+                Delay
+              </>
+            ),
+          },
+          {
+            value: true,
+            label: (
+              <>
+                <Moon />
+                Non-urgent
+              </>
+            ),
+          },
+        ]}
+      />
       {flexible ? (
         <>
           <NumberField
@@ -524,6 +530,13 @@ export function OptionsPanel({
   return (
     <PopoverContent
       data-theme="settings"
+      data-agent-options=""
+      onOpenAutoFocus={(event) => {
+        // Keyboard activation leaves focus on the trigger. Pointer clicks
+        // should keep the caret in the current input.
+        if (!document.activeElement?.matches('button[aria-expanded="true"]'))
+          event.preventDefault();
+      }}
       aria-label={title}
       className={styles.popover}
       align={align}

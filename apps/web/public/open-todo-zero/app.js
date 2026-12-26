@@ -71,7 +71,7 @@
     storageOk = true;
   try {
     const raw = localStorage.getItem(key);
-    if (raw === null) tasks = starter;
+    if (raw === null) tasks = window.InboxTodoHost ? [] : starter;
     else {
       const data = JSON.parse(raw);
       if (
@@ -120,44 +120,38 @@
     if (!Number.isFinite(task.estimatedSeconds) || task.estimatedSeconds < 60)
       task.estimatedSeconds = null;
   }
-  function effectivePriority(task, time = Date.now()) {
+  function effectivePriority(task) {
     if (task.completedAt) return "completed";
     if (task.priority === "urgent") return "urgent";
-    const override = task.rulePolicy?.urgentHours;
-    if (
-      (override !== undefined ||
-        !window.InboxTodoHost ||
-        InboxTodoHost.policy().urgentEnabled) &&
-      Number.isFinite(task.deadline?.at) &&
-      task.deadline.at - time <=
-        (override ?? window.InboxTodoHost?.policy().urgentHours ?? 12) *
-          3_600_000 +
-          (task.estimatedSeconds || 0) * 1000
-    )
-      return "urgent";
+    const urgent = window.InboxTodoHost?.signals?.().some(
+      (signal) =>
+        signal.kind === "urgent" &&
+        signal.taskId === task.id &&
+        signal.due === (task.deadline?.at ?? null) &&
+        (signal.estimate === undefined ||
+          signal.estimate === (Number(task.estimatedSeconds) || 0)),
+    );
+    if (urgent) return "urgent";
     return task.priority;
   }
-  function taskSection(task, time = Date.now()) {
-    if (task.completedAt) return "completed";
-    if (Number.isFinite(task.deadline?.at) && task.deadline.at < time)
-      return "overdue";
-    return effectivePriority(task, time);
-  }
+  const sectionLabels = {
+    urgent: "Urgent",
+    important: "Important",
+    unimportant: "Unimportant",
+    completed: "Completed",
+  };
+  const sections = Object.keys(sectionLabels);
   function compareTasks(a, b) {
-    const ranks = {
-      overdue: 0,
-      urgent: 1,
-      important: 2,
-      unimportant: 3,
-      completed: 4,
-    };
     return (
-      ranks[taskSection(a)] - ranks[taskSection(b)] ||
+      sections.indexOf(effectivePriority(a)) -
+        sections.indexOf(effectivePriority(b)) ||
       a.order - b.order ||
       (b.completedAt || 0) - (a.completedAt || 0)
     );
   }
-  const mobile = matchMedia("(max-width: 720px)");
+  const mobile = matchMedia(
+    "(max-width: 720px), (pointer: coarse) and (max-width: 1023px) and (max-height: 520px)",
+  );
   const firstTask = mobile.matches ? null : [...tasks].sort(compareTasks)[0];
   let selected = firstTask?.id || null;
   for (const task of tasks) {
@@ -166,10 +160,10 @@
     if (task.aiState === "pending") {
       task.aiState = "error";
       task.aiError =
-        "Previous AI request was interrupted. Click Retry AI to try again.";
+        "Previous AI request was interrupted. Click Update task to try again.";
     }
   }
-  let filter = "all",
+  let filter = "active",
     query = "",
     loadingEditor = false,
     groupSignature = "",
@@ -189,7 +183,9 @@
     if (loadingEditor) return;
     const task = current();
     if (!task) return;
+    const hadContext = !!task.notes?.trim();
     task.notes = editor.getMarkdown();
+    if (hadContext !== !!task.notes.trim()) updateAIButton();
     save();
     updateWordCount();
     updateRow(task);
@@ -198,10 +194,10 @@
     return tasks.find((t) => t.id === selected);
   }
   function save() {
-    if (window.StillCloud) StillCloud.save(tasks);
-    window.InboxTodoHost?.save(tasks);
     try {
       if (!storageOk) throw new Error("Storage unavailable");
+      if (window.StillCloud) StillCloud.save(tasks);
+      window.InboxTodoHost?.save(tasks);
       localStorage.setItem(key, JSON.stringify(tasks));
       $("storage-status").innerHTML = "<span></span>Saved on this device";
     } catch {
@@ -210,14 +206,17 @@
         "Not saved · browser storage unavailable";
     }
   }
-  function visible() {
-    return tasks
-      .filter(
-        (t) =>
-          (filter === "completed" ? !!t.completedAt : !t.completedAt) &&
-          (!query || `${t.title} ${t.notes}`.toLowerCase().includes(query)),
-      )
-      .sort(compareTasks);
+  function taskViews() {
+    const views = { active: [], completed: [] };
+    for (const task of tasks) {
+      if (query && !`${task.title} ${task.notes}`.toLowerCase().includes(query))
+        continue;
+      views[task.completedAt ? "completed" : "active"].push(task);
+    }
+    return views;
+  }
+  function visible(views = taskViews()) {
+    return views[filter].sort(compareTasks);
   }
   function topOrder(done, exclude) {
     return (
@@ -237,9 +236,10 @@
     const id = escapeHtml(task.id),
       button = (part) =>
         `<button type="button" class="due-part due-${part}" data-due-part="${part}" data-due-task="${id}" aria-label="Edit deadline ${part}"></button>`;
-    return `<div class="row-deadline" data-row-deadline="${id}"><div class="row-deadline-parts"><span class="due-label">Due</span>${button("date")}<span class="row-clock-parts">${button("hour")}<span class="time-separator">:</span>${button("minute")}<span class="time-separator">:</span>${button("second")}</span></div><time class="task-countdown" data-countdown="${id}"${!task.deadline ? " hidden" : ""}></time></div>`;
+    return `<div class="row-deadline" data-row-deadline="${id}"><div class="row-deadline-parts"><span class="due-label">Due</span>${button("date")}<span class="row-clock-parts">${button("hour")}<span class="time-separator">:</span>${button("minute")}</span></div><time class="task-countdown" data-countdown="${id}"${!task.deadline ? " hidden" : ""}></time></div>`;
   }
   function updateRow(task) {
+    if (task.id === selected) $("detail-title").title = task.title;
     const wrap = [...document.querySelectorAll(".task-wrap")].find(
       (w) => w.dataset.id === task.id,
     );
@@ -259,6 +259,13 @@
     }
   }
   function renderList() {
+    // Each section scrolls independently. A background change to one task
+    // must not jump the other sections back to the beginning.
+    const positions = new Map();
+    for (const section of $("task-list").querySelectorAll("[data-priority]")) {
+      const top = section.querySelector(".priority-tasks")?.scrollTop;
+      if (top) positions.set(section.dataset.priority, top);
+    }
     // Keep the one editor instance alive while task rows are rebuilt.
     const focusedEditor = $("editor-mount").contains(document.activeElement),
       selection = focusedEditor ? editor.getSelection() : null;
@@ -286,29 +293,15 @@
     if (focusedNew)
       newTaskDrafts[focusedNew.priority] = document.activeElement.value;
     renderingRows = true;
-    const list = visible();
+    const views = taskViews();
+    const list = visible(views);
     if (selected && !list.some((t) => t.id === selected)) selected = null;
-    const labels = {
-      overdue: "Overdue",
-      urgent: "Urgent",
-      important: "Important",
-      unimportant: "Unimportant",
-      completed: "Completed",
-    };
     $("task-list").dataset.filter = filter;
-    $("task-list").innerHTML = [
-      "overdue",
-      "urgent",
-      "important",
-      "unimportant",
-      "completed",
-    ]
+    $("task-list").innerHTML = sections
       .map((priority) => {
-        const items = list.filter((t) => taskSection(t) === priority);
+        const items = list.filter((t) => effectivePriority(t) === priority);
         if (
-          (priority === "overdue" ||
-            priority === "urgent" ||
-            priority === "completed") &&
+          (priority === "urgent" || priority === "completed") &&
           !items.length
         )
           return "";
@@ -317,20 +310,28 @@
           priority === "important" || priority === "unimportant"
             ? `<form class="section-add-form" data-task-form="${priority}" autocomplete="off"><span class="add-plus">+</span><input class="section-new-task" data-new-priority="${priority}" maxlength="250" enterkeyhint="done" value="${escapeHtml(newTaskDrafts[priority])}" placeholder="Add a task…" aria-label="New ${priority} task"><button type="submit" class="add-key" aria-label="Confirm ${priority} task" title="Confirm task (Enter)">↵</button></form>`
             : "";
-        return `<section class="priority-section priority-${priority}" data-priority="${priority}" aria-label="${labels[priority]} tasks"><div class="priority-heading"><span>${labels[priority]} <span class="section-count">${items.length}</span></span>${addForm}</div><div class="priority-tasks">${items.map((task) => `<div class="task-wrap" data-id="${escapeHtml(task.id)}">${rowMarkup(task)}</div>`).join("") || `<div class="list-empty">${query ? "No matching tasks." : "No tasks."}</div>`}</div></section>`;
+        return `<section class="priority-section priority-${priority}" data-priority="${priority}" aria-label="${sectionLabels[priority]} tasks"><div class="priority-heading"><span>${sectionLabels[priority]} <span class="section-count">${items.length}</span></span>${addForm}</div><div class="priority-tasks">${items.map((task) => `<div class="task-wrap" data-id="${escapeHtml(task.id)}">${rowMarkup(task)}</div>`).join("") || `<div class="list-empty">${query ? "No matching tasks." : "No tasks."}</div>`}</div></section>`;
       })
       .join("");
     if (!list.length && filter === "completed")
       $("task-list").innerHTML =
         '<div class="list-empty">No completed tasks.</div>';
     document.querySelectorAll(".filter").forEach((b) => {
-      const on = b.dataset.filter === filter;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-pressed", on);
+      const view = b.dataset.filter;
+      b.setAttribute("aria-pressed", String(view === filter));
+      $(`${view}-count`).textContent = views[view].length;
     });
     positionDetail();
-    updateCountdowns();
-    groupSignature = tasks.map((t) => `${t.id}:${taskSection(t)}`).join("|");
+    refreshDeadlineRows();
+    for (const [priority, top] of positions) {
+      const rows = $("task-list").querySelector(
+        `[data-priority="${priority}"] .priority-tasks`,
+      );
+      if (rows) rows.scrollTop = top;
+    }
+    groupSignature = tasks
+      .map((t) => `${t.id}:${effectivePriority(t)}`)
+      .join("|");
     if (focusedEditor && selected) {
       editor.focus();
       if (selection) editor.setSelection(...selection);
@@ -360,31 +361,61 @@
     const open = mobile.matches && show && !!current();
     $("detail-pane").classList.toggle("mobile-open", open);
     $("task-list").closest(".task-pane").inert = open;
-    if (
-      $("deadline-dialog").open &&
-      $("deadline-dialog").dataset.task !== selected
-    )
-      $("deadline-dialog").close();
+    for (const dialog of document.querySelectorAll(".timing-dialog[open]"))
+      if (dialog.dataset.task !== selected) dialog.close();
   }
   $("back-to-tasks").addEventListener("click", () => {
     const id = selected;
     closeDetail();
     focusTask(id);
   });
-  window.addEventListener("onea2o-task-timing", (event) => {
-    if (!tasks.some((task) => task.id === event.detail?.taskId)) return;
-    selected = event.detail.taskId;
-    renderList();
-    showTask();
-    positionDetail(true);
-    openDeadlinePicker();
+  let requestedTask = null;
+  window.addEventListener("onea2o-task-timing", ({ detail }) => {
+    requestedTask = null;
+    if (
+      detail.control === "create" &&
+      !tasks.some((task) => task.id === detail.taskId)
+    ) {
+      createTask("important", detail.title, false, detail.taskId);
+      positionDetail(true);
+      return;
+    }
+    requestedTask = detail;
+    revealRequestedTask();
   });
+  function revealRequestedTask() {
+    if (!requestedTask) return false;
+    const task = tasks.find((item) => item.id === requestedTask.taskId);
+    if (!task) return false;
+    const { control } = requestedTask;
+    requestedTask = null;
+    const changed =
+      selected !== task.id ||
+      document.documentElement.dataset.editorItem !== task.id;
+    selected = task.id;
+    if (!visible().includes(task)) {
+      filter = task.completedAt ? "completed" : "active";
+      query = "";
+      $("search").value = "";
+    }
+    renderList();
+    if (changed) showTask();
+    positionDetail(true);
+    if (control === "timing") openDeadlinePicker();
+    else
+      document
+        .querySelector(`[data-task-id="${CSS.escape(selected)}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+    return true;
+  }
   function showTask() {
     const task = current();
+    document.documentElement.dataset.editorItem = task?.id ?? "";
     $("detail-content").hidden = !task;
     $("detail-empty").hidden = !!task;
     if (!task) return;
     $("detail-title").value = task.title;
+    $("detail-title").title = task.title;
     updateTaskMeta();
     updateAIButton();
     $("detail-status").checked = !!task.completedAt;
@@ -416,7 +447,6 @@
       updateTaskMeta();
       updateAIButton();
     } else if (!selected) showTask();
-    StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
   }
   function closeDetail() {
@@ -476,23 +506,11 @@
       !!task.completedAt !== !!target.completedAt
     )
       return false;
-    const section = taskSection(target);
-    if ((section === "overdue") !== (taskSection(task) === "overdue"))
-      return false;
-    const priority = effectivePriority(target);
-    if (
-      !task.completedAt &&
-      effectivePriority(task) !== priority &&
-      section !== "overdue"
-    )
-      assignPriority(task, priority);
+    const section = effectivePriority(target);
+    if (!task.completedAt && effectivePriority(task) !== section)
+      assignPriority(task, section);
     const group = tasks
-      .filter(
-        (t) =>
-          taskSection(t) === section &&
-          !!t.completedAt === !!task.completedAt &&
-          t.id !== id,
-      )
+      .filter((t) => effectivePriority(t) === section && t.id !== id)
       .sort(compareTasks);
     group.splice(
       group.findIndex((t) => t.id === targetId) + (after ? 1 : 0),
@@ -530,8 +548,7 @@
       from &&
       !row &&
       section?.dataset.priority &&
-      section.dataset.priority !== "completed" &&
-      section.dataset.priority !== "overdue"
+      section.dataset.priority !== "completed"
     ) {
       section.classList.add("drop-zone");
       drop = { priority: section.dataset.priority };
@@ -830,15 +847,17 @@
     const input = form.querySelector("input");
     createTask(form.dataset.taskForm, input.value, true);
   });
-  function createTask(priority, value, focusAfter) {
+  function createTask(priority, value, focusAfter, requestedId) {
     const title = value.trim();
     if (!title) return;
     if (!["important", "unimportant"].includes(priority)) return;
-    newTaskDrafts[priority] = "";
-    const input = document.querySelector(`[data-new-priority="${priority}"]`);
-    if (input) input.value = "";
+    if (!requestedId) {
+      newTaskDrafts[priority] = "";
+      const input = document.querySelector(`[data-new-priority="${priority}"]`);
+      if (input) input.value = "";
+    }
     const task = {
-      id: crypto.randomUUID(),
+      id: requestedId ?? crypto.randomUUID(),
       title,
       confirmedTitle: title,
       confirmedAt: Date.now(),
@@ -851,7 +870,7 @@
     redoDeletionHistory.length = 0;
     tasks.unshift(task);
     selected = task.id;
-    filter = "all";
+    filter = "active";
     query = "";
     $("search").value = "";
     save();
@@ -863,7 +882,7 @@
   function focusNewTask(priority = "important") {
     let input = document.querySelector(`[data-new-priority="${priority}"]`);
     if (!input) {
-      filter = "all";
+      filter = "active";
       renderList();
       input = document.querySelector(`[data-new-priority="${priority}"]`);
     }
@@ -887,6 +906,7 @@
   });
   window.addEventListener("zenro-tasks-merge", (event) => {
     tasks = event.detail;
+    if (revealRequestedTask()) return;
     renderList();
     if (!current()) {
       selected = mobile.matches ? null : tasks[0]?.id || null;
@@ -905,7 +925,14 @@
       editor.focus();
     }
   });
-  $("detail-status").addEventListener("click", () => toggleComplete(selected));
+  $("detail-status").addEventListener("click", () => {
+    toggleComplete(selected);
+    if (document.documentElement.hasAttribute("data-home-editor"))
+      parent.postMessage(
+        { channel: "inbox-todo", type: "back" },
+        location.origin,
+      );
+  });
 
   $("update-ai").addEventListener("click", () => {
     if (!StillOpenRouter.isConnected()) {
@@ -918,6 +945,35 @@
     const task = current();
     if (task) moveIntoPriority(task.id, $("priority").value);
   });
+  $("edit-estimate").addEventListener("click", () => {
+    const task = current();
+    if (!task) return;
+    const dialog = $("estimate-dialog");
+    dialog.dataset.task = task.id;
+    const seconds = task.estimatedSeconds;
+    setEstimateFields(Math.ceil((seconds || 0) / 60));
+    $("estimate-clear").hidden = !seconds;
+    dialog.showModal();
+    const field = seconds >= 3600 ? $("estimate-hours") : $("estimate-minutes");
+    field.focus();
+    field.select();
+  });
+  $("estimate-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveEstimate();
+  });
+  $("estimate-form").addEventListener("input", () => {
+    $("estimate-feedback").textContent = "";
+  });
+  $("estimate-cancel").addEventListener("click", () =>
+    $("estimate-dialog").close(),
+  );
+  $("estimate-clear").addEventListener("click", () => saveEstimate(true));
+  for (const button of $("estimate-form").querySelectorAll("[data-minutes]")) {
+    button.addEventListener("click", () =>
+      setEstimateFields(Number(button.dataset.minutes)),
+    );
+  }
   $("edit-deadline").addEventListener("click", openDeadlinePicker);
   $("deadline-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -976,15 +1032,16 @@
     analysisQueue.delete(task.id);
     requestedHashes.delete(task.id);
     const remaining = visible();
-    selected = mobile.matches
-      ? null
-      : remaining[Math.min(index, remaining.length - 1)]?.id || null;
+    selected =
+      mobile.matches ||
+      document.documentElement.hasAttribute("data-home-editor")
+        ? null
+        : remaining[Math.min(index, remaining.length - 1)]?.id || null;
     save();
     renderList();
     showTask();
     if (selected) focusTask(selected);
     else $("task-list").focus();
-    StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
     $("toast-message").textContent = "Task deleted";
     $("undo").hidden = false;
@@ -996,7 +1053,7 @@
     redoDeletionHistory.push(entry);
     tasks.splice(Math.min(entry.index, tasks.length), 0, entry.task);
     selected = entry.task.id;
-    filter = entry.task.completedAt ? "completed" : "all";
+    filter = entry.task.completedAt ? "completed" : "active";
     query = "";
     $("search").value = "";
     save();
@@ -1004,7 +1061,6 @@
     showTask();
     focusTask(selected);
     $("toast").hidden = true;
-    StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
   }
   $("delete-task").addEventListener("click", deleteSelected);
@@ -1013,8 +1069,15 @@
     $("toast").hidden = true;
   });
   document.addEventListener("keydown", (e) => {
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open], :popover-open")) return;
     if (e.key === "Escape" && !e.defaultPrevented) {
+      if (document.documentElement.hasAttribute("data-home-editor")) {
+        parent.postMessage(
+          { channel: "inbox-todo", type: "back" },
+          location.origin,
+        );
+        return;
+      }
       closeDetail();
       return;
     }
@@ -1119,18 +1182,21 @@
   function updateTaskMeta() {
     const task = current();
     if (!task) return;
-    $("priority").value = task.completedAt
-      ? task.priority
-      : effectivePriority(task);
-    $("priority").title =
-      $("priority").value !== task.priority
+    const priority = $("priority");
+    priority.value = task.completedAt ? task.priority : effectivePriority(task);
+    priority.title =
+      priority.value !== task.priority
         ? "Automatically marked urgent because of the deadline"
-        : "Task priority";
-    $("estimate-label").parentElement.hidden = !task.estimatedSeconds;
-    $("estimate-label").textContent = task.estimatedSeconds
-      ? `~${formatEstimate(task.estimatedSeconds)}`
-      : "";
-    updateDeadlineSummary();
+        : `Task priority · ${sectionLabels[priority.value]}`;
+    const estimate = formatEstimate(task.estimatedSeconds);
+    $("estimate-label").textContent = estimate || "Set estimate";
+    $("edit-estimate").setAttribute(
+      "aria-label",
+      estimate
+        ? `Edit estimated work time, ${estimate}`
+        : "Set estimated work time",
+    );
+    updateDeadlineSummary(task);
   }
   function deadlineText(date, today) {
     const sameDay = (other) => date.toDateString() === other.toDateString();
@@ -1148,39 +1214,47 @@
                 ? "numeric"
                 : undefined,
           });
-    if (
-      date.getHours() === 23 &&
-      date.getMinutes() === 59 &&
-      date.getSeconds() === 59
-    )
-      return day;
-    const time = date.toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-      second: date.getSeconds() ? "2-digit" : undefined,
-    });
-    return `${day}, ${time}`;
+    return fullDeadlineText(date, day);
   }
-  // The countdown ticks every second. Only reformat the selected date when its label changes.
+  function fullDeadlineText(date, day = date.toLocaleDateString()) {
+    return `${day} ${StillDeadlines.localString(date).slice(11, 16)}`;
+  }
   let lastDeadlineKey;
-  function updateDeadlineSummary() {
-    const task = current();
+  function updateDeadlineSummary(task, clock = Date.now()) {
     if (!task) return;
-    const date = task.deadline ? new Date(task.deadline.at) : null;
-    const today = new Date(Date.now());
-    const overdue = !task.completedAt && date && date < today;
-    const key = `${task.deadline?.at}:${today.toDateString()}:${today.getTimezoneOffset()}:${overdue}`;
+    const at = task.deadline?.at;
+    const hasDeadline = Number.isFinite(at);
+    const reference = task.completedAt || clock;
+    const late = hasDeadline && at < reference;
+    const overdue = late && !task.completedAt;
+    const countdown = $("deadline-countdown");
+    const duration = hasDeadline ? StillDeadlines.format(at, reference) : "—";
+    if (countdown.textContent !== duration) countdown.textContent = duration;
+
+    // The duration changes every second. Only relabel the date and controls
+    // when their meaning changes, including at local midnight and completion.
+    const today = new Date(clock);
+    const key = `${at}:${today.toDateString()}:${today.getTimezoneOffset()}:${task.completedAt}:${late}`;
     if (key === lastDeadlineKey) return;
     lastDeadlineKey = key;
+    let caption = "Time left";
+    if (overdue) caption = "Overdue by";
+    else if (task.completedAt && hasDeadline) {
+      caption = late ? "Late by" : "Early by";
+      if (at === reference) caption = "On time";
+    }
+    countdown.setAttribute("aria-label", caption);
+    $("countdown-field").title = caption;
+    $("countdown-field").classList.toggle("overdue", overdue);
+    const date = hasDeadline ? new Date(at) : null;
     const button = $("edit-deadline");
     $("deadline-label").textContent = date
       ? deadlineText(date, today)
       : "Set due date";
     button.title = date
-      ? `${overdue ? "Overdue" : "Due"} ${date.toLocaleString()}`
+      ? `${overdue ? "Overdue" : "Due"} ${fullDeadlineText(date)}`
       : "Set due date";
     button.setAttribute("aria-label", button.title);
-    button.classList.toggle("is-overdue", !!overdue);
   }
   function findDueButton(id, part) {
     return [...document.querySelectorAll("[data-due-part]")].find(
@@ -1210,7 +1284,7 @@
     if (part !== "date") input.select();
   }
   function startRowDeadlineEdit(id, part) {
-    if (!["date", "hour", "minute", "second"].includes(part)) return;
+    if (!["date", "hour", "minute"].includes(part)) return;
     if (rowDeadlineEdit) {
       if (rowDeadlineEdit.id === id && rowDeadlineEdit.part === part) {
         document.querySelector("[data-due-edit]")?.focus();
@@ -1231,7 +1305,6 @@
       date: StillDeadlines.localString(date).slice(0, 10),
       hour: String(date.getHours()).padStart(2, "0"),
       minute: String(date.getMinutes()).padStart(2, "0"),
-      second: String(date.getSeconds()).padStart(2, "0"),
     };
     renderRowDeadlineInput(id, part, values[part]);
     if (part === "date") {
@@ -1257,12 +1330,12 @@
     if (commit) {
       if (state.part === "date" && input.value === "") parsed = null;
       else {
-        const base = task.deadline ? new Date(task.deadline.at) : new Date();
-        if (!task.deadline) base.setHours(23, 59, 59, 0);
-        const local = StillDeadlines.localString(base);
-        let value;
-        if (state.part === "date") value = `${input.value}T${local.slice(11)}`;
-        else {
+        const local = task.deadline
+          ? StillDeadlines.localString(new Date(task.deadline.at))
+          : null;
+        if (state.part === "date") {
+          parsed = editedDeadline(task, input.value, local?.slice(11, 16));
+        } else {
           const number = Number(input.value),
             max = state.part === "hour" ? 23 : 59;
           if (!/^\d{1,2}$/.test(input.value) || number < 0 || number > max) {
@@ -1271,13 +1344,10 @@
             input.select();
             return false;
           }
-          const time = local.slice(11).split(":");
-          time[{ hour: 0, minute: 1, second: 2 }[state.part]] = String(
-            number,
-          ).padStart(2, "0");
-          value = `${local.slice(0, 10)}T${time.join(":")}`;
+          const time = local.slice(11, 16).split(":");
+          time[state.part === "hour" ? 0 : 1] = String(number).padStart(2, "0");
+          parsed = editedDeadline(task, local.slice(0, 10), time.join(":"));
         }
-        parsed = StillDeadlines.localDate(value);
         if (!parsed) {
           showMessage("Choose a valid local date and time.");
           input.focus();
@@ -1298,11 +1368,21 @@
         : !!parsed);
     if (changed) {
       setManualDeadline(task, parsed);
-      finishDeadlineChange();
-    } else updateCountdowns();
+      finishTimingChange();
+    } else refreshDeadlineRows();
     if (focus)
       findDueButton(state.id, state.part)?.focus({ preventScroll: true });
     return true;
+  }
+  function editedDeadline(task, day, time) {
+    const previous = task.deadline ? new Date(task.deadline.at) : null;
+    const local = previous && StillDeadlines.localString(previous);
+    // A minute-only control must not silently round an existing reminder.
+    if (local && `${day}T${time}` === local.slice(0, 16)) return previous;
+    let seconds = "00";
+    if (local && time === local.slice(11, 16)) seconds = local.slice(17);
+    else if (!time || (!previous && time === "23:59")) seconds = "59";
+    return StillDeadlines.localDate(`${day}T${time || "23:59"}:${seconds}`);
   }
   function setManualDeadline(task, date) {
     task.deadlineOverride = true;
@@ -1321,6 +1401,33 @@
         }
       : null;
   }
+  function setEstimateFields(minutes) {
+    $("estimate-hours").value = Math.floor(minutes / 60);
+    $("estimate-minutes").value = minutes % 60;
+    $("estimate-feedback").textContent = "";
+  }
+  function saveEstimate(clear = false) {
+    const task = current();
+    const dialog = $("estimate-dialog");
+    if (!task || dialog.dataset.task !== task.id) return;
+    const minutes =
+      Number($("estimate-hours").value) * 60 +
+      Number($("estimate-minutes").value);
+    if (
+      !clear &&
+      (!Number.isInteger(minutes) || minutes < 1 || minutes > 720 * 60)
+    ) {
+      $("estimate-feedback").textContent =
+        "Enter a duration from 1 minute to 720 hours.";
+      return;
+    }
+    dialog.close();
+    if (!clear && Math.ceil(task.estimatedSeconds / 60) === minutes) return;
+    task.estimatedSeconds = clear ? null : minutes * 60;
+    task.estimateEditedAt = Date.now();
+    task.alerted = null;
+    finishTimingChange();
+  }
   function openDeadlinePicker() {
     const task = current();
     if (!task) return;
@@ -1330,7 +1437,7 @@
       new Date(task.deadline?.at ?? Date.now()),
     );
     $("due-date").value = local.slice(0, 10);
-    $("due-time").value = task.deadline ? local.slice(11, 19) : "23:59:59";
+    $("due-time").value = task.deadline ? local.slice(11, 16) : "23:59";
     $("deadline-clear").hidden = !task.deadline;
     $("deadline-feedback").textContent = "";
     dialog.showModal();
@@ -1341,10 +1448,7 @@
     if (!task || dialog.dataset.task !== task.id) return;
     let date = null;
     if (!clear) {
-      const time = $("due-time").value || "23:59:59";
-      date = StillDeadlines.localDate(
-        `${$("due-date").value}T${time}${time.length === 5 ? ":00" : ""}`,
-      );
+      date = editedDeadline(task, $("due-date").value, $("due-time").value);
       if (!date) {
         $("deadline-feedback").textContent =
           "Choose a valid local date and time.";
@@ -1354,21 +1458,24 @@
     dialog.close();
     if (date && date.getTime() === task.deadline?.at) return;
     setManualDeadline(task, date);
-    finishDeadlineChange();
+    finishTimingChange();
   }
-  function finishDeadlineChange() {
+  function finishTimingChange() {
     $("deadline-feedback").textContent = "";
     save();
     renderList();
     updateTaskMeta();
     updateAIButton();
-    StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
   }
-  function updateCountdowns() {
-    const clock = Date.now();
+  // Only the visible timers need work each second. Rebuild the date fields
+  // and the row references together when the task list or its timing changes.
+  const countdownRows = new Map();
+  function refreshDeadlineRows() {
+    countdownRows.clear();
+    const byId = new Map(tasks.map((task) => [task.id, task]));
     document.querySelectorAll("[data-row-deadline]").forEach((container) => {
-      const task = tasks.find((t) => t.id === container.dataset.rowDeadline);
+      const task = byId.get(container.dataset.rowDeadline);
       if (!task) return;
       const exists = !!task.deadline,
         date = exists ? new Date(task.deadline.at) : null;
@@ -1405,30 +1512,43 @@
             }),
             hour: String(date.getHours()).padStart(2, "0"),
             minute: String(date.getMinutes()).padStart(2, "0"),
-            second: String(date.getSeconds()).padStart(2, "0"),
           }
         : { date: "+ date" };
+      const localDate = date && fullDeadlineText(date);
       container.querySelectorAll("[data-due-part]").forEach((button) => {
         const part = button.dataset.duePart;
         button.textContent = values[part] || "";
-        button.title = `Edit deadline ${part}${exists ? ` · ${date.toLocaleString()}` : ""}`;
+        button.title = `Edit deadline ${part}${exists ? ` · ${localDate}` : ""}`;
         button.setAttribute("aria-label", button.title);
       });
+      const countdown = container.querySelector("[data-countdown]");
+      countdown.hidden = !exists;
+      if (!exists) return;
+      countdown.dateTime = date.toISOString();
+      countdown.title = [
+        `Due ${localDate}`,
+        task.deadline.expression,
+        task.estimatedSeconds &&
+          `Estimated work ${formatEstimate(task.estimatedSeconds)}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      countdown.setAttribute("aria-label", countdown.title);
+      countdownRows.set(countdown, task);
     });
-    document.querySelectorAll("[data-countdown]").forEach((el) => {
-      const task = tasks.find((t) => t.id === el.dataset.countdown);
-      el.hidden = !task?.deadline;
-      if (!task?.deadline) return;
+    updateCountdowns();
+  }
+  function updateCountdowns() {
+    const clock = Date.now();
+    for (const [el, task] of countdownRows) {
       const at = task.deadline.at;
-      el.dateTime = new Date(at).toISOString();
-      el.textContent = StillDeadlines.format(at, task.completedAt || clock);
+      const value = StillDeadlines.format(at, task.completedAt || clock);
+      if (el.textContent !== value) el.textContent = value;
       el.classList.toggle("overdue", !task.completedAt && at < clock);
-      el.title = `Due ${new Date(at).toLocaleString()} · ${task.deadline.expression}${task.estimatedSeconds ? ` · Estimated work: ${formatEstimate(task.estimatedSeconds)}` : " · Work estimate pending"}`;
-      el.setAttribute("aria-label", el.title);
-    });
+    }
     $("local-clock").textContent =
       `${new Date(clock).toLocaleString()} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
-    updateDeadlineSummary();
+    updateDeadlineSummary(current(), clock);
   }
   const analysisQueue = new Map(),
     requestedHashes = new Map(),
@@ -1483,79 +1603,72 @@
     const pending = requestedHashes.has(selected);
     const failed = task?.aiState === "error" && !pending;
     const button = $("update-ai");
-    const label = pending
-      ? "Estimating…"
-      : failed
-        ? "Retry AI"
-        : "Set timing with AI";
-    button.disabled = pending || !!task?.completedAt;
+    const label = pending ? "Updating…" : "Update task";
+    const hasContext = !!task?.notes?.trim();
+    button.disabled = pending || !!task?.completedAt || !hasContext;
     button.setAttribute("aria-busy", String(pending));
     button.setAttribute("aria-label", label);
-    button.classList.toggle("has-error", failed);
-    button.title = task?.completedAt
-      ? "Reopen the task to update its timing"
-      : pending
-        ? "Estimating the due date and work time…"
-        : failed && task.aiError
-          ? task.aiError
-          : "Use AI to replace the due date and work estimate based on the title and notes";
+    button.classList.toggle("has-error", failed && hasContext);
+    let description;
+    if (task?.completedAt) description = "Reopen the task to update it";
+    else if (pending) description = "Estimating the due date and work time…";
+    else if (!hasContext) description = "Add task notes to provide context";
+    else if (failed) description = task.aiError;
+    if (description) button.setAttribute("aria-description", description);
+    else button.removeAttribute("aria-description");
     $("ai-result-status").textContent = label;
   }
   function requestAI(id, trigger) {
     const task = tasks.find((t) => t.id === id);
-    if (!task) return;
-    if (
-      window.InboxTodoHost &&
-      trigger !== "manual" &&
-      !task.rulePolicy?.autoAnalyze &&
-      !InboxTodoHost.policy().autoAnalyze
-    )
-      return;
+    if (!task || (trigger === "manual" && !task.notes?.trim())) return;
     if (!["initial", "title-confirmed", "manual"].includes(trigger)) return;
     const fingerprint = hash(taskText(task));
-    if (!StillOpenRouter.isConnected()) {
+    const confirmed = window.InboxTodoHost?.confirmTitle;
+    if (!StillOpenRouter.isConnected() && !confirmed) {
       task.aiState = "disconnected";
-      task.aiError =
-        "Connect OpenRouter in settings, then choose Set timing with AI.";
+      task.aiError = "Connect OpenRouter in settings, then choose Update task.";
       save();
       updateAIButton();
-      updateCountdowns();
+      refreshDeadlineRows();
       showMessage(task.aiError);
       return;
     }
     if (
       task.completedAt ||
-      (trigger !== "manual" && task.analysisHash === fingerprint) ||
+      (!confirmed &&
+        trigger !== "manual" &&
+        task.analysisHash === fingerprint) ||
       requestedHashes.get(id) === fingerprint
     )
       return;
-    if (
-      trigger === "manual" ||
-      (window.InboxTodoHost &&
-        !task.rulePolicy?.manualOverrides &&
-        !InboxTodoHost.policy().manualOverrides)
-    )
-      task.deadlineOverride = false;
-    if (!task.deadlineOverride) {
-      task.deadline = null;
-      task.estimatedSeconds = null;
-      task.alerted = null;
-    }
+    // Keep the saved timing and reminders in effect until a replacement arrives.
+    const explicitUpdate = trigger === "manual";
+    const previousAnalysis = {
+      aiState: task.aiState,
+      aiError: task.aiError,
+      aiEvidence: task.aiEvidence,
+      aiInput: task.aiInput,
+      aiRequestedAt: task.aiRequestedAt,
+    };
     task.aiState = "pending";
     task.aiError = null;
-    task.aiEvidence = null;
     task.aiInput = taskText(task);
     task.aiRequestedAt = Date.now();
     save();
     renderList();
     updateTaskMeta();
-    StillAlerts.refresh();
     StillAlerts.sync(tasks, save);
     requestedHashes.set(id, fingerprint);
     analysisQueue.set(id, {
       fingerprint,
       text: taskText(task),
       anchor: task.confirmedAt || Date.now(),
+      confirmedAt: confirmed ? task.confirmedAt || task.createdAt : undefined,
+      updateRequest: explicitUpdate ? crypto.randomUUID() : undefined,
+      previousAnalysis,
+      manualDeadline: task.deadlineOverride,
+      previousDeadline: task.deadline,
+      previousEstimateEdit: task.estimateEditedAt,
     });
     updateAIButton();
     runAnalysis();
@@ -1585,15 +1698,47 @@
       if (
         !pendingTask ||
         pendingTask.completedAt ||
-        !StillOpenRouter.isConnected() ||
+        (!job.confirmedAt && !StillOpenRouter.isConnected()) ||
         hash(taskText(pendingTask)) !== job.fingerprint
       )
         return;
-      const result = await StillOpenRouter.detect(job.text, job.anchor, {
-          taskId: pendingTask.rulePolicy ? id : undefined,
-          estimateWork: pendingTask.rulePolicy?.estimateWork,
-        }),
-        task = tasks.find((t) => t.id === id);
+      const response = job.confirmedAt
+        ? await InboxTodoHost.confirmTitle(
+            id,
+            job.confirmedAt,
+            StillOpenRouter.isConnected(),
+            job.updateRequest,
+          )
+        : {
+            analysis: await StillOpenRouter.detect(job.text, job.anchor, {
+              taskId: pendingTask.rulePolicy ? id : undefined,
+              estimateWork: pendingTask.rulePolicy?.estimateWork,
+            }),
+          };
+      const result = response.analysis;
+      const replaceManualTiming =
+        response.manualOverrides === false ||
+        (!job.confirmedAt && !!job.updateRequest);
+      const updateEstimate = !job.previousEstimateEdit || replaceManualTiming;
+      const task = tasks.find((t) => t.id === id);
+      if (
+        (!result || response.estimateOnly) &&
+        task &&
+        task.aiState === "pending" &&
+        (task.confirmedAt || task.createdAt) === job.confirmedAt
+      ) {
+        Object.assign(task, job.previousAnalysis);
+        if (
+          result &&
+          updateEstimate &&
+          task.estimateEditedAt === job.previousEstimateEdit
+        )
+          task.estimatedSeconds = result.estimatedSeconds;
+        save();
+        renderList();
+        updateTaskMeta();
+        return;
+      }
       if (
         result &&
         task &&
@@ -1601,8 +1746,23 @@
         hash(taskText(task)) === job.fingerprint &&
         StillOpenRouter.isConnected()
       ) {
+        // A date edited while AI was working takes precedence.
+        if (
+          job.manualDeadline &&
+          replaceManualTiming &&
+          task.deadline === job.previousDeadline
+        )
+          task.deadlineOverride = false;
         applyDeadline(task, result.deadline);
-        task.estimatedSeconds = result.estimatedSeconds;
+        // An estimate can be edited or cleared while the request is in flight.
+        if (
+          updateEstimate &&
+          task.estimateEditedAt === job.previousEstimateEdit &&
+          result.estimatedSeconds != null
+        ) {
+          task.estimatedSeconds = result.estimatedSeconds;
+          task.estimateEditedAt = undefined;
+        }
         task.analysisHash = job.fingerprint;
         task.aiState = "success";
         task.aiError = null;
@@ -1611,7 +1771,6 @@
         save();
         renderList();
         updateTaskMeta();
-        StillAlerts.refresh();
         StillAlerts.sync(tasks, save);
       }
     } catch (error) {
@@ -1632,7 +1791,7 @@
       if (requestedHashes.get(id) === job.fingerprint)
         requestedHashes.delete(id);
       updateAIButton();
-      updateCountdowns();
+      refreshDeadlineRows();
       activeAnalysisTasks.delete(id);
       analyzing--;
       runAnalysis();
@@ -1701,7 +1860,8 @@
   let zoneToken = `${Intl.DateTimeFormat().resolvedOptions().timeZone}:${new Date().getTimezoneOffset()}`;
   function tick() {
     const nextZone = `${Intl.DateTimeFormat().resolvedOptions().timeZone}:${new Date().getTimezoneOffset()}`;
-    if (nextZone !== zoneToken) {
+    const zoneChanged = nextZone !== zoneToken;
+    if (zoneChanged) {
       zoneToken = nextZone;
       for (const task of tasks) {
         if (
@@ -1714,14 +1874,15 @@
         }
       }
       save();
-      StillAlerts.refresh();
     }
-    const signature = tasks.map((t) => `${t.id}:${taskSection(t)}`).join("|");
+    const signature = tasks
+      .map((t) => `${t.id}:${effectivePriority(t)}`)
+      .join("|");
     if (signature !== groupSignature && !dragId && !pointerDrag) {
       renderList();
       updateTaskMeta();
-    }
-    updateCountdowns();
+    } else if (zoneChanged) refreshDeadlineRows();
+    else updateCountdowns();
     StillAlerts.tick(tasks, save, showMessage);
     StillAlerts.sync(tasks, save);
   }
@@ -1729,22 +1890,23 @@
   for (const task of tasks) {
     if (!task.deadlineOverride && task.deadline?.source === "local") {
       task.deadline = null;
-      task.estimatedSeconds = null;
+      if (!task.estimateEditedAt) task.estimatedSeconds = null;
       task.analysisHash = null;
       task.alerted = null;
       task.aiState = "needs-analysis";
       task.aiError =
-        "Choose Set timing with AI to calculate the deadline and work estimate.";
+        "Choose Update task to calculate the deadline and work estimate.";
     }
   }
   for (const task of tasks) {
     if (task.aiState === "needs-analysis")
       task.aiError =
-        "Choose Set timing with AI to calculate the deadline and work estimate.";
+        "Choose Update task to calculate the deadline and work estimate.";
   }
   renderList();
   showTask();
-  save();
+  // Rendering a connected or offline copy is not a user edit.
+  if (!window.InboxTodoHost || !storageOk) save();
   setInterval(tick, 1000);
   window.addEventListener("focus", tick);
   document.addEventListener("visibilitychange", () => {

@@ -10,7 +10,9 @@ test("keeps the action menu anchored when switching between long and short lists
   await markAutomationOnboardingViewed(page);
   await page.setViewportSize({ width: 1080, height: 760 });
   await page.goto(`/${accountId}/automation`);
-  await page.getByRole("button", { name: "Add Rule", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add Automation", exact: true })
+    .click();
   const trigger = page
     .getByRole("combobox", { name: "Action type", exact: true })
     .first();

@@ -151,7 +151,7 @@ describe("deleteRuleAction", () => {
     );
 
     expect(result?.serverError).toBe(
-      "Default rules cannot be deleted. Disable them instead.",
+      "Default automations cannot be deleted. Disable them instead.",
     );
     expect(prisma.rule.delete).not.toHaveBeenCalled();
     expect(prisma.group.deleteMany).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useMessageHistory } from "@/hooks/useMessageHistory";
 import { useMessageOutbox } from "./useMessageOutbox";
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
@@ -27,6 +28,29 @@ function wrapper() {
 }
 
 describe("message outbox", () => {
+  it("refreshes only the thread when opening a conversation with a global fetcher", async () => {
+    const fetcher = vi.fn();
+    const read = vi.fn().mockResolvedValue({ items: [], hasMore: false });
+    const cache = new Map();
+    const view = renderHook(
+      () => {
+        useMessageOutbox("cached", () => {});
+        return useMessageHistory("/thread?id=cached", "cached", read);
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <SWRConfig value={{ provider: () => cache, fetcher }}>
+            {children}
+          </SWRConfig>
+        ),
+      },
+    );
+    await waitFor(() => expect(view.result.current.history?.items).toEqual([]));
+    expect(read).toHaveBeenCalledOnce();
+    expect(fetcher).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it("keeps a stable snapshot as the composer rerenders without new deliveries", () => {
     const view = renderHook(() => useMessageOutbox("typing", () => {}), {
       wrapper: wrapper(),

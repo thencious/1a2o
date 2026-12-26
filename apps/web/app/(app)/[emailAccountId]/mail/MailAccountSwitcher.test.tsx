@@ -134,6 +134,24 @@ describe("MailAccountSwitcher", () => {
     });
   });
 
+  it("keeps the search scope identifiable when only the icon fits", () => {
+    menuState.forceOpen = false;
+    const props = {
+      isDesktopApp: true,
+      onSelectAccount: vi.fn(),
+      onSelectAll: vi.fn(),
+    };
+    const { rerender } = render(
+      <MailAccountSwitcher {...props} isAllAccounts />,
+    );
+    const all = screen.getByRole("button", { name: "All accounts" });
+    expect(all.title).toBe("All accounts");
+
+    rerender(<MailAccountSwitcher {...props} isAllAccounts={false} />);
+    const work = screen.getByRole("button", { name: "Work work@example.com" });
+    expect(work.title).toBe("work@example.com");
+  });
+
   it.each([
     { metaKey: true },
     { ctrlKey: true },

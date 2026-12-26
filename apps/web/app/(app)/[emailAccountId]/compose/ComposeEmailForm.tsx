@@ -614,10 +614,9 @@ function ComposeEmailFormContent({
       className={cn(
         "relative",
         isComposeWindow
-          ? "flex h-full min-h-0 flex-col overflow-hidden [&_[data-email-editor-root]]:min-h-0 [&_[data-email-editor-root]]:flex-1"
+          ? "flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto [&_[data-email-editor-root]]:min-h-28 [&_[data-email-editor-root]]:flex-1"
           : "space-y-2",
-        isInlineReply &&
-          "[&_[data-email-editor-root]]:text-neutral-900 dark:[&_[data-email-editor-root]]:text-neutral-100",
+        isInlineReply && "[&_[data-email-editor-root]]:text-foreground",
         isInlineReply &&
           !isComposeWindow &&
           "space-y-2 border-t border-border pt-4",
@@ -693,10 +692,11 @@ function ComposeEmailFormContent({
       <div
         className={cn(
           "flex flex-wrap items-center justify-between gap-2",
-          isComposeWindow && "shrink-0 px-4 py-2",
+          isComposeWindow &&
+            "sticky bottom-0 z-10 shrink-0 bg-background px-2 py-2 md:px-4",
         )}
       >
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 max-sm:gap-0">
           <Tooltip
             shortcuts={onMarkDone ? ["send", "sendAndMarkDone"] : ["send"]}
             showShortcutLabels={!!onMarkDone}
@@ -726,7 +726,7 @@ function ComposeEmailFormContent({
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-0.5 text-muted-foreground max-sm:gap-0">
           {snippetToolbar}
           <VoiceInput
             onInsert={(text) => {

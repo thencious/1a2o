@@ -38,6 +38,7 @@ type ActionFailure = {
 export async function executeAct({
   dispatch = runActionFunction,
   onSkipped,
+  onLabelApplied,
   client,
   executedRule,
   emailAccount,
@@ -46,6 +47,9 @@ export async function executeAct({
 }: {
   dispatch?: typeof runActionFunction;
   onSkipped?: () => void;
+  onLabelApplied?: (
+    action: ExecutedRuleWithActionItems["actionItems"][number],
+  ) => Promise<void>;
   client: EmailProvider;
   executedRule: ExecutedRuleWithActionItems;
   message: ParsedMessage;
@@ -99,7 +103,12 @@ export async function executeAct({
         logger: log,
       });
 
-      if (isActionResultSkipped(actionResult)) {
+      // A protected, edited draft is deliberately left untouched. The
+      // provider adapter throws separately if an attempted save has no ID.
+      const preservedDraft =
+        action.type === ActionType.DRAFT_EMAIL &&
+        getDraftId(actionResult) === "";
+      if (preservedDraft || isActionResultSkipped(actionResult)) {
         await persistExecutedActionOutcome({
           actionId: action.id,
           status: ExecutedActionStatus.SKIPPED,
@@ -124,6 +133,7 @@ export async function executeAct({
           logger: log,
         });
       } else {
+        if (action.type === ActionType.LABEL) await onLabelApplied?.(action);
         await persistExecutedActionOutcome({
           actionId: action.id,
           status: ExecutedActionStatus.SUCCEEDED,

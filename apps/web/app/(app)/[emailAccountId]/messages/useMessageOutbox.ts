@@ -23,7 +23,8 @@ export function useMessageOutbox(
 ) {
   const { mutate } = useSWRConfig();
   const key = outboxKey;
-  const { data: all = emptyOutbox } = useSWR<OutgoingMessage[]>(key, null, {
+  const { data: all = emptyOutbox } = useSWR<OutgoingMessage[]>(key, {
+    fetcher: undefined,
     fallbackData: emptyOutbox,
   });
   const update = (change: (entries: OutgoingMessage[]) => OutgoingMessage[]) =>

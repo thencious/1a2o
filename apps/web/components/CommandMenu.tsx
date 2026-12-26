@@ -49,7 +49,7 @@ const SECTION_ORDER: CommandSection[] = [
 const SECTION_LABELS: Record<CommandSection, string> = {
   actions: "Actions",
   navigation: "Navigation",
-  rules: "Rules",
+  rules: "Automation",
   accounts: "Switch Account",
   settings: "Settings",
 };

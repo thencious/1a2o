@@ -1,3 +1,4 @@
+import { upgradeAction } from "./upgrade";
 import { getIntegrationActionLabel } from "@/utils/mcp/tool-specs";
 import {
   actionNames,
@@ -29,10 +30,9 @@ export function decodeWorkspaceAction(row: Stored) {
   )
     return null;
   try {
-    const parsed = ruleAction.safeParse(JSON.parse(row.integrationArgs.config));
-    return parsed.success && parsed.data.kind === row.integrationToolName
-      ? parsed.data
-      : null;
+    const stored = JSON.parse(row.integrationArgs.config);
+    if (stored?.kind !== row.integrationToolName) return null;
+    return ruleAction.safeParse(upgradeAction(stored)).data ?? null;
   } catch {
     return null;
   }
@@ -50,5 +50,8 @@ export function ruleIntegrationLabel(row?: Stored | null) {
     Object.hasOwn(actionNames, row.integrationToolName)
   )
     return actionNames[row.integrationToolName as RuleAction["kind"]];
-  return getIntegrationActionLabel(row ?? undefined);
+  const migrated = row && decodeWorkspaceAction(row);
+  return migrated
+    ? actionNames[migrated.kind]
+    : getIntegrationActionLabel(row ?? undefined);
 }

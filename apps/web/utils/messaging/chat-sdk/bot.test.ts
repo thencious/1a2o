@@ -111,7 +111,7 @@ describe("normalizeMessagingAssistantText", () => {
     });
 
     expect(output).toContain("Here are a few suggestions.");
-    expect(output).toContain("Suggested rules:");
+    expect(output).toContain("Suggested automations:");
     expect(output).toContain("**Monitoring**");
     expect(output).toContain("When: mention alerts from monitoring tools");
     expect(output).toContain("Then: Label as 'Monitoring', Archive");
@@ -130,7 +130,7 @@ describe("normalizeMessagingAssistantText", () => {
         text: '<rule-suggestion name="Road Trip Plans" when="emails discussing road trips" do="move to Travels and notify Telegram" />',
       }),
     ).toBe(
-      "Suggested rule:\n**Road Trip Plans**\nWhen: emails discussing road trips\nThen: move to Travels and notify Telegram",
+      "Suggested automation:\n**Road Trip Plans**\nWhen: emails discussing road trips\nThen: move to Travels and notify Telegram",
     );
   });
 
@@ -139,7 +139,9 @@ describe("normalizeMessagingAssistantText", () => {
       normalizeMessagingAssistantText({
         text: '<Rule-Suggestion name="Monitoring" when="alerts" archive="true" />',
       }),
-    ).toBe("Suggested rule:\n**Monitoring**\nWhen: alerts\nThen: Archive");
+    ).toBe(
+      "Suggested automation:\n**Monitoring**\nWhen: alerts\nThen: Archive",
+    );
   });
 
   it("treats shorthand boolean rule suggestion attributes as enabled", () => {
@@ -148,7 +150,7 @@ describe("normalizeMessagingAssistantText", () => {
         text: '<rule-suggestion name="Updates" when="low-priority updates" archive draft markread />',
       }),
     ).toBe(
-      "Suggested rule:\n**Updates**\nWhen: low-priority updates\nThen: Archive, Draft Reply, Mark Read",
+      "Suggested automation:\n**Updates**\nWhen: low-priority updates\nThen: Archive, Draft Reply, Mark Read",
     );
   });
 });

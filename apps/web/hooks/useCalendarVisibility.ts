@@ -78,10 +78,12 @@ export function useCalendarVisibility(calendars: MonthCalendar[]) {
         .map((calendar) => calendar.id),
     });
   }, [data, calendars, saving, saveError, save]);
-  const visibleIds = new Set(data?.visibleIds ?? []);
-  const hidden = calendars
-    .filter((calendar) => !visibleIds.has(calendar.id))
-    .map((calendar) => calendar.id);
+  const hidden = useMemo(() => {
+    const visibleIds = new Set(data?.visibleIds ?? []);
+    return calendars
+      .filter((calendar) => !visibleIds.has(calendar.id))
+      .map((calendar) => calendar.id);
+  }, [calendars, data?.visibleIds]);
   return {
     hidden,
     saving,

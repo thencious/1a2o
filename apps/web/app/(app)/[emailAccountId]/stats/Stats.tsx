@@ -161,7 +161,7 @@ export function Stats() {
             refreshInterval={refreshInterval}
           />
         </ErrorBoundary>
-        <ErrorBoundary fallback={<SectionError title="Rule Stats" />}>
+        <ErrorBoundary fallback={<SectionError title="Automation Stats" />}>
           <RuleStatsChart
             dateRange={dateRange}
             title="Assistant processed emails"

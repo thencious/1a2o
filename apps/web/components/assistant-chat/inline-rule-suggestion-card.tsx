@@ -56,7 +56,7 @@ export function InlineRuleSuggestionCard({
   const { submitTextMessage } = useChat();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRuleCreated, setIsRuleCreated] = useState(false);
-  const title = normalizeTagAttribute(name) || "Suggested rule";
+  const title = normalizeTagAttribute(name) || "Suggested automation";
   const whenText = normalizeTagAttribute(when);
   const actionText = normalizeTagAttribute(action);
   const summary = nodeToText(children).trim();
@@ -79,7 +79,7 @@ export function InlineRuleSuggestionCard({
     try {
       await submitTextMessage(
         [
-          `Create this suggested rule: ${title}`,
+          `Create this suggested automation: ${title}`,
           whenText ? `It should catch: ${whenText}` : null,
           actionInstruction ? `It should do: ${actionInstruction}` : null,
           summary ? `Context: ${summary}` : null,
@@ -100,7 +100,7 @@ export function InlineRuleSuggestionCard({
         isRuleCreated ? (
           <Badge color="green" className="shrink-0 gap-1.5">
             <CheckIcon className="size-3.5" />
-            Rule created
+            Automation created
           </Badge>
         ) : (
           <Button

@@ -103,7 +103,7 @@ export const createRuleTool = ({
 
         logger.error("Failed to create rule", { error });
 
-        return { error: "Failed to create rule", message };
+        return { error: "Failed to create automation", message };
       }
     },
   });

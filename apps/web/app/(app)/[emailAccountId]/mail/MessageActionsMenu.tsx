@@ -106,7 +106,7 @@ export function MessageActionsMenu({
                   ))
                 ) : (
                   <p className="p-3 text-muted-foreground text-xs">
-                    No matched rules for this message.
+                    No matched automations for this message.
                   </p>
                 )}
               </DropdownMenuSubContent>
@@ -163,11 +163,11 @@ function RuleAttribution({
       <div className="min-w-0 text-xs">
         <span className="text-muted-foreground">
           {plan.status === ExecutedRuleStatus.APPLIED
-            ? "Applied rule:"
-            : "Matched rule:"}{" "}
+            ? "Applied automation:"
+            : "Matched automation:"}{" "}
         </span>
         <span className="font-medium text-foreground break-words [overflow-wrap:anywhere]">
-          {plan.rule?.name ?? "a deleted rule"}
+          {plan.rule?.name ?? "a deleted automation"}
         </span>
       </div>
 
@@ -205,7 +205,7 @@ function RuleAttribution({
             {plan.status === ExecutedRuleStatus.APPLIED &&
             reasonDisplay.actionFailureMessages.length === 0
               ? "Actions applied"
-              : "Rule actions"}
+              : "Automation actions"}
           </div>
           <RuleActions
             actions={plan.actionItems}

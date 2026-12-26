@@ -46,80 +46,122 @@ export function useSidebarGroups() {
   return value;
 }
 
-export function SidebarTabNavigation() {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey
-      )
-        return;
-      if (event.key !== "Tab" && event.key !== "Enter") return;
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (
-        target.closest(
-          'input,textarea,select,[contenteditable]:not([contenteditable="false"]),.xterm,[role="dialog"],[role="menu"]',
-        )
-      )
-        return;
-      const sections = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          "[data-section-navigation] a, [data-section-group]",
-        ),
-      ).filter((element) => element.getClientRects().length > 0);
-      if (!sections.length) return;
-      if (event.key === "Enter") {
-        const group = target.closest<HTMLElement>("[data-section-group]");
-        if (!group) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (group.getAttribute("aria-expanded") !== "true") group.click();
-        requestAnimationFrame(() => {
-          const navigation = Array.from(
-            document.querySelectorAll<HTMLElement>("[data-section-navigation]"),
-          ).find(
-            (element) =>
-              element.getAttribute("aria-label")?.toLowerCase() ===
-                group.dataset.sectionGroup &&
-              element.getClientRects().length > 0,
-          );
-          activate(navigation?.querySelector<HTMLElement>("a"));
-        });
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      let index =
-        document.activeElement instanceof HTMLElement
-          ? sections.indexOf(document.activeElement)
-          : -1;
-      if (index < 0)
-        index = sections.findIndex(
-          (element) =>
-            element instanceof HTMLAnchorElement &&
-            new URL(element.href).pathname === window.location.pathname,
-        );
-      const step = event.shiftKey ? -1 : 1;
-      const next =
-        index < 0
-          ? event.shiftKey
-            ? sections.length - 1
-            : 0
-          : (index + step + sections.length) % sections.length;
-      activate(sections[next]);
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, []);
-  return null;
+const sectionSelector = "[data-section-navigation] [data-section-item]";
+const overlaySelector =
+  '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
+const editorSelector =
+  'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],.xterm';
+
+function visibleSections() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(sectionSelector),
+  ).filter((row) => row.getClientRects().length > 0 && !row.closest("[inert]"));
 }
 
-function activate(element: HTMLElement | null | undefined) {
-  if (!element) return;
-  element.focus({ preventScroll: true });
-  element.scrollIntoView({ block: "nearest" });
-  if (element instanceof HTMLAnchorElement) element.click();
+function focusRow(row: HTMLElement) {
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+export function SidebarTabNavigation() {
+  useEffect(() => {
+    // Mail replaces the sidebar on route changes. Keep the destination, not
+    // a reference to a link that may have unmounted or changed its href.
+    const workspace = document.body.dataset;
+    let frame = 0;
+    const leave = () => {
+      if (!workspace.sidebarCursor) return;
+      document.body.removeAttribute("data-sidebar-cursor");
+      cancelAnimationFrame(frame);
+    };
+    const restoreFocus = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const row = visibleSections().find(
+          (row) => row.dataset.sectionItem === workspace.sidebarCursor,
+        );
+        if (row && document.activeElement !== row) focusRow(row);
+      });
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (!workspace.sidebarCursor || !(event.target instanceof Element))
+        return;
+      if (event.target.closest(overlaySelector)) return leave();
+      // New pages may autofocus their first field after a keyboard switch.
+      if (!event.target.closest(sectionSelector)) restoreFocus();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const { key, target } = event;
+      const cursor = workspace.sidebarCursor;
+      if (!(target instanceof Element) || key === "Shift") return;
+      const tab = key === "Tab";
+      const arrow = key === "ArrowDown" || key === "ArrowUp";
+      const enter = key === "Enter";
+      if (!cursor && !tab && !enter) return;
+      const focused = target.closest<HTMLElement>(sectionSelector);
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        target.closest(overlaySelector) ||
+        (!tab && event.shiftKey)
+      )
+        return leave();
+      if (!tab && !arrow && !enter) {
+        if (cursor && key === "Escape") focused?.blur();
+        return leave();
+      }
+      if (!cursor && !tab && !(enter && focused)) return;
+      if (!cursor && target.closest(editorSelector)) return;
+      const rows = visibleSections();
+      if (!rows.length) return leave();
+      let current = cursor
+        ? rows.find((row) => row.dataset.sectionItem === cursor)
+        : focused;
+      if (enter && !current) return leave();
+      event.preventDefault();
+      event.stopPropagation();
+      if (enter && current) {
+        if (event.repeat) return;
+        const toggle = current
+          .closest("[data-tab-handle]")
+          ?.querySelector<HTMLButtonElement>("[data-section-toggle]");
+        if (toggle || current instanceof HTMLButtonElement) {
+          workspace.sidebarCursor = current.dataset.sectionItem;
+          focusRow(current);
+          (toggle ?? current).click();
+        } else {
+          leave();
+          current.click();
+        }
+        return;
+      }
+      current ??= rows.findLast(
+        (row) => row.getAttribute("aria-current") === "page",
+      );
+      const step = event.shiftKey || key === "ArrowUp" ? -1 : 1;
+      const index = current ? rows.indexOf(current) : step > 0 ? -1 : 0;
+      const next = rows[(index + step + rows.length) % rows.length];
+      workspace.sidebarCursor = next.dataset.sectionItem;
+      focusRow(next);
+      if (next instanceof HTMLAnchorElement) {
+        next.click();
+        restoreFocus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", leave, true);
+    window.addEventListener("focusin", onFocus, true);
+    window.addEventListener("blur", leave);
+    return () => {
+      leave();
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", leave, true);
+      window.removeEventListener("focusin", onFocus, true);
+      window.removeEventListener("blur", leave);
+    };
+  }, []);
+  return null;
 }

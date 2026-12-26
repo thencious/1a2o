@@ -23,24 +23,21 @@ import {
 import { toggleAllRulesAction } from "@/utils/actions/rule";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { getActionErrorMessage } from "@/utils/error";
-import { useRules } from "@/hooks/useRules";
+import { useMailboxRules } from "@/hooks/useMailboxRules";
 
 export function ToggleAllRulesSection({
   emailAccountId,
 }: {
   emailAccountId: string;
 }) {
-  const { data: rules, mutate } = useRules(emailAccountId);
-
-  const hasEnabledRules = rules?.some((rule) => rule.enabled) ?? false;
-  const hasRules = (rules?.length ?? 0) > 0;
+  const { hasEnabled, refresh } = useMailboxRules(emailAccountId);
 
   const { execute, isExecuting } = useAction(
     toggleAllRulesAction.bind(null, emailAccountId),
     {
       onSuccess: () => {
-        toastSuccess({ description: "All rules disabled" });
-        mutate();
+        toastSuccess({ description: "All automations disabled" });
+        refresh();
       },
       onError: (error) => {
         toastError({ description: getActionErrorMessage(error.error) });
@@ -48,14 +45,14 @@ export function ToggleAllRulesSection({
     },
   );
 
-  if (!hasRules || !hasEnabledRules) return null;
+  if (!hasEnabled) return null;
 
   return (
     <>
       <ItemSeparator />
       <Item size="sm">
         <ItemContent>
-          <ItemTitle>Disable All Rules</ItemTitle>
+          <ItemTitle>Disable All Automations</ItemTitle>
         </ItemContent>
         <ItemActions>
           <AlertDialog>
@@ -66,10 +63,10 @@ export function ToggleAllRulesSection({
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Disable all rules?</AlertDialogTitle>
+                <AlertDialogTitle>Disable all automations?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This will disable all AI rules for this account. You can
-                  re-enable individual rules from the Rules page.
+                  This will disable all AI automations for this account. You can
+                  re-enable individual automations from the Automation page.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

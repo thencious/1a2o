@@ -1,7 +1,6 @@
 """Expose previews of files referenced by the current conversation."""
 import base64
 import mimetypes
-import os
 import re
 import subprocess
 import sys
@@ -61,7 +60,8 @@ class ThreadArtifacts:
             return
         target = re.sub(r"(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$", "", raw)
         path = Path(target[1:] if re.match(r"^/[A-Za-z]:/", target) else target)
-        if path.suffix.lower() not in MEDIA | SOURCE_TYPES:
+        # A link can be revealed without granting access to its contents.
+        if not re.fullmatch(r"\.[a-zA-Z0-9]{1,16}", path.suffix):
             return
         if not path.is_absolute():
             if not self.cwd:
@@ -89,17 +89,40 @@ class ThreadArtifacts:
             raise ValueError("The conversation file is no longer available.")
         return path
 
+    def reveal_path(self, raw):
+        if not isinstance(raw, str) or not self.cwd or unquote(raw) in self.allowed:
+            return self.resolve_file(raw)
+        # Codex prints workspace-relative paths. It wraps both between words and
+        # mid-word, so compare only with known references and reject ambiguity.
+        def display_key(value):
+            return "".join(value.replace("\\", "/").split())
+        key = display_key(unquote(raw))
+        matches = {
+            path: reference for reference, path in self.allowed.items()
+            if path.is_relative_to(self.cwd) and key in (
+                display_key(path.relative_to(self.cwd).as_posix()),
+                display_key(path.as_posix()),
+                display_key(reference),
+            )
+        }
+        if len(matches) != 1:
+            raise ValueError("No unique matching file in this conversation.")
+        return self.resolve_file(next(iter(matches.values())))
+
     def open_folder(self, raw):
-        # The browser can only name a registered file. Derive the directory here.
-        folder = self.resolve_file(raw).parent
+        path = self.reveal_path(raw)
         if sys.platform == "win32":
-            os.startfile(str(folder), "open")
+            command = ["explorer.exe", "/select,", str(path)]
+        elif sys.platform == "darwin":
+            command = ["open", "-R", str(path)]
         else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            command = ["xdg-open", str(path.parent)]
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def read(self, raw):
         path = self.resolve_file(raw)
+        if path.suffix.lower() not in MEDIA | SOURCE_TYPES:
+            raise ValueError("Open this file in its folder instead.")
         with path.open("rb") as stream:
             data = stream.read(16 * 1024 * 1024 + 1)
         if len(data) > 16 * 1024 * 1024:

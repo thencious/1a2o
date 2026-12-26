@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useForm, useFieldArray, type UseFormReturn } from "react-hook-form";
-import { InboxIcon, ZapIcon } from "lucide-react";
+import { useMemo } from "react";
+import { useForm, useFieldArray } from "react-hook-form";
+import { ZapIcon } from "lucide-react";
 import { LogicalOperator } from "@/generated/prisma/enums";
 import {
   Dialog,
@@ -12,14 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
-import { Toggle } from "@/components/Toggle";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { Form } from "@/components/ui/form";
 import { useAction } from "next-safe-action/hooks";
@@ -28,7 +22,6 @@ import {
   updateOrganizationRuleAction,
 } from "@/utils/actions/organization-rule";
 import type { OrganizationRuleActionSchema } from "@/utils/actions/organization-rule.validation";
-import type { CreateRuleBody } from "@/utils/actions/rule.validation";
 import { ConditionType } from "@/utils/config";
 import {
   getConditions,
@@ -36,7 +29,7 @@ import {
   flattenConditions,
 } from "@/utils/condition";
 import { createScopedLogger } from "@/utils/logger";
-import { ConditionSteps } from "@/app/(app)/[emailAccountId]/assistant/ConditionSteps";
+import { ProviderRuleInputs } from "@/app/(app)/[emailAccountId]/assistant/ConditionSteps";
 import { RuleSectionCard } from "@/app/(app)/[emailAccountId]/assistant/RuleSectionCard";
 import { OrgActionSteps } from "./OrgActionSteps";
 import { EMPTY_ORG_ACTION, type OrgRuleFormValues } from "./orgRuleForm";
@@ -74,11 +67,6 @@ export function OrgRuleDialog({
   } = form;
 
   const {
-    fields: conditionFields,
-    append: appendCondition,
-    remove: removeCondition,
-  } = useFieldArray({ control, name: "conditions" });
-  const {
     fields: actionFields,
     append: appendAction,
     remove: removeAction,
@@ -87,8 +75,6 @@ export function OrgRuleDialog({
   const createAction = useAction(createOrganizationRuleAction);
   const updateAction = useAction(updateOrganizationRuleAction);
   const isSubmitting = createAction.isExecuting || updateAction.isExecuting;
-
-  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
 
   const conditions = watch("conditions");
   const conditionalOperator = watch("conditionalOperator");
@@ -122,7 +108,7 @@ export function OrgRuleDialog({
       from: conditionFieldValues.from || null,
       to: conditionFieldValues.to || null,
       subject: conditionFieldValues.subject || null,
-      body: formValues.body || null,
+      body: conditionFieldValues.body || null,
       conditionalOperator: formValues.conditionalOperator,
       runOnThreads: formValues.runOnThreads,
       actions,
@@ -141,29 +127,28 @@ export function OrgRuleDialog({
       toastError({
         description:
           result.serverError ||
-          "There was an error saving the rule. Please check the fields and try again.",
+          "There was an error saving the automation. Please check the fields and try again.",
       });
       return;
     }
 
-    toastSuccess({ description: editing ? "Rule updated" : "Rule created" });
+    toastSuccess({
+      description: editing ? "Automation updated" : "Automation created",
+    });
     onSuccess();
   });
-
-  // ConditionSteps is typed against the personal-rule form, but only reads and
-  // writes `conditions` / `conditionalOperator`, which are identical in both
-  // forms. Casting here keeps the shared condition editor out of a generic.
-  const conditionStepsForm = form as unknown as UseFormReturn<CreateRuleBody>;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {editing ? "Edit organization rule" : "New organization rule"}
+            {editing
+              ? "Edit organization automation"
+              : "New organization automation"}
           </DialogTitle>
           <DialogDescription>
-            This rule applies to every member of your organization.
+            This automation applies to every member of your organization.
           </DialogDescription>
         </DialogHeader>
 
@@ -180,26 +165,24 @@ export function OrgRuleDialog({
               placeholder="e.g. Label invoices"
             />
 
-            <RuleSectionCard
-              icon={InboxIcon}
-              color="blue"
-              title="When I get an email"
-            >
-              <ConditionSteps
-                conditionFields={conditionFields}
-                conditionalOperator={conditionalOperator}
-                removeCondition={removeCondition}
-                watch={conditionStepsForm.watch}
-                setValue={conditionStepsForm.setValue}
-                register={conditionStepsForm.register}
-                errors={conditionStepsForm.formState.errors}
-                conditions={conditions}
-                ruleSystemType={null}
-                appendCondition={appendCondition}
-              />
-            </RuleSectionCard>
-
-            <RuleSectionCard icon={ZapIcon} color="green" title="Then">
+            <ProviderRuleInputs
+              runOnThreads={watch("runOnThreads")}
+              changeThreads={(value) =>
+                setValue("runOnThreads", value, { shouldDirty: true })
+              }
+              conditions={conditions}
+              operator={conditionalOperator}
+              change={(next) =>
+                setValue("conditions", next, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+              changeOperator={(value) =>
+                setValue("conditionalOperator", value, { shouldDirty: true })
+              }
+            />
+            <RuleSectionCard icon={ZapIcon} color="green" title="Action">
               <OrgActionSteps
                 fields={actionFields}
                 register={register}
@@ -211,38 +194,12 @@ export function OrgRuleDialog({
               />
             </RuleSectionCard>
 
-            <Collapsible open={isAdvancedOpen} onOpenChange={setIsAdvancedOpen}>
-              <CollapsibleHeading>Advanced options</CollapsibleHeading>
-              <CollapsibleContent>
-                <div className="rounded-md border">
-                  <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <div>
-                      <p className="text-sm font-medium">Apply to threads</p>
-                      <p className="text-sm text-muted-foreground">
-                        Run on every reply in a conversation, not just the first
-                        message.
-                      </p>
-                    </div>
-                    <div className="shrink-0">
-                      <Toggle
-                        name="runOnThreads"
-                        enabled={watch("runOnThreads")}
-                        onChange={(enabled) =>
-                          setValue("runOnThreads", enabled)
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit" loading={isSubmitting}>
-                {editing ? "Save rule" : "Create rule"}
+                {editing ? "Save automation" : "Create automation"}
               </Button>
             </DialogFooter>
           </form>
@@ -253,12 +210,7 @@ export function OrgRuleDialog({
 }
 
 function toFormValues(rule?: OrgRule): OrgRuleFormValues {
-  // The shared condition editor has no Body type, so drop any legacy body-only
-  // condition from the editable list and carry the value through separately
-  // rather than surfacing it as a phantom empty Subject condition.
-  const conditions = (rule ? getConditions(rule) : []).filter(
-    (condition) => !(condition.type === ConditionType.STATIC && condition.body),
-  );
+  const conditions = rule ? getConditions(rule) : [];
   if (conditions.length === 0) {
     conditions.push(getEmptyCondition(ConditionType.AI));
   }
@@ -266,7 +218,6 @@ function toFormValues(rule?: OrgRule): OrgRuleFormValues {
   return {
     name: rule?.name ?? "",
     conditions,
-    body: rule?.body ?? null,
     conditionalOperator: rule?.conditionalOperator ?? LogicalOperator.AND,
     runOnThreads: rule?.runOnThreads ?? false,
     actions: rule?.actions.length

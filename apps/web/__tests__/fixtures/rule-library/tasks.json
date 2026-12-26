@@ -1,0 +1,318 @@
+[
+  { "name": "Tell me when it’s time to start" },
+  { "name": "Break a big task into small steps", "includes": ["Hazel"] },
+  { "name": "Flag an unfinished task at its deadline" },
+  { "name": "Save a working note for a task" },
+  { "name": "Get a full day’s notice before a deadline" },
+  { "name": "Find a practical first step", "includes": ["Cedar"] },
+  {
+    "name": "Follow up two days after sending a proposal",
+    "except": "Review a proposal from our supplier"
+  },
+  {
+    "name": "Prioritize new Urgent tasks and edits tagged #asap",
+    "except": "Printer repair for the front desk",
+    "additional": [
+      {
+        "trigger": "tasks.changed",
+        "example": "Prepare booth drawings #asap",
+        "except": "Prepare booth drawings next month"
+      },
+      {
+        "trigger": "tasks.created",
+        "example": "urgent: revise the sample",
+        "except": "Check dimensions #asap"
+      },
+      {
+        "trigger": "tasks.changed",
+        "example": "Changed drawing #asap",
+        "except": "Urgent: revise the sample"
+      }
+    ]
+  },
+  {
+    "name": "Define what done looks like",
+    "includes": ["Spruce"],
+    "checklist": 2
+  },
+  {
+    "name": "Remind me to chase work I’m waiting on",
+    "except": "Confirm the revised artwork for Lee"
+  },
+  { "name": "Open a task brief as a checklist note", "includes": ["Elm"] },
+  {
+    "name": "Get a heads-up before a time-specific task",
+    "except": "Visit the repair company some time on Friday · All day"
+  },
+  {
+    "name": "Catch tasks blocking other people",
+    "except": "Review the proof · We are waiting for the print shop to respond."
+  },
+  {
+    "name": "Draft a progress update from my task notes",
+    "includes": ["Ocean"]
+  },
+  {
+    "name": "Keep a log of completed milestones",
+    "except": "Research options for the booking site"
+  },
+  { "name": "Split waiting time from work time" },
+  {
+    "name": "Add a final check before a submission",
+    "except": "Draft ideas for a possible application"
+  },
+  { "name": "Plan around missing information", "includes": ["Coast"] },
+  { "name": "Capture a task for next week with a shortcut" },
+  {
+    "name": "Check important handoffs after completion",
+    "except": "Organize my project files"
+  },
+  { "name": "Save a dependency list", "includes": ["Pari"] },
+  {
+    "name": "Check scheduled calls five minutes early",
+    "except": "Send Nia a summary of our earlier call"
+  },
+  {
+    "name": "Give travel tasks a realistic estimate",
+    "except": "Write an article about popular rail routes"
+  },
+  {
+    "name": "Keep a receipt note after purchasing",
+    "except": "Compare camera battery prices"
+  },
+  {
+    "name": "Mark tasks with an immediate safety issue",
+    "except": "Design a safety poster for next quarter"
+  },
+  { "name": "Create a progress checkpoint in an hour" },
+  { "name": "Write an effective delegation brief", "includes": ["ledger.csv"] },
+  {
+    "name": "Log completed training",
+    "except": "Compare accessibility training providers"
+  },
+  {
+    "name": "Check in on a stalled research task",
+    "except": "Place the order with our selected supplier"
+  },
+  { "name": "Write a shorter task title", "includes": ["Phoenix"] },
+  {
+    "name": "Identify tasks with missing input",
+    "except": "Prepare a quote · All dimensions are attached."
+  },
+  {
+    "name": "Plan a rehearsal before a presentation",
+    "except": "Book a room for the client presentation"
+  },
+  {
+    "name": "Manage errands as a single route",
+    "includes": ["Central Station"]
+  },
+  { "name": "Create a project decision record", "includes": ["Aspen"] },
+  {
+    "name": "Respect written time budgets",
+    "except": "Finish the outline by 4:45 PM"
+  },
+  {
+    "name": "Review a renewal one day ahead",
+    "except": "Compare prices for a new gym membership"
+  },
+  { "name": "Prepare a concise issue report", "includes": ["D27"] },
+  { "name": "Prepare a two-hour recovery plan", "includes": ["budget"] },
+  {
+    "name": "Notify me when a watched task changes unless muted",
+    "except": "Pickup moved to Friday #watch #mute",
+    "additional": [
+      {
+        "trigger": "tasks.changed",
+        "example": "Supplier ETA #watch",
+        "except": "Supplier ETA"
+      },
+      {
+        "trigger": "tasks.changed",
+        "example": "Title changed #WATCH",
+        "except": "Task #MUTE #WATCH"
+      }
+    ]
+  },
+  {
+    "name": "Start a handoff note after a delivery",
+    "except": "Collect draft artwork from the designer"
+  },
+  {
+    "name": "Get ready for an important appointment",
+    "except": "Schedule an appointment with the optician"
+  },
+  { "name": "Make a task easier to restart", "includes": ["cut4.mov"] },
+  {
+    "name": "Distinguish event dates from prep deadlines",
+    "except": "Attend the workshop on June 18"
+  },
+  {
+    "name": "Check the outcome of a job application",
+    "except": "Update my portfolio for future applications"
+  },
+  {
+    "name": "Log a change to a tagged deadline",
+    "except": "Approve factory sample"
+  },
+  { "name": "Design a small experiment", "includes": ["registration"] },
+  {
+    "name": "Leave a buffer before sending files",
+    "except": "Watch the slide presentation"
+  },
+  {
+    "name": "Make a task note for financial records",
+    "except": "Check the studio electricity bill for errors"
+  },
+  { "name": "Turn a draft into acceptance criteria", "includes": ["450"] },
+  { "name": "Revisit quick tasks in half an hour", "except": "Reply to Lee" },
+  { "name": "Prepare a release checklist", "includes": ["3.8"] },
+  {
+    "name": "Remember to collect requested feedback",
+    "except": "Give feedback on someone’s website"
+  },
+  {
+    "name": "Set aside hands-on time for cooking",
+    "except": "Buy bread for dinner"
+  },
+  {
+    "name": "Prepare for a group handoff",
+    "except": "Write the monthly support report"
+  },
+  { "name": "Save a post-task reflection" },
+  { "name": "Find a cheaper way to do the task", "includes": ["suitcase"] },
+  {
+    "name": "Keep track of recurring household maintenance",
+    "except": "Order spare filters for the kitchen"
+  },
+  {
+    "name": "Capture a lesson when resolving an incident",
+    "except": "Prepare for a scheduled maintenance window"
+  },
+  {
+    "name": "Get ready for a meeting when the reading is due",
+    "except": "Write a strategy paper for publication"
+  },
+  {
+    "name": "Plan a shopping checklist from project notes",
+    "includes": ["oak"]
+  },
+  {
+    "name": "Make time for a creative review",
+    "except": "Export the final film"
+  },
+  {
+    "name": "Record a completed repair",
+    "except": "Request quotes for fixing a broken hinge"
+  },
+  { "name": "Save a reusable procedure", "includes": ["Atlas"] },
+  { "name": "Draft a request for help", "includes": ["LedgerPro"] },
+  {
+    "name": "Make sure a return arrives on time",
+    "except": "Collect shoes from the shop"
+  },
+  {
+    "name": "Estimate a batch without counting setup twice",
+    "except": "Sketch a new badge design"
+  },
+  {
+    "name": "Prepare a client-ready update in plain English",
+    "includes": ["Atlas"]
+  },
+  {
+    "name": "Follow up on a booked service",
+    "except": "Attend the annual boiler service"
+  },
+  {
+    "name": "Turn my task into questions for a specialist",
+    "includes": ["aluminum"]
+  },
+  {
+    "name": "Reserve extra review time for long tasks",
+    "except": "Write a short update"
+  },
+  {
+    "name": "Remember to check a refund after a return",
+    "except": "Find a replacement lamp"
+  },
+  { "name": "Create a reading note from a task" },
+  {
+    "name": "Check the room before a live session",
+    "except": "Choose a course to attend"
+  },
+  {
+    "name": "Treat an hour as a time budget for practice",
+    "except": "Buy a new piano book"
+  },
+  {
+    "name": "Keep a record of volunteer work",
+    "except": "Serve lunch at the office"
+  },
+  {
+    "name": "Find tasks marked for escalation",
+    "except": "Ask supplier for shipping status"
+  },
+  { "name": "Make a schedule from a tight window", "includes": ["50"] },
+  {
+    "name": "Turn a research task into a question log",
+    "includes": ["bamboo"]
+  },
+  {
+    "name": "Review unchecked inventory before an event",
+    "except": "Review last quarter’s inventory costs"
+  },
+  { "name": "Make a private risk checklist", "includes": ["power"] },
+  { "name": "Prepare a 30-minute calendar review at the deadline" },
+  { "name": "Start a project glossary", "includes": ["WIP"] },
+  {
+    "name": "Record a change to a publication date",
+    "except": "Proofread a draft article for next year"
+  },
+  {
+    "name": "Prepare for an equipment rental return",
+    "except": "Pick up the hired floor sander"
+  },
+  {
+    "name": "Save a purchase comparison",
+    "includes": ["Lark", "Swift", "210", "180"]
+  },
+  { "name": "Create a project file index", "includes": ["cover.svg"] },
+  {
+    "name": "Check in after a trial installation",
+    "except": "Renew the annual software license"
+  },
+  {
+    "name": "Remember a plant care follow-up",
+    "except": "Order new plant pots"
+  },
+  {
+    "name": "Start a weekly review from a tagged task",
+    "except": "Prepare weekly review materials"
+  },
+  { "name": "Make waiting tasks easier to revisit", "includes": ["Amara"] },
+  {
+    "name": "Account for a unit price check",
+    "except": "Compare 50-minute and 100-minute class schedules"
+  },
+  {
+    "name": "Prepare a library return",
+    "except": "Look up the library opening hours"
+  },
+  {
+    "name": "Capture equipment settings after a test",
+    "except": "Order a new workbench"
+  },
+  { "name": "Prepare an alternate plan for bad weather", "includes": ["16"] },
+  {
+    "name": "Get a final check before handing in a translation",
+    "except": "Choose which languages to offer next year"
+  },
+  { "name": "Draft a feedback survey", "includes": ["Beacon"] },
+  {
+    "name": "Track a repair I sent away",
+    "except": "Collect the repaired camera"
+  },
+  { "name": "Extract measurements for a workshop job", "includes": ["870"] },
+  { "name": "Log a personal best", "except": "Run the river loop on Sunday" },
+  { "name": "Save a problem to revisit next month" }
+]

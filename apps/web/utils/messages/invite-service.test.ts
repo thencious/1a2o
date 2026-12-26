@@ -65,15 +65,50 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("/invite preparation", () => {
-  it("returns an unsent email request draft when the conversation and exact-name contacts provide no email", async () => {
+  it("keeps the meeting and the email request as alternatives from one extraction when no email is found", async () => {
     expect(
       await prepareConversationInvite("owner", "chat", "America/Los_Angeles"),
-    ).toEqual({
+    ).toMatchObject({
       kind: "email_request",
       text: "May I have your email for a meeting invite?",
+      proposal: {
+        title: "Project meeting",
+        start: "2026-11-10T18:00:00.000Z",
+        end: "2026-11-10T19:00:00.000Z",
+        guests: [],
+        candidateEmails: [],
+        conference: "google_meet",
+        warnings: [],
+      },
     });
     expect(model).toHaveBeenCalledTimes(1);
     expect(model.mock.calls[0][0]).toContain("127.0.0.1:3010");
+  });
+  it("keeps an in-person venue without adding a video meeting or requiring an email", async () => {
+    model.mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ...result(),
+                mode: "physical",
+                location: "Atrium",
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    expect(
+      await prepareConversationInvite("owner", "chat", "UTC", {
+        fallback: "Which address should I use?",
+      }),
+    ).toMatchObject({
+      kind: "email_request",
+      text: "Which address should I use?",
+      proposal: { location: "Atrium", guests: [], conference: "none" },
+    });
   });
   it("finds an email through an exact normalized name match in another app", async () => {
     contacts.mockResolvedValue({

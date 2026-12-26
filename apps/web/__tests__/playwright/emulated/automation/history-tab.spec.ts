@@ -56,7 +56,7 @@ test("shows persisted execution history and preserves rule filters", async ({
     page.getByText("Applied manually", { exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "All rules" }).click();
+  await page.getByRole("button", { name: "All automations" }).click();
   await page.getByRole("menuitem", { name: HISTORY_RULE_NAME }).click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("ruleId") === HISTORY_RULE_ID,
@@ -76,7 +76,7 @@ test("shows persisted execution history and preserves rule filters", async ({
     timeout: 60_000,
   });
   await expect(
-    page.getByText("No emails have been processed for this rule.", {
+    page.getByText("No emails have been processed for this automation.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -157,7 +157,6 @@ test("groups conversations and lazily pages older messages without duplicating t
   await expect(page.getByText("52 messages handled")).toBeVisible();
   expect(detailRequests).toHaveLength(0);
   await page.getByRole("button", { name: "Expand conversation" }).click();
-  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Email unavailable", { exact: true }),
   ).toHaveCount(50);
@@ -169,15 +168,16 @@ test("groups conversations and lazily pages older messages without duplicating t
     fullPage: true,
   });
   await page
-    .getByRole("button", { name: "Next messages", exact: true })
-    .click();
-  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+    .getByText("Email unavailable", { exact: true })
+    .nth(45)
+    .scrollIntoViewIfNeeded();
   await expect(
     page.getByText("Email unavailable", { exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByRole("button", { name: "Next messages", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(51);
+  await expect(page.getByText("52 messages handled")).toHaveCount(1);
+  expect(
+    detailRequests.some((url) => new URL(url).searchParams.get("page") === "2"),
+  ).toBe(true);
   await page.getByRole("button", { name: "Collapse conversation" }).click();
   await expect(
     page.getByText("Email unavailable", { exact: true }),

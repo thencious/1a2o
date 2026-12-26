@@ -9,11 +9,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import { useOnboarding } from "@/components/OnboardingModal";
 import { CardBasic } from "@/components/ui/card";
 
 export function StatsOnboarding() {
   const { isOpen, setIsOpen, onClose } = useOnboarding("Stats");
+  const android = useAndroidApp();
+  if (android) return null;
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -21,8 +24,7 @@ export function StatsOnboarding() {
         <DialogHeader>
           <DialogTitle>Welcome to email analytics</DialogTitle>
           <DialogDescription>
-            Get insights from the depths of your email and clean it up it no
-            time.
+            See what fills your inbox and where you can save space.
           </DialogDescription>
         </DialogHeader>
 

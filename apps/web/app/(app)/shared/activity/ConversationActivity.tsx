@@ -1,5 +1,7 @@
 "use client";
 
+import { ScrollPreload } from "@inboxzero/mail-ui/ScrollPreload";
+import { pagePreload } from "@/utils/workspace/page-preload";
 import Link from "next/link";
 import useSWRInfinite from "swr/infinite";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,12 @@ export function ConversationActivity() {
     { refreshInterval: 30_000, keepPreviousData: false },
   );
   const items = activity.data?.flatMap((page) => page.items) ?? [];
-  const nextCursor = activity.data?.at(-1)?.nextCursor;
+  const preload = pagePreload(
+    activity.data,
+    activity.isValidating,
+    activity.setSize,
+    (page) => page.nextCursor?.id,
+  );
   return (
     <LoadingContent
       loading={memberships.isLoading}
@@ -45,7 +52,7 @@ export function ConversationActivity() {
           error={activity.data ? undefined : activity.error}
         >
           <div className="space-y-2">
-            {!items.length && (
+            {!items.length && !preload.next && (
               <p className="text-muted-foreground text-sm">No activity yet.</p>
             )}
             {items.map((item) => (
@@ -70,7 +77,7 @@ export function ConversationActivity() {
                 )}
               </Link>
             ))}
-            {activity.error ? (
+            {activity.error && (
               <div className="flex items-center gap-2" role="alert">
                 <p className="text-destructive text-sm">
                   Could not load activity.
@@ -83,16 +90,8 @@ export function ConversationActivity() {
                   Retry
                 </Button>
               </div>
-            ) : (
-              nextCursor && (
-                <Button
-                  variant="outline"
-                  onClick={() => activity.setSize(activity.size + 1)}
-                >
-                  Load older activity
-                </Button>
-              )
             )}
+            <ScrollPreload {...preload} />
           </div>
         </LoadingContent>
       )}

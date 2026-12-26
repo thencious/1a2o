@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toastError } from "@/components/Toast";
 import { AlertCircleIcon, ClockIcon, LoaderCircleIcon } from "lucide-react";
 import type { UpcomingScheduledEmailsResponse } from "@/app/api/user/scheduled-emails/route";
 import { InlineActionButton } from "@/components/InlineActionButton";
@@ -19,7 +20,6 @@ type ScheduledEmail =
 
 export function ScheduledEmailList() {
   const { emailAccountId } = useAccount();
-  const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const { data, isLoading, error, mutate } =
     useUpcomingScheduledEmails(emailAccountId);
@@ -35,16 +35,17 @@ export function ScheduledEmailList() {
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
-    setActionError("");
     try {
       await action();
       // The action already succeeded; a refresh that fails is stale data, not a
       // failed cancel, and SWR retries on its own.
       await mutate().catch(() => {});
     } catch (failure) {
-      setActionError(
-        failure instanceof Error ? failure.message : "Something went wrong",
-      );
+      toastError({
+        title: "Could not update the scheduled email",
+        description:
+          failure instanceof Error ? failure.message : "Please try again.",
+      });
     } finally {
       setBusy(false);
     }
@@ -54,11 +55,6 @@ export function ScheduledEmailList() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {actionError && (
-        <p role="alert" className="px-4 py-2 text-destructive text-xs">
-          {actionError}
-        </p>
-      )}
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <LoadingContent loading={isLoading} error={error}>
           {rows.length === 0 ? (

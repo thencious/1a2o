@@ -415,9 +415,9 @@ function ConnectedChannelSection({
       <ItemCard>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Rule notifications</ItemTitle>
+            <ItemTitle>Automation notifications</ItemTitle>
             <ItemDescription>
-              Choose which rules send notifications and where they go.
+              Choose which automations send notifications and where they go.
             </ItemDescription>
           </ItemContent>
           {isSlack && (
@@ -451,7 +451,7 @@ function ConnectedChannelSection({
           ) : (
             <Item size="sm">
               <ItemContent>
-                <MutedText className="text-sm">No rules</MutedText>
+                <MutedText className="text-sm">No automations</MutedText>
               </ItemContent>
             </Item>
           )}

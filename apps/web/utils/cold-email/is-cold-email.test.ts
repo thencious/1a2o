@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as patterns from "@/utils/rule/pattern-preference";
 import { checkColdEmailGuards, isColdEmail } from "./is-cold-email";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import type { EmailForLLM } from "@/utils/types";
@@ -75,6 +76,44 @@ describe("isColdEmail", () => {
     env.DECISION_MODEL_COLD_EMAIL_ENABLED = false;
   });
 
+  it("ignores old AI inclusions when learning is paused and still checks prior contact", async () => {
+    const learning = vi
+      .spyOn(patterns, "senderLearningEnabled")
+      .mockResolvedValue(false);
+    try {
+      const emailAccount = getEmailAccount();
+      vi.mocked(prisma.groupItem.findFirst).mockResolvedValueOnce({
+        id: "known",
+        type: GroupItemType.FROM,
+        value: "known@example.com",
+        exclude: false,
+        source: "AI",
+      } as Awaited<ReturnType<typeof prisma.groupItem.findFirst>>);
+      mockProvider.hasPreviousCommunicationsWithSenderOrDomain.mockResolvedValueOnce(
+        true,
+      );
+      const result = await checkColdEmailGuards({
+        logger,
+        emailAccount,
+        provider: mockProvider as never,
+        email: {
+          id: "message",
+          from: "known@example.com",
+          to: emailAccount.email,
+          subject: "Hello",
+          content: "Check",
+          date: new Date(),
+        },
+        coldEmailRule: { instructions: "Check", groupId: "list" },
+      });
+      expect(result).toEqual({
+        isColdEmail: false,
+        reason: "hasPreviousEmail",
+      });
+    } finally {
+      learning.mockRestore();
+    }
+  });
   it("should recognize a known cold email sender even when from field format differs", async () => {
     const emailAccount = getEmailAccount({ id: "test-account-id" });
     const normalizedEmail = "cold.sender@example.com";
@@ -130,6 +169,7 @@ describe("isColdEmail", () => {
         type: true,
         value: true,
         exclude: true,
+        source: true,
         group: { select: { id: true, name: true } },
       },
     });
@@ -180,6 +220,7 @@ describe("isColdEmail", () => {
         type: true,
         value: true,
         exclude: true,
+        source: true,
         group: { select: { id: true, name: true } },
       },
     });
@@ -442,6 +483,7 @@ describe("isColdEmail", () => {
           type: true,
           value: true,
           exclude: true,
+          source: true,
           group: { select: { id: true, name: true } },
         },
       });

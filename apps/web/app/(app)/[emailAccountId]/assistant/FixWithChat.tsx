@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { LoadingContent } from "@/components/LoadingContent";
+import { isAutomationRule } from "@/utils/rule/scope";
 import { useRules } from "@/hooks/useRules";
 import { useModal } from "@/hooks/useModal";
 import { NEW_RULE_ID } from "@/app/(app)/[emailAccountId]/assistant/consts";
@@ -47,7 +48,8 @@ export function FixWithChat({
   message: ParsedMessage;
   results: FixWithChatResult[];
 }) {
-  const { data, isLoading, error } = useRules();
+  const { data: stored, isLoading, error } = useRules();
+  const data = stored?.filter(isAutomationRule);
   const { isModalOpen, setIsModalOpen } = useModal();
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const [explanation, setExplanation] = useState("");
@@ -58,7 +60,7 @@ export function FixWithChat({
 
   const selectedRuleName = useMemo(() => {
     if (!data) return null;
-    if (selectedRuleId === NEW_RULE_ID) return "New rule";
+    if (selectedRuleId === NEW_RULE_ID) return "New automation";
     if (selectedRuleId === NONE_RULE_ID) return "None";
     return data.find((r) => r.id === selectedRuleId)?.name ?? null;
   }, [data, selectedRuleId]);
@@ -75,16 +77,16 @@ export function FixWithChat({
 
     if (selectedRuleId === CONST_NEW_RULE_ID) {
       input = explanation?.trim()
-        ? `Create a new rule for emails like this: ${explanation.trim()}`
-        : "Create a new rule for emails like this: ";
+        ? `Create a new automation for emails like this: ${explanation.trim()}`
+        : "Create a new automation for emails like this: ";
     } else if (selectedRuleId === CONST_NONE_RULE_ID) {
       input = explanation?.trim()
-        ? `This email shouldn't have matched any rule because ${explanation.trim()}`
-        : "This email shouldn't have matched any rule because ";
+        ? `This email shouldn't have matched any automation because ${explanation.trim()}`
+        : "This email shouldn't have matched any automation because ";
     } else {
       const rulePart = selectedRuleName
-        ? `the "${selectedRuleName}" rule`
-        : "a different rule";
+        ? `the "${selectedRuleName}" automation`
+        : "a different automation";
       input = explanation?.trim()
         ? `This email should have matched ${rulePart} because ${explanation.trim()}`
         : `This email should have matched ${rulePart} because `;
@@ -157,7 +159,7 @@ export function FixWithChat({
 
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Improve Rules</DialogTitle>
+          <DialogTitle>Improve Automations</DialogTitle>
         </DialogHeader>
 
         <LoadingContent loading={isLoading} error={error}>
@@ -170,10 +172,12 @@ export function FixWithChat({
           ) : data && showExplanation ? (
             <div className="space-y-4">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">Selected rule:</span>
+                <span className="text-sm font-medium">
+                  Selected automation:
+                </span>
                 <Badge variant="secondary">
                   {selectedRuleId === NEW_RULE_ID
-                    ? "✨ New rule"
+                    ? "✨ New automation"
                     : selectedRuleId === NONE_RULE_ID
                       ? "❌ None"
                       : data.find((r) => r.id === selectedRuleId)?.name ||
@@ -184,7 +188,7 @@ export function FixWithChat({
               <div>
                 <Label
                   name="explanation"
-                  label="Why should this rule have been applied? (optional)"
+                  label="Why should this automation have been applied? (optional)"
                 />
                 <Textarea
                   id="explanation"
@@ -198,7 +202,10 @@ export function FixWithChat({
                   aria-describedby="explanation-help"
                   autoFocus
                 />
-                <p id="explanation-help" className="mt-1 text-xs text-gray-500">
+                <p
+                  id="explanation-help"
+                  className="mt-1 text-xs text-muted-foreground"
+                >
                   Providing an explanation helps the AI understand your intent
                   better
                 </p>
@@ -241,16 +248,16 @@ function RuleMismatch({
         {results.length > 0 ? (
           <ResultsDisplay results={results} />
         ) : (
-          <p>No rule matched</p>
+          <p>No automation matched</p>
         )}
       </div>
       <div className="mt-4">
         <ButtonList
-          title="Which rule did you expect it to match?"
-          emptyMessage="You haven't created any rules yet!"
+          title="Which automation did you expect it to match?"
+          emptyMessage="You haven't created any automations yet!"
           items={[
             { id: NONE_RULE_ID, name: "❌ None" },
-            { id: NEW_RULE_ID, name: "✨ New rule" },
+            { id: NEW_RULE_ID, name: "✨ New automation" },
             ...rules,
           ]}
           onSelect={onSelectExpectedRuleId}

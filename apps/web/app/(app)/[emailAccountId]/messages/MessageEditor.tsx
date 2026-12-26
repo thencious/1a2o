@@ -92,6 +92,7 @@ export function MessageEditor({
       <Textarea
         ref={field}
         aria-label="Edit message text"
+        enterKeyHint="done"
         value={text}
         disabled={busy}
         maxLength={20_000}
@@ -117,12 +118,13 @@ export function MessageEditor({
           {failure}
         </p>
       )}
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex items-center justify-end gap-2 [@media(hover:none)]:[&_button]:min-h-10">
         <Button
           type="button"
           size="sm"
           variant="ghost"
           disabled={busy}
+          data-mobile-back
           onClick={cancel}
         >
           Cancel
@@ -131,7 +133,7 @@ export function MessageEditor({
           {busy ? "Saving…" : "Save edit"}
         </Button>
       </div>
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-[10px] text-muted-foreground [@media(hover:none)]:hidden">
         Enter to save · Shift+Enter for a new line · Esc to cancel
       </p>
     </form>

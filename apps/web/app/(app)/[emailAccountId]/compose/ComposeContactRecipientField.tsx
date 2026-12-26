@@ -173,15 +173,19 @@ export function ComposeContactRecipientField({
     >
       <div
         className={cn(
-          "flex min-h-10 w-full flex-1 flex-wrap items-center gap-1.5 rounded-md text-sm disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted-foreground",
+          "flex min-h-10 w-full flex-1 flex-wrap items-center gap-1.5 rounded-md text-sm disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground",
           className,
         )}
       >
         {selectedEmailAddresses.map((emailAddress) => (
-          <Badge className="rounded-md" key={emailAddress} variant="secondary">
+          <Badge
+            className="min-w-0 max-w-full rounded-md [@media(hover:none)]:py-0 [@media(hover:none)]:pr-0"
+            key={emailAddress}
+            variant="secondary"
+          >
             <button
               aria-label={`Edit ${emailAddress}`}
-              className="cursor-pointer"
+              className="min-w-0 cursor-pointer truncate [@media(hover:none)]:min-h-9"
               onClick={() => {
                 removeSelectedEmail(emailAddress);
                 updateSearchQuery(emailAddress);
@@ -192,10 +196,11 @@ export function ComposeContactRecipientField({
             </button>
             <button
               aria-label={`Remove ${emailAddress}`}
+              className="grid shrink-0 place-items-center [@media(hover:none)]:size-9"
               onClick={() => removeSelectedEmail(emailAddress)}
               type="button"
             >
-              <XIcon className="ml-1.5 size-3" />
+              <XIcon className="ml-1.5 size-3 [@media(hover:none)]:ml-0 [@media(hover:none)]:size-3.5" />
             </button>
           </Badge>
         ))}

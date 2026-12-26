@@ -16,11 +16,11 @@ function productOverview(
 
 ${brandName} brings mail, messages, calendars, tasks, notes, contacts and AI tools into one workspace.
 
-- Mail combines Gmail and Outlook with rules, labels, reply drafts and subscription cleanup.
+- Mail combines Gmail and Outlook with automations, labels, reply drafts and subscription cleanup.
 - Messages groups conversations across connected networks. Contacts links profiles across sources.
 - Calendar shows events across accounts. Tasks can add deadlines to a calendar. Notes and Tasks share a Markdown editor and support offline edits.
 - Chat uses connected tools. Agents runs local coding sessions and scheduled prompts when the host enables them.
-- Tools manages rules and AI usage. Available actions depend on provider support and account permissions.
+- Tools manages automations and AI usage. Available actions depend on provider support and account permissions.
 
 ## Getting started
 

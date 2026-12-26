@@ -328,12 +328,12 @@ describe("AssistantInlineEmailResponse", () => {
 
     await waitFor(() => {
       expect(mockSubmitTextMessage).toHaveBeenCalledWith(
-        expect.stringContaining("Create this suggested rule: Monitoring"),
+        expect.stringContaining("Create this suggested automation: Monitoring"),
       );
     });
 
     expect(screen.queryByRole("button", { name: /Approve/i })).toBeNull();
-    expect(screen.getByText("Rule created")).toBeTruthy();
+    expect(screen.getByText("Automation created")).toBeTruthy();
   });
 
   it("renders rule suggestions with attributes split across lines", () => {

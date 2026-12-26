@@ -39,7 +39,7 @@ async function getRuleStats({
     Array<{ rule_name: string; executed_count: bigint }>
   >(Prisma.sql`
     SELECT 
-      COALESCE(r.name, 'No Rule') AS rule_name,
+      COALESCE(r.name, 'No Automation') AS rule_name,
       COUNT(er.id) AS executed_count
     FROM "ExecutedRule" er
     LEFT JOIN "Rule" r ON er."ruleId" = r.id

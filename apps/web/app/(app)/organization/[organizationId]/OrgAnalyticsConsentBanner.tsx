@@ -11,7 +11,7 @@ import { updateAnalyticsConsentAction } from "@/utils/actions/organization";
 import { useOrganizationMembership } from "@/hooks/useOrganizationMembership";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
-import { AppBannerDismissButton } from "@/app/(app)/AppAlertBanner";
+import { DismissAlert } from "@/components/workspace/WorkspaceAlerts";
 
 export function OrgAnalyticsConsentBanner() {
   const { emailAccountId } = useAccount();
@@ -68,7 +68,7 @@ export function OrgAnalyticsConsentBanner() {
           <Button onClick={handleAllow} loading={isPending}>
             Allow Access
           </Button>
-          <AppBannerDismissButton
+          <DismissAlert
             onClick={() => setDismissedOrganization(data.organizationId)}
           />
         </div>

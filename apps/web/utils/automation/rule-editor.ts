@@ -1,14 +1,29 @@
-import type { LocalRule, RuleDomain } from "./local-rules";
+import { withCooldown } from "./cooldown";
 import {
-  defaultTaskRules,
-  taskActionNames,
-  type TaskRule,
-} from "@/utils/todo/task-rules";
+  keepFilters,
+  syncTrigger,
+  isSyncTrigger,
+  triggerGroups,
+  type TriggerGroup,
+  negated,
+  alternative,
+  triggerExpression,
+} from "./trigger-logic";
 import {
-  conversationCommand,
-  needsApproval,
-  taskPolicyKey,
-} from "./action-catalog";
+  eventTitle,
+  visibleGroups,
+  scopedTrigger,
+  storeGroups,
+  isMailEvent,
+} from "./mail-triggers";
+import { incomingOnly, withIncomingScope } from "./mail-workflows";
+import { functionLabel } from "./operation-fields";
+
+import { getIntegrationToolSpec } from "@/utils/mcp/tool-specs";
+import { taskActionNames } from "@/utils/todo/task-rules";
+import { scopeKey } from "./prompt-scope";
+import { timerDescription, type TimerSpec } from "./timers";
+import { needsApproval, taskPolicyKey } from "./action-catalog";
 import { blankAction, blankWorkflow } from "./examples";
 import {
   manualTrigger,
@@ -18,174 +33,108 @@ import {
 } from "./activation";
 import {
   triggersAgentLoop,
-  domainNames,
+  canCombineEvents,
+  actionGroups,
   actionNames,
   actionDomain,
   newAction,
   type RuleAction,
   describeRule,
-  timedTrigger,
+  timerTrigger,
   triggerDomain,
   type Domain,
   type Workflow,
   type Trigger,
+  supportsFilter,
 } from "./workspace";
 
-// The same editor covers first-match classifiers, task policies and independent
-// workflows. Only the current trigger decides which runner owns a saved rule.
 export type EditorRule = Workflow & {
-  classifier?: boolean;
-  label?: string;
-  policy?: Pick<TaskRule, "action" | "value">;
+  setup?: Workflow;
 };
-// Remember vacant slots while several rules use another trigger. Returning
-// them in any order must keep the fallback below the more specific labels.
-export function nativeSlots(rules: Workflow[], count: number) {
-  const reserved = new Set(
-    rules.flatMap((rule) =>
-      rule.nativeIndex === undefined ? [] : [rule.nativeIndex],
-    ),
-  );
-  let slot = 0;
-  return Array.from({ length: count }, () => {
-    while (reserved.has(slot)) slot++;
-    return slot++;
-  });
-}
-export function asClassifier(
-  domain: RuleDomain,
-  r: LocalRule,
-  nativeIndex?: number,
+export function defaultEditorRule(
+  domain: Domain,
+  mailboxId?: string,
 ): EditorRule {
-  return {
-    id: r.id,
-    nativeIndex,
-    name: r.name,
-    enabled: r.enabled,
-    trigger: domain === "messages" ? "messages.received" : "calendars.created",
-    filters: [],
-    actions: r.steps ?? [],
-    classifier: true,
-    label: r.action === "label" ? r.label : undefined,
-    prompt: r.condition,
-  };
-}
-export function asPolicy(r: TaskRule, nativeIndex?: number): EditorRule {
-  return {
-    id: r.id,
-    nativeIndex,
-    name: r.name,
-    enabled: r.enabled,
-    trigger: "tasks.created",
-    filters: [],
-    actions: [],
-    policy: { action: r.action, value: r.value },
-    prompt: r.condition,
-  };
-}
-export function defaultEditorRule(domain: Domain): EditorRule {
   const rule = blankWorkflow(domain);
-  if (domain === "messages" || domain === "calendars")
-    return { ...rule, actions: [], label: "", classifier: true };
-  if (domain === "tasks")
+  if (domain === "mail" && mailboxId)
     return {
       ...rule,
-      actions: [],
-      policy: { action: "instruction", value: 0 },
+      mailboxId,
+      trigger: "mail.inbox",
+      filters: [incomingOnly],
+      matchPolicy: "all",
+      actions: [newAction("mail.label")],
+    };
+  if (domain === "messages" || domain === "calendars")
+    return {
+      ...rule,
+      trigger: syncTrigger(domain),
+      matchPolicy: "all",
+      actions: [newAction(`${domain}.label`)],
     };
   return rule;
 }
-export function localValue(r: EditorRule): LocalRule {
-  if (!r.classifier || !classificationTrigger(r.trigger) || r.filters.length)
-    throw new Error("Choose a valid classification trigger.");
-  return {
-    id: r.id,
-    name: r.name.trim(),
-    enabled: r.enabled,
-    action: r.label !== undefined ? "label" : "actions",
-    label: r.label ?? "",
-    condition: r.prompt?.trim() ?? "",
-    steps: r.actions.length ? r.actions : undefined,
-  };
-}
-export function workflowValue({
-  policy,
-  classifier,
-  label,
-  ...rule
-}: EditorRule): Workflow {
-  if (policy || classifier || label !== undefined)
-    throw new Error("This rule needs its original action.");
+export function workflowValue({ setup, ...rule }: EditorRule): Workflow {
   return rule;
 }
-export function taskValue(r: EditorRule): TaskRule {
-  if (!r.policy || r.trigger !== "tasks.created")
-    throw new Error("Choose a task action.");
-  return {
-    id: r.id,
-    name: r.name.trim(),
-    enabled: r.enabled,
-    ...r.policy,
-    condition: r.prompt ?? "",
-  };
-}
-export const taskWhen: Record<TaskRule["action"], string> = {
-  analyze: "New task or title change",
-  instruction: "Task analysis",
-  estimate: "Task analysis",
-  tomorrow: "Task analysis",
-  manual: "Task analysis",
-  timed: "Timed deadline",
-  all_day: "Date-only deadline",
-  duplicates: "Before calendar sync",
-  remind: "Before a deadline · task reminder",
-  urgent: "Deadline approaches",
-};
-export function taskActionText(policy: NonNullable<EditorRule["policy"]>) {
-  const { action, value } = policy;
-  const suffix =
-    action === "tomorrow"
-      ? `${String(value).padStart(2, "0")}:00`
-      : action === "urgent"
-        ? `${value} h`
-        : action === "remind"
-          ? value
-            ? `${value} min`
-            : "work estimate"
-          : "";
-  return taskActionNames[action] + (suffix ? ` · ${suffix}` : "");
-}
-export function actionSummary(action: RuleAction) {
+export function actionSummary(action: RuleAction, source?: Domain) {
   const { kind } = action;
+  if (kind === "general.timer" && action.timer)
+    return `Set timer · ${action.timer.name} · ${timerDescription(action.timer, source)}`;
   const policy = taskPolicyKey(kind);
   const description =
-    policy && action.value !== undefined
-      ? taskActionText({ action: policy, value: action.value })
+    policy === "tomorrow" && action.value !== undefined
+      ? `${taskActionNames[policy]} · ${String(action.value).padStart(2, "0")}:00`
       : actionNames[kind];
   const label = action.label ? ` ${action.label}` : "";
-  return `${domainNames[actionDomain(kind)]} · ${description}${label}`;
+  if (action.operation) return functionLabel(action.operation.name);
+  if (actionDomain(kind) === "general") return description;
+  return `${actionGroups[actionDomain(kind)]} · ${description}${label}`;
 }
 export function resetApprovals(actions: RuleAction[]) {
   return actions.map((a) =>
     needsApproval(a.kind) ? { ...a, approved: false } : a,
   );
 }
-export function triggerSummary(rule: EditorRule) {
-  return rule.policy ? taskWhen[rule.policy.action] : describeRule(rule);
+// Both the compact trigger and its explanation must describe the same filters.
+// Keep complex filters verbatim instead of dropping part of the condition.
+export function mailboxScope(filters: Workflow["filters"]) {
+  if (
+    new Set(filters.map((f) => f.field)).size !== filters.length ||
+    !filters.every(
+      (f) =>
+        !negated(f.join) &&
+        !alternative(f.join) &&
+        f.operator === "equals" &&
+        ["thread", "direction", "mailStage"].includes(f.field),
+    )
+  )
+    return;
+  const value = (key: string) => filters.find((f) => f.field === key)?.value;
+  return {
+    direction: value("direction"),
+    thread: value("thread"),
+    stage: value("mailStage"),
+  };
 }
-export function usesActionPrompt(r: EditorRule) {
-  if (r.classifier || r.policy || r.actions.length !== 1 || r.prompt)
-    return false;
-  const kind = r.actions[0].kind;
-  return (
-    kind === "agents.send" ||
-    kind === "agents.draft" ||
-    (boundTrigger(r.trigger) && conversationCommand(kind))
-  );
+
+export function triggerSummary(rule: EditorRule, timers?: TimerSpec[]) {
+  const scope =
+    !rule.orTriggers?.length &&
+    rule.trigger === "mail.inbox" &&
+    mailboxScope(rule.filters);
+  if (scope) {
+    const label = visibleGroups(rule)
+      .map((g) => eventTitle(g.trigger, true))
+      .join(" OR ");
+    return withCooldown(
+      [label, scope.thread, scope.stage].filter(Boolean).join(" · "),
+      rule.cooldownMs,
+    );
+  }
+  return describeRule(rule, timers);
 }
 export function promptSummary(rule: EditorRule) {
-  if (usesActionPrompt(rule))
-    return rule.actions[0].text?.trim() || "Text after trigger";
   return rule.prompt?.trim() || "";
 }
 export function updateEditorRule(
@@ -193,193 +142,249 @@ export function updateEditorRule(
   patch: Partial<EditorRule>,
 ): EditorRule {
   const next = { ...rule, ...patch };
-  if (patch.filters?.length && next.classifier)
-    return switchTrigger(next, next.trigger);
+  if (manualTrigger(next.trigger)) next.matchPolicy = undefined;
+  // An approval covers its inputs, including every earlier step it may read.
+  if (patch.actions) {
+    const changed = patch.actions.findIndex((a, i) => a !== rule.actions[i]);
+    if (changed >= 0) {
+      const moved =
+        rule.actions.includes(patch.actions[changed]) ||
+        patch.actions.length < rule.actions.length;
+      const firstDependent = moved ? changed : changed + 1;
+      next.actions = [
+        ...patch.actions.slice(0, firstDependent),
+        ...resetApprovals(patch.actions.slice(firstDependent)),
+      ];
+    }
+  }
   if (
-    ["command", "prompt", "promptMode", "filters", "minutes", "arguments"].some(
-      (key) => Object.hasOwn(patch, key),
-    )
+    triggerDomain(next.trigger) === "mail" &&
+    (rule.mailboxId !== next.mailboxId ||
+      rule.timerId !== next.timerId ||
+      rule.setup?.mailboxId !== next.setup?.mailboxId)
+  ) {
+    next.actions = next.actions.map((a) =>
+      !a.target && (a.folder || a.channel || a.integration)
+        ? retargetMailAction(a)
+        : a,
+    );
+  }
+  if (
+    [
+      "command",
+      "prompt",
+      "matchPolicy",
+      "exclusiveGroup",
+      "format",
+      "filters",
+      "mailboxId",
+      "trigger",
+      "orTriggers",
+      "timerId",
+      "includePast",
+      "setup",
+      "arguments",
+      "context",
+      "skipUnchanged",
+      "cooldownMs",
+    ].some((key) => Object.hasOwn(patch, key)) ||
+    ((Object.hasOwn(patch, "scope") || Object.hasOwn(patch, "historyLimit")) &&
+      scopeKey(triggerDomain(rule.trigger), rule) !==
+        scopeKey(triggerDomain(next.trigger), next))
   ) {
     next.actions = resetApprovals(next.actions);
   }
-  return patch.filters?.length === 0 ? restoreClassifier(next) : next;
+  return next;
 }
-// Editing proceeds top-to-bottom. When an action has its own built-in AI step,
-// move the user's wording there rather than asking another model first.
+// A prompt is independent of the destination. New actions that need a typed
+// result can suggest a format, but never overwrite a user's instructions.
 export function changeRuleActions(
   draft: EditorRule,
   actions: RuleAction[],
-  classifier: boolean,
-  label?: string,
 ): Partial<EditorRule> {
-  const result: Partial<EditorRule> = { actions, classifier, label };
-  if (classifier) return { ...result, promptMode: undefined };
-  const previous = draft.actions[0];
-  const next = actions[0];
-  const replacing = next && next.kind !== previous?.kind;
-  if (!replacing || actions.length !== 1) return result;
-  const direct = usesActionPrompt({
-    ...draft,
-    actions,
-    classifier: false,
-    prompt: undefined,
-  });
-  const written =
-    previous &&
-    usesActionPrompt(draft) &&
-    previous.text !== newAction(previous.kind).text
-      ? previous.text
-      : draft.prompt;
-  if (direct) {
-    if (written?.trim()) result.actions = [{ ...next, text: written }];
-    result.prompt = undefined;
-    result.promptMode = undefined;
-  } else if (written && !draft.prompt) {
-    result.prompt = written;
-    result.promptMode = "write";
+  const result: Partial<EditorRule> = { actions };
+  const [next] = actions;
+  if (!next || actions.length !== 1 || next.kind === draft.actions[0]?.kind)
+    return result;
+  if (
+    next.transform &&
+    !next.target &&
+    !draft.prompt?.trim() &&
+    (draft.trigger.startsWith("messages.") ||
+      (draft.trigger.startsWith("tasks.") && next.transform.format === "task"))
+  ) {
+    const { transform, ...action } = next;
+    return {
+      ...result,
+      ...transform,
+      ...(draft.scope || draft.historyLimit !== undefined
+        ? { scope: draft.scope, historyLimit: draft.historyLimit }
+        : {}),
+      actions: [action],
+    };
   }
+  if (next.kind === "tasks.analyze" && draft.format === "task")
+    result.actions = [{ kind: "tasks.analyze" }];
+  if (next.kind === "contacts.save" && draft.format === "contacts")
+    result.actions = [{ kind: next.kind, fromPrompt: true }];
+  if (next.kind === "calendars.invite" && draft.format === "invitation")
+    result.actions = [{ ...next, transform: undefined }];
+  if (next.kind === "agents.draft" && draft.prompt?.trim())
+    result.actions = [{ ...next, text: "{text}" }];
   return result;
 }
-export function switchTrigger(r: EditorRule, trigger: Trigger): EditorRule {
+export function chooseTrigger(
+  r: EditorRule,
+  trigger: Trigger,
+  mailboxId?: string,
+  fresh = false,
+) {
+  if (!mailboxId || !isMailEvent(trigger))
+    return switchTrigger(r, trigger, fresh);
+  const next = switchTrigger(r, scopedTrigger(trigger, true), fresh);
+  const groups = visibleGroups(next).map((g) => ({ ...g, trigger }));
+  return { ...next, ...storeGroups(groups, mailboxId) };
+}
+
+export function switchTrigger(
+  r: EditorRule,
+  trigger: Trigger,
+  fresh = false,
+): EditorRule {
   const domain = triggerDomain(trigger);
   const bound = boundTrigger(trigger);
   const manual = manualTrigger(trigger);
   const sameBindingType =
     textTrigger(trigger) === textTrigger(r.trigger) &&
     hotkeyTrigger(trigger) === hotkeyTrigger(r.trigger);
+  const pristine =
+    !r.prompt?.trim() &&
+    r.actions.length === 1 &&
+    (JSON.stringify(r.actions[0]) === JSON.stringify(blankAction(domain)) ||
+      (r.actions[0].kind === `${domain}.label` &&
+        !r.actions[0].label &&
+        !r.actions[0].target));
+  const useInput = fresh && bound && !boundTrigger(r.trigger) && pristine;
   const current = [...r.actions];
-  if (r.policy) {
-    const { action, value } = r.policy;
-    if (action !== "instruction" || r.prompt?.trim())
-      current.unshift({
-        kind: `tasks.${action}`,
-        ...(action !== "instruction" && { value }),
-        ...(r.prompt && { text: r.prompt }),
-      });
-  } else if (r.label)
-    current.unshift({
-      kind:
-        triggerDomain(r.trigger) === "messages"
-          ? "messages.label"
-          : "calendars.label",
-      label: r.label,
-    });
-  const actions = resetApprovals(current).map((a) => {
+  const actions = resetApprovals(current).map((action) => {
+    const a =
+      action.runLate && !timerTrigger(trigger)
+        ? { ...action, runLate: undefined }
+        : action;
     if (triggersAgentLoop(a.kind, domain, manual))
       return { ...a, kind: "agents.draft" as const, approved: false };
     return a;
   });
-  const interactive =
-    bound &&
-    actions.length === 1 &&
-    conversationCommand(actions[0].kind) &&
-    !r.prompt;
-  const { policy, classifier, label, ...base } = r;
+  const { setup, ...base } = r;
+  const groups = triggerGroups(r);
+  const primary = retargetGroup(groups[0], trigger);
+  const alternatives = groups.slice(1).flatMap((group) => {
+    if (trigger === "agents.run") return [];
+    if (group.trigger === r.trigger) return [retargetGroup(group, trigger)];
+    if (canCombineEvents(trigger, group.trigger)) return [group];
+    return [];
+  });
   const next: EditorRule = {
     ...base,
-    trigger,
-    filters: manual ? [] : r.filters,
-    minutes: timedTrigger(trigger) ? (r.minutes ?? 30) : undefined,
+    ...triggerExpression([primary, ...alternatives]),
+    mailboxId: trigger === "mail.inbox" ? r.mailboxId : undefined,
+    timerId: timerTrigger(trigger) ? r.timerId : undefined,
+    ...(timerTrigger(trigger) && setup && { setup }),
     command: bound ? (sameBindingType ? r.command : "") : undefined,
     arguments:
       textTrigger(trigger) && sameBindingType ? r.arguments : undefined,
-    prompt: interactive || policy ? undefined : r.prompt,
-    promptMode: interactive || policy ? undefined : r.promptMode,
-    actions: actions.length ? actions : [blankAction(domain)],
+    matchPolicy: manual
+      ? undefined
+      : (r.matchPolicy ??
+        (isSyncTrigger(trigger) &&
+        (!r.prompt?.trim() || r.promptSteps?.includes("match"))
+          ? "all"
+          : undefined)),
+    actions: useInput
+      ? [newAction("general.input")]
+      : actions.length
+        ? actions
+        : [blankAction(domain)],
   };
-  return restoreClassifier(next);
+  return next;
 }
 
-export function classificationTrigger(trigger: Trigger) {
-  return trigger === "messages.received" || trigger === "calendars.created";
+export function retargetGroup(
+  group: TriggerGroup,
+  trigger: Trigger,
+  scoped = false,
+): TriggerGroup {
+  if (group.trigger === trigger) return group;
+  const source = scopedTrigger(trigger, scoped);
+  let filters =
+    trigger === "agents.run"
+      ? []
+      : keepFilters(
+          group.filters,
+          (f) =>
+            supportsFilter(source, f.field) &&
+            // A mailbox feed's direction is the event itself.
+            (f.field !== "direction" ||
+              (group.trigger !== "mail.inbox" && source !== "mail.inbox")),
+        );
+  if (trigger === "mail.inbox") filters = withIncomingScope(filters);
+  return { trigger, filters };
 }
 
-// A round trip through a shortcut must restore first-match classification,
-// including the original priority. Explicit targets and filters stay independent.
-function restoreClassifier(rule: EditorRule): EditorRule {
-  if (
-    rule.nativeIndex === undefined ||
-    !classificationTrigger(rule.trigger) ||
-    rule.filters.length ||
-    !rule.prompt?.trim() ||
-    rule.prompt.length > 4000 ||
-    rule.promptMode === "write"
+export function newTriggerGroup({
+  trigger,
+  filters,
+}: TriggerGroup): TriggerGroup {
+  // Retain the visible direction when starting another mailbox alternative.
+  const scope =
+    trigger === "mail.inbox"
+      ? filters.filter((f) => f.field === "direction")
+      : [];
+  return { trigger, filters: scope };
+}
+
+// Message, channel, folder and remote integration IDs belong to an account.
+// Labels are matched by name and can follow a rule to another inbox.
+export function retargetMailAction(
+  action: RuleAction,
+  target?: string,
+): RuleAction {
+  const remoteFields = getIntegrationToolSpec(
+    action.integration?.name,
+    action.integration?.tool,
   )
-    return rule;
-  const first = rule.actions[0];
-  if (first?.kind === `${triggerDomain(rule.trigger)}.label` && first.target)
-    return rule;
-  const label =
-    first?.kind === `${triggerDomain(rule.trigger)}.label`
-      ? first.label
-      : undefined;
-  const steps = label !== undefined ? rule.actions.slice(1) : rule.actions;
-  if (steps.length > 8 || (label && label.length > 60)) return rule;
+    ?.args.filter((arg) => arg.control.type === "remote-select")
+    .flatMap((a) => [a.key, a.displayValueKey]);
   return {
-    ...rule,
-    classifier: true,
-    label,
-    promptMode: undefined,
-    actions: steps,
+    ...action,
+    target: target || undefined,
+    messageId: undefined,
+    channel: undefined,
+    folder: undefined,
+    approved: undefined,
+    integration: action.integration
+      ? {
+          ...action.integration,
+          args: Object.fromEntries(
+            Object.entries(action.integration.args).filter(
+              ([k]) => !remoteFields?.includes(k),
+            ),
+          ),
+        }
+      : undefined,
   };
 }
 
-export function changePolicyAction(
-  draft: EditorRule,
-  next: RuleAction,
-): EditorRule {
-  const policy = draft.policy;
-  if (!policy || next.kind === `tasks.${policy.action}`) return draft;
-  const deadline = policy.action === "urgent" || policy.action === "remind";
-  const event = switchTrigger(draft, deadline ? "tasks.due" : "tasks.created");
-  const prompt =
-    policy.action === "instruction" || policy.action === "estimate"
-      ? draft.prompt
-      : undefined;
-  const newPolicy = taskPolicyKey(next.kind);
-  if (newPolicy) {
-    const custom = newPolicy === "instruction" || newPolicy === "estimate";
-    return restorePolicy({
-      ...event,
-      actions: [custom && prompt ? { ...next, text: prompt } : next],
-    });
-  }
-  const before = { ...event, prompt };
-  return updateEditorRule(before, changeRuleActions(before, [next], false));
-}
-
-export function taskTiming(rule: EditorRule) {
-  if (rule.policy) return rule.policy;
-  const first = rule.actions[0];
-  const action = first && taskPolicyKey(first.kind);
-  if (
-    !action ||
-    first.target ||
-    rule.actions.length !== 1 ||
-    rule.filters.length ||
-    rule.prompt?.trim()
-  )
-    return;
-  return { action, value: first.value ?? 0 };
-}
-export function restorePolicy(rule: EditorRule): EditorRule {
-  const policy = taskTiming(rule);
-  if (!policy) return rule;
-  const condition =
-    rule.actions[0]?.text ??
-    (policy.action === "instruction"
-      ? ""
-      : (defaultTaskRules().find((r) => r.action === policy.action)
-          ?.condition ?? ""));
-  return {
-    id: rule.id,
-    name: rule.name,
-    enabled: rule.enabled,
-    nativeIndex: rule.nativeIndex,
-    trigger: "tasks.created",
-    policy,
-    prompt: condition,
-    filters: [],
-    actions: [],
-  };
+export function editorMailbox(
+  rule: EditorRule,
+  rules: Workflow[],
+  current?: string,
+) {
+  if (triggerDomain(rule.trigger) !== "mail") return;
+  if (boundTrigger(rule.trigger)) return current;
+  if (!timerTrigger(rule.trigger)) return rule.mailboxId;
+  if (rule.setup) return rule.setup.mailboxId;
+  if (!rule.timerId) return;
+  return rules.find((r) => r.actions.some((a) => a.timer?.id === rule.timerId))
+    ?.mailboxId;
 }

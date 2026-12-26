@@ -5,6 +5,10 @@ import {
   userDataFile,
 } from "@/utils/storage/encrypted-json";
 import { runInSequence } from "@/utils/storage/files.mjs";
+import {
+  analysisInstruction,
+  analysisOption,
+} from "@/utils/automation/task-workflows";
 import { randomUUID } from "node:crypto";
 import { assertTodoOwner } from "./storage";
 import { SafeError } from "@/utils/error";
@@ -15,7 +19,7 @@ import {
   type WorkflowUpdate,
 } from "@/utils/automation/workspace-store";
 import type { CalendarPrompt } from "./calendar-types";
-import { defaultTaskRules, type TaskRule } from "./task-rules";
+import { defaultTaskPreferences, type TaskRule } from "./task-rules";
 
 export type CalendarTarget = { connectionId: string; calendarId: string };
 export type TodoIntegration = {
@@ -66,11 +70,15 @@ export async function getTodoIntegration(
   userId: string,
 ): Promise<TodoIntegration> {
   if (!ownsWorkspace(userId)) return readIntegration(userId);
-  const [state, { policies }] = await Promise.all([
+  const [state, book] = await Promise.all([
     readIntegration(userId),
     getRuleBook(userId, "tasks"),
   ]);
-  return policies ? { ...state, ...policies } : state;
+  return {
+    ...state,
+    rulesRevision: book.revision,
+    taskRules: book.rules.flatMap((rule) => analysisOption(rule) ?? []),
+  };
 }
 
 export async function saveTaskRules(
@@ -82,7 +90,7 @@ export async function saveTaskRules(
   const replace = (current: string) => {
     if (input.revision !== current)
       throw new SafeError(
-        "Task rules changed in another window. Reload before saving.",
+        "Task automations changed in another window. Reload before saving.",
       );
     return { taskRules: input.rules, rulesRevision: revision };
   };
@@ -92,22 +100,33 @@ export async function saveTaskRules(
     });
     return { revision, saved: true };
   }
-  const config = await updateRuleBook(
-    userId,
-    "tasks",
-    workflows,
-    async ({ policies }) => ({
-      policies: replace(
-        (policies ?? (await readIntegration(userId))).rulesRevision,
-      ),
-    }),
+  const book = await getRuleBook(userId, "tasks");
+  replace(book.revision);
+  if (workflows && workflows.revision !== book.revision)
+    throw new SafeError(
+      "Automations changed in another window. Reload before saving.",
+    );
+  const entries = new Map(
+    input.rules.map((r) => [r.id, analysisInstruction(r)]),
   );
-  return { revision, saved: true, config };
+  const rules = (workflows?.rules ?? book.rules).flatMap((rule) => {
+    if (!analysisOption(rule)) return [rule];
+    const next = entries.get(rule.id);
+    entries.delete(rule.id);
+    return next ? [next] : [];
+  });
+  const config = await updateRuleBook(userId, "tasks", {
+    enabled: workflows?.enabled ?? book.enabled,
+    domain: "tasks",
+    revision: book.revision,
+    rules: [...rules, ...entries.values()],
+  });
+  return { revision: config.revision, saved: true, config };
 }
 
 async function readIntegration(userId: string): Promise<TodoIntegration> {
   const initial: TodoIntegration = {
-    taskRules: defaultTaskRules(),
+    taskRules: defaultTaskPreferences(),
     rulesRevision: "initial",
     defaultCalendar: null,
     ntfyTopic: "",
@@ -137,7 +156,11 @@ export async function updateTodoIntegration<T>(
   const path = file(userId);
   return runInSequence(path, async () => {
     const state = await getTodoIntegration(userId);
-    const checkpoint = () => writeEncryptedJson(path, state);
+    const checkpoint = () => {
+      if (!ownsWorkspace(userId)) return writeEncryptedJson(path, state);
+      const { taskRules, rulesRevision, ...preferences } = state;
+      return writeEncryptedJson(path, preferences);
+    };
     const result = await change(state, checkpoint);
     await checkpoint();
     return result;

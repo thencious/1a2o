@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { env } from "./env";
+import { localAgentSocket } from "./utils/agents/agent-socket";
 import { isIndexingAllowed } from "./utils/indexing";
 import type { NextConfig } from "next";
 
@@ -137,6 +138,7 @@ const nextConfig: NextConfig = {
           [
             "connect-src 'self' https: wss: https://*.mux.com https://*.litix.io",
             microsoftEmulatorOrigin,
+            env.LOCAL_AGENTS_ENABLED === "true" ? localAgentSocket : null,
             env.LOCAL_AGENTS_ENABLED === "true"
               ? new URL(env.NEXT_PUBLIC_BASE_URL).origin.replace(/^http/, "ws")
               : null,
@@ -189,8 +191,15 @@ const nextConfig: NextConfig = {
         // Auth routes: security headers only, CORS handled by better-auth based on trustedOrigins
         source: "/api/auth/:path*",
       },
-      {
-        source: "/api/user/todo/app",
+      // The app embeds exactly these four editor documents. The offline
+      // worker preserves response headers, including frame restrictions.
+      ...[
+        "/api/user/todo/app",
+        "/open-todo-zero/offline.html",
+        "/open-todo-zero/index.html",
+        "/open-todo-zero/notes.html",
+      ].map((source) => ({
+        source,
         headers: securityHeaders.map((header) => ({
           ...header,
           value:
@@ -203,7 +212,7 @@ const nextConfig: NextConfig = {
                   )
                 : header.value,
         })),
-      },
+      })),
       {
         headers: [
           {
@@ -430,6 +439,12 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
+      // The signed-in editor must match its host even while an older service
+      // worker owns the offline /open-todo-zero/ files in another tab.
+      {
+        source: "/workspace-editor/:version/:path*",
+        destination: "/open-todo-zero/:path*",
+      },
       ...(env.LOCAL_AGENTS_ENABLED === "true"
         ? [
             {

@@ -33,11 +33,13 @@ test("creates, edits, toggles, and deletes a manual automation rule", async ({
   await page.goto(`/${emailAccountId}/automation`);
   await expectVisibleAfterTransientFetch(
     page,
-    page.getByRole("heading", { name: "Rules", exact: true }),
+    page.getByRole("heading", { name: "Automation", exact: true }),
   );
 
-  const createDialog = page.getByRole("dialog", { name: "Create Rule" });
-  await page.getByRole("button", { name: "Add Rule", exact: true }).click();
+  const createDialog = page.getByRole("dialog", { name: "Create Automation" });
+  await page
+    .getByRole("button", { name: "Add Automation", exact: true })
+    .click();
   await expect(createDialog).toBeVisible();
   await expect(
     createDialog.getByRole("combobox", { name: "Trigger" }),
@@ -54,7 +56,7 @@ test("creates, edits, toggles, and deletes a manual automation rule", async ({
     .click();
   await page.getByRole("option", { name: "Archive" }).click();
   await createDialog
-    .getByRole("textbox", { name: "Rule name" })
+    .getByRole("textbox", { name: "Automation name" })
     .fill(RULE_NAME);
   const createButton = createDialog.getByRole("button", { name: "Create" });
   await expect(createButton).toBeEnabled();
@@ -76,9 +78,9 @@ test("creates, edits, toggles, and deletes a manual automation rule", async ({
 
   await ruleRow.getByRole("button", { name: "Toggle menu" }).click();
   await page.getByRole("menuitem", { name: "Edit manually" }).click();
-  const editDialog = page.getByRole("dialog", { name: "Edit Rule" });
+  const editDialog = page.getByRole("dialog", { name: "Edit Automation" });
   await editDialog
-    .getByRole("textbox", { name: "Rule name" })
+    .getByRole("textbox", { name: "Automation name" })
     .fill(UPDATED_RULE_NAME);
   await editDialog.getByRole("button", { name: "Save" }).click();
   await expect
@@ -105,7 +107,9 @@ test("creates, edits, toggles, and deletes a manual automation rule", async ({
   page.once("dialog", (dialog) => dialog.accept());
   await updatedRuleRow.getByRole("button", { name: "Toggle menu" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page.getByText("Rule deleted", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Automation deleted", { exact: true }),
+  ).toBeVisible();
   await expect(updatedRuleRow).toHaveCount(0);
   await expect
     .poll(() => getRuleState(emailAccountId), { timeout: 60_000 })

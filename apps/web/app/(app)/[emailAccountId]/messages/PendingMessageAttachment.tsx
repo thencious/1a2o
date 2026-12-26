@@ -1,5 +1,6 @@
 "use client";
 
+import { ImagePreview } from "@/components/ImageViewer";
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { X } from "lucide-react";
@@ -31,14 +32,16 @@ export function PendingMessageAttachment({
           title={file.name}
         >
           {preview?.file === file && (
-            <Image
-              src={preview.url}
-              alt="Pending image attachment"
-              width={64}
-              height={64}
-              unoptimized
-              className="size-full rounded-md object-cover"
-            />
+            <ImagePreview name={file.name} src={preview.url}>
+              <Image
+                src={preview.url}
+                alt="Pending image attachment"
+                width={64}
+                height={64}
+                unoptimized
+                className="size-full rounded-md object-cover"
+              />
+            </ImagePreview>
           )}
           <Button
             type="button"
@@ -46,7 +49,7 @@ export function PendingMessageAttachment({
             size="icon"
             aria-label="Remove message attachment"
             onClick={onRemove}
-            className="absolute -right-1 -top-1 size-5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+            className="absolute -right-1 -top-1 size-5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:size-8"
           >
             <X className="size-3" />
           </Button>
@@ -58,7 +61,7 @@ export function PendingMessageAttachment({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
+            className="size-6 [@media(hover:none)]:size-9"
             aria-label="Remove message attachment"
             onClick={onRemove}
           >

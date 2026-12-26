@@ -1,50 +1,125 @@
+import { syncTrigger } from "./trigger-logic";
 import "server-only";
 import type { Logger } from "@/utils/logger";
-import type { LocalRule, RuleItem, RuleDomain } from "./local-rules";
-import { executeAction } from "./execute";
+import type { ChatMessage } from "@/utils/beeper/types";
+import type { RuleItem, RuleDomain } from "./local-rules";
+import { drainObserved } from "./background";
+import { enqueueObserved } from "./event-queue";
+import {
+  fingerprint,
+  sameSnapshot,
+  sourceTime,
+  observedTime,
+  olderSnapshot,
+} from "./classification-results";
+import { read } from "./label-store";
 import type { RuleEvent } from "./workspace";
-import { hashId } from "./workspace-store";
+import { hashId, type WorkflowConfig } from "./workspace-store";
+import type { Observed } from "./events";
 
-export async function applyClassification(
+// Classification is batched and may finish after the next message arrives.
+// Use only the incoming message matching the version that was classified.
+export function classifiedMessage(
+  item: Pick<RuleItem, "id" | "version">,
+  messages: ChatMessage[],
+) {
+  const time = Date.parse(item.version);
+  const matching = messages.filter(
+    (m) => m.chatId === item.id && Date.parse(m.time) === time,
+  );
+  const [message] = matching;
+  if (matching.length !== 1 || message.deleted || message.outgoing) return;
+  return {
+    time,
+    chatId: message.chatId,
+    messageId: message.id,
+    sender: message.sender,
+    text: message.text.slice(0, 16_000),
+  };
+}
+
+type Synced = {
+  item: RuleItem;
+  existing?: boolean;
+  observedAt?: number;
+  context?: string;
+  metadata?: Partial<RuleEvent> & { time: number };
+};
+export async function dispatchSynced(
   userId: string,
-  source: RuleDomain,
-  rule: LocalRule,
-  item: RuleItem,
-  since: number,
-  metadata: Partial<RuleEvent> & { time: number },
+  domain: RuleDomain,
+  config: WorkflowConfig,
+  batch: Synced[],
   logger: Logger,
 ) {
-  // Historical pages can be classified again without replaying their side effects.
+  const now = Date.now();
+  const { config: current, results: previous } = await read(userId, domain);
   if (
-    !rule.enabled ||
-    !Number.isFinite(metadata.time) ||
-    metadata.time < since ||
-    metadata.time > Date.now() + 60_000
+    !current.enabled ||
+    current.syncPaused ||
+    current.syncRevision !== config.syncRevision
   )
     return;
-  for (const [index, action] of (rule.steps ?? []).entries()) {
-    try {
-      await executeAction(
-        userId,
-        {
-          source,
-          key: hashId("classifier", rule.id, index),
-          name: rule.name,
-          item: {
-            ...item,
-            itemId: item.id,
-            ...metadata,
-            id: hashId(item.id, item.version || metadata.time),
-          },
-          action,
-        },
-        logger,
+  const events = batch.flatMap<Observed>(
+    ({ item, metadata, context, existing, observedAt = now }) => {
+      // A title, the available context and the label definitions may change
+      // independently of the underlying message or calendar revision.
+      const signature = fingerprint(item);
+
+      const prior = previous[item.id];
+      const sourceAt = sourceTime(domain, item, observedAt, metadata?.time);
+      if (olderSnapshot({ sourceAt, observedAt }, prior)) return [];
+      const unchanged = sameSnapshot(
+        prior,
+        item,
+        config.syncRevision ?? "initial",
       );
-    } catch {
-      logger.warn("Could not run classification action", {
-        source,
-        action: action.kind,
-      });
-    }
-  }
+      if (unchanged && !prior?.held?.length) return [];
+      const occurrence = hashId(
+        item.id,
+        domain === "messages" && sourceAt
+          ? sourceAt
+          : item.version || metadata?.time,
+      );
+
+      const repeated =
+        prior &&
+        (prior.occurrence
+          ? prior.occurrence === occurrence ||
+            prior.occurrence === hashId(item.id, item.version || metadata?.time)
+          : prior.fingerprint === signature ||
+            (metadata?.time !== undefined &&
+              Date.parse(prior.at) >= metadata.time));
+      return {
+        trigger: syncTrigger(domain),
+        item: {
+          ...item,
+          itemId: item.id,
+          ...(domain === "messages" && {
+            chatId: item.id,
+            contextTime: sourceAt,
+          }),
+          ...metadata,
+          time: observedAt,
+          id: hashId(signature, config.syncRevision),
+        },
+        synced: {
+          ...(unchanged && { resume: prior?.held }),
+          sourceAt,
+          context,
+          existing,
+          occurrence,
+          occurredAt: repeated
+            ? undefined
+            : observedTime(metadata?.time, observedAt),
+          fingerprint: signature,
+          revision: config.syncRevision ?? "initial",
+        },
+      };
+    },
+  );
+  await enqueueObserved(userId, domain, config, events);
+  await drainObserved(userId, domain, config, logger, { syncOnly: true });
+  const { results } = await read(userId, domain);
+  return new Map(batch.map(({ item }) => [item.id, results[item.id]]));
 }

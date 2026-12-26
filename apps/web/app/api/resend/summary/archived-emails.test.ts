@@ -65,7 +65,7 @@ describe("archived email summary", () => {
         from: "Other <other@example.com>",
         subject: "Snippet fallback",
         sentAt: archivedAt,
-        ruleName: "Automation rule",
+        ruleName: "Automation",
         url: "mail://message-2",
       },
     ]);

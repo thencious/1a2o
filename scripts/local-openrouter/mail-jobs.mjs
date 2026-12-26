@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { runDesktopNotificationsOnce } from "./windows-notifications.mjs";
-import { checkInboundHealth } from "./inbound-health.mjs";
+import { checkInboundHealth, nextInboundCheck } from "./inbound-health.mjs";
 
 export async function runMailJobsOnce({ secret, fetchImpl = fetch }) {
   if (!secret) throw new Error("Local scheduled mail requires CRON_SECRET");
@@ -47,22 +47,30 @@ async function main() {
   const timer = setInterval(heartbeat, 30_000);
   const owner = process.env.LOCAL_BEEPER_OWNER_ID || process.env.LOCAL_AGENTS_OWNER_ID;
   const retryFile = owner && healthPath(root, owner) + ".retry";
+  let nextCheck = { at: 0, accountIds: [] };
   let checkingInbound = false;
   async function checkMail() {
-    if (checkingInbound || stopping) return;
+    if (!owner || checkingInbound || stopping) return;
+    const startedAt = Date.now();
+    const manual = existsSync(retryFile);
+    if (!manual && startedAt < nextCheck.at) return;
+    const accountIds = manual ? [] : nextCheck.accountIds;
     checkingInbound = true;
+    let accounts = null;
     try {
-      if (retryFile) rmSync(retryFile, { force: true });
-      await checkInboundHealth({ root, owner, secret: process.env.CRON_SECRET, python: process.env.LOCAL_AGENTS_PYTHON });
+      if (manual) rmSync(retryFile, { force: true });
+      accounts = await checkInboundHealth({ root, owner, secret: process.env.CRON_SECRET, python: process.env.LOCAL_AGENTS_PYTHON, accountIds });
       status.inboundMonitorError = null;
     } catch (error) { status.inboundMonitorError = error.message; }
-    finally { checkingInbound = false; }
+    finally {
+      nextCheck = nextInboundCheck(startedAt, accounts, accountIds);
+      status.inboundNextCheckAt = new Date(nextCheck.at).toISOString();
+      status.inboundRetryCount = nextCheck.accountIds.length;
+      checkingInbound = false;
+    }
   }
   void checkMail();
-  const inboundTimer = setInterval(checkMail, 120_000);
-  const retryTimer = setInterval(() => {
-    if (retryFile && existsSync(retryFile)) void checkMail();
-  }, 1000);
+  const inboundTimer = setInterval(checkMail, 1000);
   let notificationsRunning = false;
   let linkedInRunning = false;
   const linkedInTimer = setInterval(async () => {
@@ -109,7 +117,6 @@ async function main() {
   } finally {
     clearInterval(timer);
     clearInterval(inboundTimer);
-    clearInterval(retryTimer);
     clearInterval(notificationsTimer);
     clearInterval(linkedInTimer);
     status.phase = "stopped";

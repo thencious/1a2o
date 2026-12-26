@@ -38,7 +38,12 @@ export function fileName(path: string) {
   }
 }
 export function localFile(url: string) {
-  if (/^(?:https?:|data:|blob:|mailto:|#|\/\/|\\\\)/i.test(url)) return false;
+  if (/^(?:#|[/\\]{2}|(?![a-z]:[/\\])[a-z][\w+.-]*:)/i.test(url)) return false;
+  return previewableFile(url) || /\.[a-z0-9]{1,16}$/i.test(url);
+}
+
+// Files without an inline viewer can still be revealed in their folder.
+export function previewableFile(url: string) {
   return (
     !!mediaKind(url) ||
     /\.(docx|pptx|xlsx|csv|md|txt|html|tsx?|jsx?|py|rs|go|java|cpp|c|h|css|json|toml|ya?ml|tex)(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)?$/i.test(
