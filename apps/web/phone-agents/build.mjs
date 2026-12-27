@@ -23,14 +23,17 @@ const shared = {
   setup(builder) {
     // Streamdown uses Shiki's JS engine. Don't also package the default
     // Oniguruma WebAssembly fallback on Android.
-    builder.onResolve({ filter: /^shiki$/ }, (args) => ({
-      path: args.resolveDir,
+    // Keep the importer directory out of the virtual module ID. Otherwise
+    // esbuild reports it as a package path when collecting license notices.
+    builder.onResolve({ filter: /^shiki$/ }, ({ path, resolveDir }) => ({
+      path,
       namespace: "android-shiki",
+      pluginData: { resolveDir },
     }));
     builder.onLoad(
       { filter: /.*/, namespace: "android-shiki" },
-      ({ path }) => ({
-        resolveDir: path,
+      ({ pluginData }) => ({
+        resolveDir: pluginData.resolveDir,
         loader: "js",
         contents: `
         import {createBundledHighlighter} from "shiki/core";
