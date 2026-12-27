@@ -34,7 +34,7 @@ export function TimePicker({
         disabled={disabled}
         required={required}
         className={cn(
-          "bg-background w-32 appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none",
+          "w-32 appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none",
           className,
         )}
       />

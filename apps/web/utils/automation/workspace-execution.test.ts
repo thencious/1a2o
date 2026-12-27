@@ -1,4 +1,4 @@
-import { listMessages } from "@/utils/beeper/service";
+import { listMessages, sendMessage } from "@/utils/beeper/service";
 import { hash } from "@/public/open-todo-zero/deadlines.js";
 import { matchConditions } from "./rule-matching";
 import { mailObservations, sentMailSince } from "./mail-event";
@@ -71,6 +71,7 @@ import {
 import {
   newAction,
   domains,
+  allDefaults,
   commandDefaults,
   saveWorkflows,
   type RuleAction,
@@ -169,6 +170,10 @@ vi.mock("@/utils/contacts/save-details", () => ({
   saveContactDetails: vi.fn(),
 }));
 vi.mock("@/utils/beeper/service", () => ({
+  sendMessage: vi.fn(async () => ({
+    pendingMessageID: "pending-one",
+    chatID: "one",
+  })),
   writableBeeperChat: vi.fn(async () => ({ chat: { title: "Selected chat" } })),
   listMessages: vi.fn(async () => ({
     items: [{ text: "Client project", time: "2026-12-14T10:00:00Z" }],
@@ -7180,5 +7185,160 @@ describe("ordered sync results", () => {
     expect(state.history[0].ruleName).toBe("First · Second");
     expect(actionCompletion).toHaveBeenCalledTimes(3);
     expect(await readRuns(user)).toHaveLength(2);
+  });
+});
+
+describe("shared manual automations", () => {
+  it("rechecks the active tab before handing a stale fallback request to AI", async () => {
+    const shared = await getWorkflows(user, "all");
+    const input = {
+      domain: "all",
+      origin: "messages",
+      revision: shared.revision,
+      id: shared.rules[0].id,
+      requestId: crypto.randomUUID(),
+      selection: { chatId: "one" },
+      argument: "draft a response",
+    } as const;
+    await expect(runManualRule(user, input, logger)).rejects.toThrow(
+      "more specific",
+    );
+    const custom = [{ ...commandDefaults[1], arguments: true }];
+    await replaceRules("messages", custom);
+    await expect(
+      runManualRule(user, { ...input, argument: "invite Alex" }, logger),
+    ).rejects.toThrow("more specific");
+    expect(actionCompletion).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+  it("installs the shared bindings only on first use, and respects editing and removal", async () => {
+    const config = await getWorkflows(user, "all");
+    expect(config.rules).toEqual(allDefaults);
+    const rule = { ...config.rules[0], actions: [newAction("general.show")] };
+    const next = await replaceRules("all", [rule]);
+    const result = await runManualRule(
+      user,
+      {
+        domain: "all",
+        id: rule.id,
+        origin: "notes",
+        revision: next.revision,
+        requestId: crypto.randomUUID(),
+        argument: "my request",
+      },
+      logger,
+    );
+    expect(result.outputs).toEqual([
+      expect.objectContaining({ action: "general.show", text: "my request" }),
+    ]);
+    await replaceRules("all", []);
+    expect((await getWorkflows(user, "all")).rules).toEqual([]);
+  });
+  it("hands off one unmatched command once, without a persistent command draft or external send", async () => {
+    const config = await getWorkflows(user, "all");
+    const input = {
+      domain: "all",
+      origin: "messages",
+      id: config.rules[0].id,
+      revision: config.revision,
+      requestId: crypto.randomUUID(),
+      argument: 'invite "two" people',
+      selection: { chatId: "one" },
+    } as const;
+    const first = await runManualRule(user, input, logger);
+    expect(first.outputs).toEqual([
+      expect.objectContaining({
+        action: "general.chat",
+        text: 'invite "two" people',
+        target: "one",
+      }),
+    ]);
+    expect((await runManualRule(user, input, logger)).outputs).toEqual([]);
+    expect((await readRuns(user)).some((run) => run.draft)).toBe(false);
+    expect(sendMessage).not.toHaveBeenCalled();
+    await expect(
+      runManualRule(user, { ...input, argument: " " }, logger),
+    ).rejects.toThrow("trigger");
+  });
+  it.each([
+    "tasks",
+    "notes",
+  ] as const)("saves only a deliberate selection to %s", async (destination) => {
+    const config = await getWorkflows(user, "all");
+    const rule = config.rules.find(
+      (r) => r.actions[0].kind === `${destination}.create`,
+    )!;
+    const input = {
+      domain: "all",
+      origin: "mail",
+      revision: config.revision,
+      id: rule.id,
+      requestId: crypto.randomUUID(),
+      selection: {
+        title: "Source",
+        text: "entire email",
+        input: "unrelated",
+        selection: "Book a table\nfor two",
+      },
+    } as const;
+    await expect(
+      runManualRule(user, { ...input, selection: {} }, logger),
+    ).rejects.toThrow("trigger");
+    expect(appendWorkspaceItem).not.toHaveBeenCalled();
+    await runManualRule(user, input, logger);
+    expect(appendWorkspaceItem).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({
+        notes: expect.stringContaining("Book a table\nfor two"),
+      }),
+      destination,
+    );
+    expect(
+      JSON.stringify(vi.mocked(appendWorkspaceItem).mock.calls),
+    ).not.toMatch(/entire email|unrelated/);
+    expect(actionCompletion).not.toHaveBeenCalled();
+  });
+  it("previews a message without delivery, submits through the connected provider once and rejects stale approvals", async () => {
+    const rule: Workflow = {
+      ...allDefaults[1],
+      actions: [
+        {
+          kind: "messages.send",
+          target: "one",
+          text: "Share {text}",
+          approved: true,
+        },
+      ],
+    };
+    const config = await replaceRules("all", [rule]);
+    const preview = await testRuleMatches(
+      user,
+      rule.trigger,
+      { title: "Source", text: "book", selection: "book" },
+      true,
+    );
+    expect(preview.previews[0]?.output).toContain("Share book");
+    expect(sendMessage).not.toHaveBeenCalled();
+    const input = {
+      id: rule.id,
+      domain: "all",
+      origin: "notes",
+      revision: config.revision,
+      requestId: crypto.randomUUID(),
+      selection: { selection: "book" },
+    } as const;
+    await runManualRule(user, input, logger);
+    await runManualRule(user, input, logger);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(user, {
+      chatId: "one",
+      requestId: expect.any(String),
+      text: "Share book",
+    });
+    await replaceRules("all", []);
+    await expect(
+      runManualRule(user, { ...input, requestId: crypto.randomUUID() }, logger),
+    ).rejects.toThrow("changed");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });

@@ -208,13 +208,11 @@ function ConversationDestination({
           onChange({
             ...action,
             target: target === "__current__" ? undefined : target,
+            approved: undefined,
           })
         }
       >
-        <SelectTrigger
-          aria-label={label}
-          className="h-9 bg-background font-normal"
-        >
+        <SelectTrigger aria-label={label} className="font-normal">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent

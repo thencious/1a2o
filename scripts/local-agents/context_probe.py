@@ -29,9 +29,32 @@ def visible_turn(turn):
     }
 
 
+def preview_row(client, thread):
+    # Some older rollouts are readable but absent from the SQLite item index.
+    try:
+        page = client.request("thread/turns/list", history_params(thread, limit=1))
+    except RuntimeError:
+        return None
+    if not page.get("data"):
+        return None
+    turn = page["data"][0]
+    visible = visible_turn(turn)
+    prompt = reply = ""
+    for message in visible["messages"]:
+        if message["role"] == "user":
+            prompt, reply = message["text"][:640], ""
+        else:
+            reply = message["text"][:640]
+    return {"id": thread, "prompt": prompt, "reply": reply, "status": turn.get("status"),
+            "activity_ms": (visible.get("at") or 0) * 1000}
+
+
 def read_pages(client, requests):
     result = []
     for request in requests:
+        if request.get("preview"):
+            result.append(preview_row(client, request["id"]))
+            continue
         params = history_params(request["id"], request.get("cursor"))
         page = client.request("thread/turns/list", params)
         result.append({

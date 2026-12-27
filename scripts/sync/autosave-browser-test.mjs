@@ -169,7 +169,7 @@ async function verifyCloudSnapshot() {
         uploaded = route.request().postDataJSON();
         await new Promise(resolve => { release = resolve; });
       }
-      return route.fulfill({ json: { saved: true }, headers });
+      return route.fulfill({ json: { rev: route.request().postDataJSON().rev }, headers });
     }
     if (url.pathname.startsWith("/open-todo-zero/")) return route.fulfill({ body: readFileSync(resolve(assets, url.pathname.slice("/open-todo-zero/".length))), contentType: "text/javascript" });
     return route.fulfill({ status: 404 });

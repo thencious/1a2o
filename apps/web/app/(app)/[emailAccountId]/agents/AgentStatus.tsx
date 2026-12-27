@@ -30,7 +30,38 @@ export const agentStatusColors = {
   Disconnected: "var(--ui-status-unavailable)",
   "CLI exited": "var(--ui-status-unavailable)",
   "Choose chat": neutral,
+  Offline: neutral,
 };
+
+export function agentDisplayStatus(
+  connection: keyof typeof agentStatusColors,
+  working?: boolean,
+  savedOnly?: boolean,
+): keyof typeof agentStatusColors {
+  if (connection !== "Connected") return connection;
+  if (working) return "Working";
+  return savedOnly ? "Offline" : "Connected";
+}
+
+// Keep the stroke inside the portrait at both list and panel sizes.
+export function AgentOutline() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 size-full"
+      fill="none"
+    >
+      <rect
+        x="0.7"
+        y="0.7"
+        rx="4.3"
+        style={{ width: "calc(100% - 1.4px)", height: "calc(100% - 1.4px)" }}
+        stroke="var(--agent-status-color)"
+        strokeWidth="1.4"
+      />
+    </svg>
+  );
+}
 
 export function AgentStatus({
   status,
@@ -86,23 +117,7 @@ export function AgentStatus({
             ) : (
               <UserRound className="size-4 text-muted-foreground" />
             )}
-            {/* SVG keeps the fractional stroke at every display scale. */}
-            <svg
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 size-full"
-              viewBox="0 0 25 25"
-              fill="none"
-            >
-              <rect
-                x="0.7"
-                y="0.7"
-                width="23.6"
-                height="23.6"
-                rx="4.3"
-                stroke="var(--agent-status-color)"
-                strokeWidth="1.4"
-              />
-            </svg>
+            <AgentOutline />
           </span>
         )}
       </button>
@@ -124,7 +139,7 @@ export function AgentStatus({
             align="start"
             sideOffset={6}
             collisionPadding={8}
-            className="flex w-fit max-w-[calc(100vw-1rem)] flex-col rounded-xl border-input bg-card p-1 text-foreground shadow-lg dark:border-input dark:text-foreground"
+            className="flex w-fit max-w-[calc(100vw-1rem)] flex-col rounded-xl border-input p-1 shadow-lg"
           >
             {onRetry && (
               <Button

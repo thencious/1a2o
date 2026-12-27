@@ -26,6 +26,8 @@ export type RuleSelection = ContactProperties & {
   etag?: string;
   eventId?: string;
   messageId?: string;
+  chatId?: string;
+  conversationId?: string;
 };
 
 export function selectedRuleItem(
@@ -49,11 +51,22 @@ export function selectedRuleItem(
     return { itemId: row?.dataset.taskId ?? row?.dataset.noteId };
   }
   const selector = `[data-rule-source="${domain}"]`;
+  const reader =
+    domain === "mail" ? target.closest('[data-testid="thread-reader"]') : null;
   const element =
     target.closest(selector) ??
-    (domain === "agents" ? null : active.querySelector(selector));
+    (domain === "agents" ? null : (reader ?? active).querySelector(selector));
   try {
-    return JSON.parse(element?.getAttribute("data-rule-item") ?? "{}");
+    const item: RuleSelection = JSON.parse(
+      element?.getAttribute("data-rule-item") ?? "{}",
+    );
+    const messageId =
+      reader &&
+      target.closest<HTMLElement>("[data-thread-message-id]")?.dataset
+        .threadMessageId;
+    if (messageId && messageId !== item.itemId)
+      return { mailboxId: item.mailboxId, itemId: messageId, messageId };
+    return item;
   } catch {
     return {};
   }

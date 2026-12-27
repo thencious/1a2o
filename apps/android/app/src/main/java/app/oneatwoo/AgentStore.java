@@ -54,7 +54,7 @@ final class AgentStore {
         } else edit.apply();
     }
 
-    private String read(String id) throws Exception {
+    String read(String id) throws Exception {
         String value = preferences.getString(id, "");
         if (value.isEmpty()) return "";
         String[] pieces = value.split("\\.", 2);

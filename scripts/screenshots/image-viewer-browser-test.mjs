@@ -64,7 +64,7 @@ async function open(mobile = false) {
       : { width: 1060, height: 694 },
     isMobile: mobile,
     hasTouch: mobile,
-    colorScheme: "dark",
+    colorScheme: process.env.SCREENSHOT_THEME === "light" ? "light" : "dark",
   });
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => {
@@ -106,7 +106,7 @@ async function open(mobile = false) {
     return wait();
   };
   const screen = (name) =>
-    page.screenshot({ path: output + "/" + channel + "-" + name + ".png" });
+    page.screenshot({ path: `${output}/${channel}-${name}.png` });
   const close = async () => {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
@@ -118,6 +118,24 @@ async function desktop() {
   const { page, dialog, show, wait, read, screen, close } = await open();
   const center = await show("Open image: message.png");
   await screen("fit");
+  const closeButton = dialog.getByRole("button", { name: "Close", exact: true });
+  await closeButton.hover();
+  const corner = await closeButton.evaluate((button) => {
+    const viewer = button.closest('[role="dialog"]');
+    const outer = viewer.getBoundingClientRect();
+    const inner = button.getBoundingClientRect();
+    const radius = (node) =>
+      Number.parseFloat(getComputedStyle(node).borderTopRightRadius);
+    return {
+      top: inner.top - outer.top,
+      right: outer.right - inner.right,
+      inset: radius(viewer) - radius(button),
+    };
+  });
+  assert.ok(corner.top > 0);
+  assert.equal(corner.top, corner.right);
+  assert.equal(corner.inset, corner.top);
+  await screen("close-hover");
   assert.equal(
     await page.evaluate(() =>
       document.activeElement?.hasAttribute("data-image-viewport"),
@@ -158,7 +176,7 @@ async function desktop() {
       new DOMMatrix(
         getComputedStyle(document.querySelector("[data-image-viewport] img"))
           .transform,
-      ).a > 100000,
+      ).a > 100_000,
   );
   await screen("deep");
   await dialog.getByRole("button", { name: "Reset zoom" }).click();

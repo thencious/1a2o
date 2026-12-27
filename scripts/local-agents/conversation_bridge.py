@@ -8,7 +8,7 @@ import threading
 import time
 from conversation_input import turn_input
 from conversation_artifacts import ThreadArtifacts
-from conversation_history import history_params, detail_request, display_items, open_conversation, MissingConversation
+from conversation_history import history_params, detail_request, display_items, open_conversation, browse_conversation, MissingConversation
 
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
@@ -38,13 +38,14 @@ def read_codex(client, inbox):
         inbox.put(("error", str(error)))
 
 
-def run(thread_id):
+def run(thread_id, browsing=False):
     inbox = queue.Queue()
     threading.Thread(target=read_browser, args=(inbox,), daemon=True).start()
     client = ProxyClient(os.environ["LOCAL_AGENTS_CODEX_PATH"], timeout=15)
     try:
         scope = {"threadId": thread_id}
-        resumed, history, fresh = open_conversation(client, thread_id)
+        load = browse_conversation if browsing else open_conversation
+        resumed, history, fresh = load(client, thread_id)
         cwd = resumed.get("cwd") or resumed["thread"].get("cwd") or os.getenv("LOCAL_AGENTS_PANEL_CWD")
         artifacts = ThreadArtifacts(cwd, thread_id)
         def observe_turns(turns):
@@ -148,7 +149,7 @@ def run(thread_id):
                             rejoin_at = time.monotonic()
                             if first_turn:
                                 catchup_at = time.monotonic() + 1
-                elif params.get("threadId") == thread_id:
+                elif not browsing and params.get("threadId") == thread_id:
                     if method == "turn/completed":
                         observe_turns([params["turn"]])
                     if method == "item/completed":
@@ -175,6 +176,13 @@ def run(thread_id):
                 message = json.loads("".join(chunks))
                 chunks, chunk_size = [], 0
             action = message.get("type")
+            if browsing and action not in {
+                "models", "older", "turnItems", "savedOutput", "savedImage", "artifact",
+                "usage", "files", "chats", "skills", "plugins", "mcp", "quoteChat", "goals",
+            }:
+                emit({"type":"result", "action":action, "token":message.get("token"),
+                      "error":"Reopen this conversation before changing it."})
+                continue
             if action in ("artifact", "openArtifactFolder"):
                 reply = {"type": "result", "action": action, "token": message.get("token")}
                 try:
@@ -298,7 +306,7 @@ def run(thread_id):
 
 if __name__ == "__main__":
     try:
-        run(sys.argv[1])
+        run(sys.argv[1], browsing="--history" in sys.argv[2:])
     except MissingConversation as error:
         emit({"type": "error", "code": "thread_missing", "error": str(error)})
     except Exception as error:

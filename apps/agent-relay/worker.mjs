@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 // presents only its own random relay ticket. Neither is a decryption key.
 const bytes = new TextEncoder();
 const protocol = "onea2o.agents.v1";
-const path = /^\/v1\/([A-Za-z0-9_-]{43})\/(pc|phone)$/;
+const path = /^\/v1\/([A-Za-z0-9_-]{43})\/(pc|phone|display)$/;
 const hash = /^[a-f0-9]{64}$/;
 const denied = () => new Response(null, { status: 403 });
 async function channelId(request, env, tenant, side) {
@@ -14,7 +14,7 @@ async function channelId(request, env, tenant, side) {
     offered === protocol &&
     ticket?.match(/^access\.([a-f0-9]{64})\.([A-Za-z0-9_-]{43})$/);
   const signature =
-    side === "pc"
+    side !== "phone"
       ? request.headers
           .get("Authorization")
           ?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -27,19 +27,20 @@ async function channelId(request, env, tenant, side) {
     false,
     ["verify"],
   );
+  const channel = request.headers.get("X-Device");
+  if (side !== "phone" && !hash.test(channel)) return;
   const valid = await crypto.subtle.verify(
     "HMAC",
     key,
     Uint8Array.from(signature.match(/../g), (pair) =>
       Number.parseInt(pair, 16),
     ),
-    bytes.encode(`${side}:${tenant}`),
+    bytes.encode(
+      side === "display" ? `display:${tenant}:${channel}` : `${side}:${tenant}`,
+    ),
   );
   if (!valid) return;
-  if (side === "pc") {
-    const channel = request.headers.get("X-Device");
-    return hash.test(channel) ? channel : undefined;
-  }
+  if (side !== "phone") return channel;
   const digest = await crypto.subtle.digest("SHA-256", bytes.encode(mobile[2]));
   return Array.from(new Uint8Array(digest), (x) =>
     x.toString(16).padStart(2, "0"),
@@ -50,11 +51,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const match = path.exec(url.pathname);
+    if (!match || url.search) return denied();
+    const display = match[2] === "display";
     if (
-      !match ||
-      request.method !== "GET" ||
-      url.search ||
-      request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+      display
+        ? request.method !== "POST" ||
+          request.headers.has("Origin") ||
+          request.headers.has("Upgrade")
+        : request.method !== "GET" ||
+          request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
     )
       return denied();
     if (
@@ -66,6 +71,10 @@ export default {
     const channel = await channelId(request, env, tenant, side);
     if (!channel) return denied();
     const id = env.CHANNEL.idFromName(`${tenant}.${channel}`);
+    if (display)
+      return env.CHANNEL.get(id).fetch("https://channel/display", {
+        method: "POST",
+      });
     // No relay tickets or operator credentials enter the Durable Object.
     return env.CHANNEL.get(id).fetch(`https://channel/${side}`, {
       headers: { Upgrade: "websocket" },
@@ -90,6 +99,19 @@ export class Channel extends DurableObject {
   fetch(request) {
     const side = new URL(request.url).pathname.slice(1);
     const pc = this.current("pc");
+    // A display request has no WebSocket and cannot carry a payload, observe a
+    // QR code, replace a phone, or act as either paired endpoint.
+    if (side === "display") {
+      if (!pc) return new Response(null, { status: 503 });
+      if (!this.displayed || Date.now() - this.displayed > 5000) {
+        this.displayed = Date.now();
+        pc.send(":display");
+      }
+      return new Response(null, {
+        status: 204,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     if (side === "phone" && !pc) return new Response(null, { status: 503 });
     const previous = this.current("phone");
     previous?.close(4001, "Replaced");
@@ -117,6 +139,7 @@ export class Channel extends DurableObject {
   }
   webSocketClose(socket) {
     const side = this.ctx.getTags(socket)[0];
+    if (socket.readyState === 2) socket.close(1000);
     const next = this.current(side);
     if (next && next !== socket) return;
     if (side === "pc") this.current("phone")?.close(4002, "Desktop offline");

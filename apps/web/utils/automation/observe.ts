@@ -23,7 +23,7 @@ import { getTodoState } from "@/utils/todo/storage";
 import { noteChecklist } from "./checklist";
 import {
   automaticRule,
-  domains,
+  automationDomains,
   triggerDomain,
   type Domain,
   type RuleEvent,
@@ -376,7 +376,7 @@ export async function activeConfigs(
   const enabled = new Map<Domain, WorkflowConfig>();
   if (!ownsWorkspace(userId)) return enabled;
   await Promise.all(
-    domains.map(async (domain) => {
+    automationDomains.map(async (domain) => {
       const config = await getWorkflows(userId, domain).catch(() => {
         logger.warn("Could not load automations", { domain });
         return null;

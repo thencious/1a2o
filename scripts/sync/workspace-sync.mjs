@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { safetyInterval } from "../../apps/web/public/open-todo-zero/sync-events.mjs";
+import {
+  consolidateRecoveryCopies,
+  mergeWorkspaceItems,
+} from "../../apps/web/public/open-todo-zero/workspace-data.mjs";
 import {
   atomicWrite,
   fileRevision,
@@ -12,12 +17,9 @@ import {
   unpackCloudState,
   unseal,
 } from "../../apps/web/utils/todo/cloud-sync-core.mjs";
-import {
-  consolidateRecoveryCopies,
-  mergeWorkspaceItems,
-} from "../../apps/web/public/open-todo-zero/workspace-data.mjs";
 
-const remoteInterval = 15_000;
+const retryInterval = 15_000;
+const notModified = Symbol("not modified");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -59,9 +61,11 @@ export function createWorkspaceSync({
   const cloudKey = Buffer.from(config.key, "hex");
   const url = `${config.url}/v1/documents/${document}`;
   let lastFile,
+    latestRevision,
+    pendingEvent,
     nextCheck = 0;
 
-  async function request(init) {
+  async function request(init, known) {
     const response = await fetchImpl(url, {
       ...init,
       redirect: "error",
@@ -69,8 +73,10 @@ export function createWorkspaceSync({
       headers: {
         Authorization: `Bearer ${config.token}`,
         "Content-Type": "application/json",
+        ...(known ? { "If-None-Match": `"${known}"` } : {}),
       },
     });
+    if (!init && known && response.status === 304) return notModified;
     if (!init && response.status === 404) {
       await response.body?.cancel();
       return null;
@@ -146,20 +152,16 @@ export function createWorkspaceSync({
     return candidate;
   }
 
-  return async function tick() {
+  async function tick() {
     const marker = await fileRevision(localFile);
-    if (marker === lastFile && now() < nextCheck) return;
+    if (pendingEvent?.rev && pendingEvent.rev === latestRevision)
+      pendingEvent = undefined;
+    if (!pendingEvent && marker === lastFile && now() < nextCheck) return;
+    // Consume only the hint that started this pull. A later hint can arrive
+    // during the GET, reconciliation or PUT and must wake the next pass.
+    pendingEvent = undefined;
     lastFile = marker;
-    nextCheck = now() + remoteInterval;
-    const response = await request();
-    const remote =
-      response === null
-        ? null
-        : validate(unpackCloudState(response.payload, cloudKey));
-    if (remote && remote.revision !== response.rev)
-      throw Error(
-        "Cloud backup validation failed. Local copies are unchanged.",
-      );
+    nextCheck = now() + retryInterval;
     const meta = await read(metaFile);
     if (
       meta !== undefined &&
@@ -167,6 +169,21 @@ export function createWorkspaceSync({
     ) {
       throw Error("Invalid sync baseline. Local copies are unchanged.");
     }
+    const response = await request(undefined, config.events && meta?.revision);
+    const remote =
+      response === null
+        ? null
+        : response === notModified
+          ? meta.baseline
+          : validate(unpackCloudState(response.payload, cloudKey));
+    if (
+      response &&
+      response !== notModified &&
+      remote?.revision !== response.rev
+    )
+      throw Error(
+        "Cloud backup validation failed. Local copies are unchanged.",
+      );
     const candidate = await withFileLock(localFile, () =>
       reconcile(remote, meta),
     );
@@ -189,7 +206,8 @@ export function createWorkspaceSync({
       });
     }
     const at = now();
-    nextCheck = at + remoteInterval;
+    latestRevision = candidate?.revision;
+    nextCheck = at + (config.events ? safetyInterval : retryInterval);
     return {
       syncedAt: at,
       checkedAt: at,
@@ -197,5 +215,14 @@ export function createWorkspaceSync({
       pending: (await fileRevision(localFile)) !== lastFile,
       error: null,
     };
+  }
+  tick.document = document;
+  tick.filename = localFile;
+  tick.notify = (event) => {
+    if (event && (event.doc !== document || event.rev === latestRevision))
+      return false;
+    pendingEvent = event || {};
+    return true;
   };
+  return tick;
 }

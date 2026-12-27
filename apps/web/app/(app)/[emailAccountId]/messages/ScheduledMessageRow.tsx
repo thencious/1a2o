@@ -151,7 +151,7 @@ export function ScheduledMessageRow({
             autoFocus
             rows={1}
             maxLength={12_000}
-            className="h-6 min-w-0 flex-1 resize-none rounded border bg-background px-1 leading-5 text-foreground"
+            className="h-6 min-w-0 flex-1 resize-none rounded border bg-field px-1 leading-5 text-foreground"
             value={text}
             disabled={busy}
             onChange={(event) => draft.edit(event.target.value)}

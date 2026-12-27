@@ -57,6 +57,56 @@ export type PickerAgent = AgentsMetadata["chats"][number] & {
 
 export type AgentPointer = Pick<AgentPanel, "id" | "chat_id">;
 
+function activityTime(
+  panel?: AgentPanel,
+  chat?: AgentsMetadata["chats"][number],
+) {
+  return (
+    panel?.preview?.at ??
+    chat?.preview?.at ??
+    (chat?.lastActivityAt ?? chat?.lastEndedAt ?? chat?.updated_at ?? 0) * 1000
+  );
+}
+
+// The phone indexes conversations, not the desktop's draggable panel slots.
+// A saved entry has no authority to change a panel until the PC resumes it.
+export function phoneAgentList(
+  panels: AgentPanel[],
+  catalog?: AgentsMetadata,
+): AgentPanel[] {
+  const saved = new Map(catalog?.chats.map((chat) => [chat.id, chat]));
+  const rows = new Map<string, AgentPanel>();
+  for (const panel of panels) {
+    const key = panel.chat_id || panel.id;
+    if (!rows.has(key)) rows.set(key, panel);
+  }
+  for (const chat of saved.values()) {
+    const live = rows.get(chat.id);
+    if (live) {
+      if (!live.preview && chat.preview)
+        rows.set(chat.id, { ...live, preview: chat.preview });
+      continue;
+    }
+    rows.set(chat.id, {
+      id: `saved:${chat.id}`,
+      savedOnly: true,
+      chat_id: chat.id,
+      chat_title: chat.title || "Untitled agent",
+      cwd: chat.cwd,
+      cwd_manual: false,
+      model: chat.model,
+      effort: chat.effort ?? "Default",
+      taskId: null,
+      message: "",
+      preview: chat.preview,
+    });
+  }
+  function activity(panel: AgentPanel) {
+    return activityTime(panel, saved.get(panel.chat_id));
+  }
+  return [...rows.values()].sort((a, b) => activity(b) - activity(a));
+}
+
 export function lastAgentPanel(
   panels: AgentPanel[],
   last?: AgentPointer,
@@ -89,11 +139,7 @@ export function pickerAgents(
   order: "recent" | "panels" = "recent",
 ): PickerAgent[] {
   const chats = metadata?.chats ?? [];
-  const ranked =
-    order === "recent"
-      ? [...chats].sort((a, b) => (b.lastEndedAt ?? 0) - (a.lastEndedAt ?? 0))
-      : chats;
-  const catalog = new Map(ranked.map((chat) => [chat.id, chat]));
+  const catalog = new Map(chats.map((chat) => [chat.id, chat]));
   const active = new Map<string, AgentPanel>();
   for (const panel of panels) {
     if (panel.chat_id && !active.has(panel.chat_id))
@@ -105,7 +151,12 @@ export function pickerAgents(
       : [...active.keys(), ...catalog.keys()],
   );
   if (preparingId && !active.has(preparingId)) ids.delete(preparingId);
-  return Array.from(ids, (id) => {
+  const ordered = [...ids];
+  if (order === "recent") {
+    const time = (id: string) => activityTime(active.get(id), catalog.get(id));
+    ordered.sort((a, b) => time(b) - time(a));
+  }
+  return ordered.map((id) => {
     const chat = catalog.get(id);
     const panel = active.get(id);
     const title = (chat?.title || panel?.chat_title || "").trim();

@@ -6,6 +6,7 @@ import {
   protocol,
   relayUrl,
 } from "./protocol.mjs";
+import { assembleFrames, splitFrames } from "./frames.mjs";
 
 export function openSocket({ url, tenant, token, grant }) {
   if (!isKey(tenant) || !isKey(token) || !/^[a-f0-9]{64}$/.test(grant))
@@ -45,7 +46,12 @@ export async function pairPhone(info, name, save, connect = openSocket) {
 
 // One connection per visible screen. After a break, only a list request is
 // replayed. The UI must explicitly reopen a still-matching panel.
-export function connectPhone({ device, notify, connect = openSocket }) {
+export function connectPhone({
+  device,
+  notify,
+  connect = openSocket,
+  workspace = 1,
+}) {
   let active,
     closed = false,
     attempt = 0,
@@ -54,6 +60,7 @@ export function connectPhone({ device, notify, connect = openSocket }) {
     if (closed) return;
     clearTimeout(retry);
     const secure = createSession("phone", device.key);
+    const assemble = assembleFrames(40 * 1024 * 1024);
     const socket = connect(device);
     let opened = false,
       connected = false,
@@ -77,8 +84,10 @@ export function connectPhone({ device, notify, connect = openSocket }) {
     function write(data) {
       sending = sending
         .then(async () => {
-          if (active === current && socket.readyState === 1)
-            socket.send(await secure.send(data));
+          for (const frame of splitFrames(data)) {
+            if (active !== current || socket.readyState !== 1) return;
+            socket.send(await secure.send(frame));
+          }
         })
         .catch(() => socket.close());
     }
@@ -94,14 +103,18 @@ export function connectPhone({ device, notify, connect = openSocket }) {
       reading = reading
         .then(async () => {
           if (active !== current || closed) return;
-          const data = await secure.receive(e.data);
+          const frame = await secure.receive(e.data);
           if (active !== current || closed) return;
           last = Date.now();
-          if (!data) {
+          if (!frame) {
             if (opened) return socket.close();
             opened = true;
-            write({ type: "list" });
-          } else if (data.type === "connected") {
+            write({ type: "list", workspace });
+            return;
+          }
+          const data = assemble(frame);
+          if (!data) return;
+          if (data.type === "connected") {
             clearTimeout(handshake);
             connected = true;
             attempt = 0;

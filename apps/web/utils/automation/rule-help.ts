@@ -28,6 +28,8 @@ export const stepHelp = {
 export type TriggerChoice = Trigger | "inbox" | "thread";
 
 const shared = {
+  highlight:
+    "Select text or items, then click this automation in the highlight menu. The selection becomes the starting text for the prompt and actions.",
   command:
     "Type the phrase and press Enter in this tab. If additional text is allowed, anything after a space becomes input for the automation.",
   hotkey:
@@ -38,6 +40,8 @@ const shared = {
 type SharedTrigger = `${Domain}.${keyof typeof shared}`;
 
 const events: Record<Exclude<TriggerChoice, SharedTrigger>, string> = {
+  "all.slash":
+    "Runs when you submit a slash command that matches no specific command, including when you add text to a command that accepts none. The text after the slash is the input.",
   inbox:
     "Checks incoming mail in this mailbox, including replies to existing threads.",
   thread:
@@ -153,7 +157,7 @@ function eventHelp(trigger: TriggerChoice, rule?: TriggerContext) {
     const domain = triggerDomain(trigger);
     const window = promptScope(domain, rule);
     return [
-      `In ${domainNames[domain]}, type ${rule.command} and press Enter.`,
+      `In ${domain === "all" ? "any tab" : domainNames[domain]}, type ${rule.command} and press Enter.`,
       takesArgument(rule)
         ? "You can add text after a space to give the automation more input."
         : "Use the phrase on its own.",
@@ -162,7 +166,12 @@ function eventHelp(trigger: TriggerChoice, rule?: TriggerContext) {
       .filter(Boolean)
       .join(" ");
   }
-  if (suffix === "command" || suffix === "hotkey" || suffix === "timer")
+  if (
+    suffix === "command" ||
+    suffix === "hotkey" ||
+    suffix === "timer" ||
+    suffix === "highlight"
+  )
     return shared[suffix];
   return events[trigger as keyof typeof events];
 }
@@ -170,6 +179,8 @@ function eventHelp(trigger: TriggerChoice, rule?: TriggerContext) {
 export const actionHelp: Record<ActionKind, string> = {
   "general.input":
     "Puts the result back in the input where you started the automation. You can edit it before sending or saving.",
+  "general.chat":
+    "As the final action of a button, typed command or shortcut, asks the assistant in the current tab. Otherwise it prepares a command for you to review and run in Chat.",
   "general.show":
     "Shows the result for you to read. It leaves your input unchanged and sends nothing.",
   "general.timer":
@@ -213,6 +224,8 @@ export const actionHelp: Record<ActionKind, string> = {
     "Creates a new unsent email in the chosen mailbox’s Drafts folder with a recipient, subject and body.",
   "messages.label":
     "Applies the label to the conversation in Messages so you can filter the thread by that label.",
+  "messages.send":
+    "Sends the message immediately when the automation runs. Choose a conversation and approve sending before you enable it. Use Prepare message to review it first.",
   "messages.text":
     "Prepares editable text for the chosen conversation in Messages. You decide when to send it.",
   "messages.later":

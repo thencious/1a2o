@@ -36,6 +36,7 @@ import {
 } from "@/utils/automation/workspace";
 import {
   boundTrigger,
+  highlightTrigger,
   hotkeyTrigger,
   hotkeyFromEvent,
 } from "@/utils/automation/activation";
@@ -322,11 +323,15 @@ export function WorkflowTest({
           <textarea
             className={field}
             placeholder={
-              command
-                ? "Type a trigger"
-                : trigger === "notes.checklist"
-                  ? "- [ ] Send the meeting summary"
-                  : "Sample text"
+              highlightTrigger(trigger)
+                ? "Paste the highlighted text"
+                : trigger === "all.slash"
+                  ? "/Ask the assistant something"
+                  : command
+                    ? "Type a trigger"
+                    : trigger === "notes.checklist"
+                      ? "- [ ] Send the meeting summary"
+                      : "Sample text"
             }
             aria-label="Sample text"
             value={sample.text}

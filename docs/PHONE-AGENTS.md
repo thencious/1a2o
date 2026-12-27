@@ -1,22 +1,27 @@
 # PC Agents on Android
 
-Use the Chat editor on a phone while Codex runs on your PC. This feature needs 1a2o for Android 1.1.0 or later, a PC running 1a2o with Agents enabled, and a reachable Agents relay. The devices can be on different networks. Both make outbound secure WebSocket connections. There is no USB, VPN, port forwarding, Beeper account or Matrix account to set up.
+Use the same Chat editor, conversation picker and scheduler on Android while Codex runs on the PC. Install Android 1.2.2 or later and keep the PC awake with 1a2o running. The phone and PC can be on different networks. Both connect out to the Agents relay. USB, a VPN and port forwarding are unnecessary.
 
 This pairing only grants access to Agents. Mail and the other tabs use the [regular Android connection](ANDROID.md). You can open Agents even if the main workspace address is offline.
 
 ## Connect a phone
 
-1. On the PC, open a conversation in **Agents**. Leave the PC awake and connected.
-2. Open **Settings → Agents → Agents on Android**. If you see **Import relay invitation**, ask the relay operator for a private PC invitation file. Open the file here, check the hostname and select **Connect relay**. The operator's first PC is configured during deployment.
-3. Select **Pair phone**. Keep the code private. Anyone who pairs can read your open conversations and ask Codex to work with your PC's existing permissions.
-4. On Android, open **Agents** or tap **Open Agents** on the connection screen. Tap **Scan QR code**, scan the PC screen and confirm **Pair**. Alternatively, use **Copy link** on the PC and **Paste pairing link** on the phone.
-5. Choose a conversation. The QR code is single-use and expires in five minutes. Pairing another phone takes a new code. You can pair up to eight phones with one PC.
+1. On the PC, check **Settings → Agents**. If you see **Import relay invitation**, get a private installation file from your relay operator, verify the hostname and select **Connect relay**. Deploying your own relay configures the first PC.
+2. On Android, choose **Open Agents** on the connection screen or **Agents** in the app. Tap **Scan QR code** and allow camera access.
+3. A connected Android workspace can ask its PC to show the QR automatically. A personal installer can do this even on a new phone. If no code appears, unlock the PC and choose **Settings → Agents → Pair phone**. A standalone public installer needs this manual step until it knows which PC to contact.
+4. Scan the code and choose **Pair**. Another option is **Copy link** on the PC and **Paste pairing link** on the phone. Treat either as a password. Each code works once and expires in five minutes.
+5. Choose a panel or tap **+**. Each PC supports eight paired phones. Pair a replacement with its own code, then disconnect the old phone when ready.
+
+Older pairings keep their original permissions. To upgrade one, open **Settings → Agents** on the PC, choose **Enable full controls** for that device, then reconnect on Android.
 
 ## Work from Android
 
-- In 1.1.1 and later, press and hold the title of an open agent to rename the conversation. Tap **Done** or tap outside the field to save. Leaving it empty keeps the original name. The new name also appears on the PC.
-- Read a conversation, scroll up for history, select a model and thinking level, and send text. Replies stream into the conversation. While the agent is working, send another message to steer it or clear the input to reveal **Stop**.
-- Start or resume conversations, manage the scheduler, use the terminal, attach local files and handle approvals on the PC. A phone sees only existing, open panels with a saved conversation. Closing a panel removes it from the available list.
+- **Panels** lists open and saved conversations together, most recent first. Search by title or tap **+** to create an agent. The PC keeps its own panel order.
+- Each row shows your latest prompt in quotes and the reply or working status below it. The profile picture has the same status outline as the open panel. Green means connected, amber means working, grey means saved or connecting, and red indicates a lost connection.
+- You can read a saved conversation and draft a message without opening a PC panel. Sending your first message or adding a timer reopens the same thread on both devices. If the PC opens that thread first, the phone joins it. The PC must be running and reachable.
+- The back arrow returns to the list. Closing a live panel asks for confirmation before closing it on the PC and canceling scheduled calls. The conversation stays in the list.
+- Press and hold a title to rename it. Change the model and thinking level, attach files, insert a rule draft, answer requests, or send, steer and stop work in the Chat editor. Replies stream from the PC. Scroll up for earlier turns. The raw CLI stays on the computer.
+- **Scheduler** lists calls across agents. Use **+** for a new agent, an existing panel or a saved conversation. The clock on an individual panel opens the same compact scheduler as the desktop. Edit a prompt, adjust timing and model choices, pause, resume or cancel a call. The PC runs scheduled calls while Android is closed.
 - Drafts are separate on the two devices. The phone saves its own drafts locally. If a connection drops during a send, check the conversation before retrying. The app never resends the prompt automatically.
 - If the PC goes to sleep, wake it and let 1a2o reconnect. You can also use **⋮ → Reconnect**. Check that both devices have the correct time and can reach the relay over HTTPS and secure WebSockets.
 - To revoke a phone, choose **Disconnect** beside it in **Settings → Agents** on the PC. This stops further access and leaves running tasks alone. An offline phone may show the PC as unreachable. **⋮ → Forget PC** clears local pairing and unsent agent drafts on the phone. Also disconnect the device on the PC to free its slot.
@@ -43,11 +48,25 @@ node scripts/phone-agents/setup.mjs issue .context/installation-2.json
 
 Import the file in **Settings → Agents** on the other PC. The optional background service starts only on configured installations. The relay creates no new public listener on the PC. Existing Tasks and Notes sync and the local Matrix service are independent.
 
+## Personal Android build
+
+The [standard build](ANDROID.md) packages the shared desktop components. A relay operator can also make a private signed installer for their own PC. Use the same Android signing identity for upgrades. For an existing deployment, update the Worker in the original Cloudflare account first. This preserves pairings.
+
+```powershell
+node scripts/phone-agents/setup.mjs update
+powershell -NoProfile -ExecutionPolicy Bypass -File ./apps/android/build.ps1 -Personal
+node scripts/performance/measure-update.mjs
+```
+
+Keep `.context/artifacts/1a2o-android-personal.apk` private. It contains a display-only shortcut and a public verification key. The shortcut asks the PC to display a QR and receives an empty response. It cannot read the invitation or pair the device. The Windows popup needs Python with Tk support. The standard APK omits the shortcut and personal key.
+
+The personal build checks for compatible panel updates through the paired connection. A desktop release signs the panel manifest and sends only changed web assets. Android verifies the manifest and file hashes before switching, defers switching during interaction, and retains the APK version as a fallback. Changes to native Android code, permissions or the HTML bootstrap need an APK update. The shared interface lives in `apps/web/app/(app)/[emailAccountId]/agents`. The Android entry point, transport and device integrations live in `apps/web/phone-agents`.
+
 ### Privacy and limits
 
 - The invitation authenticates the PC to the phone. Pairing uses an ephemeral public key and JWE with ECDH-ES and AES-256-GCM. Paired devices use authenticated encrypted frames with a fresh handshake and ordered sequence numbers on every connection. The relay can observe IP addresses, channel identifiers, connection times and traffic sizes.
 - Android protects pairing credentials and drafts with Android Keystore. The PC stores encrypted device state and operator credentials under `.context/phone-agents`. Back up the operator's private configuration securely. Phone revocation happens on the PC. Installation credentials have no individual expiry or operator revocation panel.
-- The PC translates a small set of chat actions. The phone receives conversation text and progress, without a raw terminal, direct file access, local server tokens or an approval API. Prompts can still cause the agent to take actions allowed on the PC. Pair only devices you trust.
+- A phone with full controls can read saved conversations, inspect shared artifacts, respond to agent approval requests, manage schedules and ask Codex to work with the PC's permissions. Pair only devices you trust. The relay receives neither local server credentials nor a raw terminal.
 
 ### Local checks
 
@@ -56,6 +75,7 @@ With the web dependencies installed, point `MINIFLARE_MODULE` to a local Minifla
 ```powershell
 $env:MINIFLARE_MODULE = (Resolve-Path '.context/relay-tools/node_modules/miniflare').Path
 node --test scripts/phone-agents/*.test.mjs
+node scripts/phone-agents/editor-browser-test.mjs
 node scripts/phone-agents/settings-browser-test.mjs
 ```
 

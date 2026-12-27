@@ -10,6 +10,7 @@ import {
 } from "./workspace";
 
 export const ruleRequests: Record<Domain, string> = {
+  all: "When I click a highlight button, save the selection as a note.",
   mail: "When this inbox receives an invoice, create a task to review it.",
   messages: "When someone asks for a quote, label the conversation Sales.",
   calendars: "Create an agenda note 30 minutes before each client meeting.",
@@ -40,6 +41,32 @@ export type RuleTemplate = Pick<
 };
 
 export const examples: Record<Domain, RuleTemplate[]> = {
+  all: [
+    {
+      name: "Save selection as a note",
+      trigger: "all.highlight",
+      actions: [{ kind: "notes.create", title: "{title}", text: "{text}" }],
+    },
+    {
+      name: "Turn a selection into a task",
+      trigger: "all.highlight",
+      actions: [{ kind: "tasks.create", title: "{text}", text: "{text}" }],
+    },
+    {
+      name: "Summarize a selection",
+      trigger: "all.highlight",
+      prompt:
+        "Summarize the highlighted text in three short bullets. Keep names and dates.",
+      actions: [{ kind: "general.show", text: "{text}" }],
+    },
+    {
+      name: "Turn a phrase into a task",
+      trigger: "all.command",
+      command: "/task",
+      arguments: true,
+      actions: [{ kind: "tasks.create", title: "{argument}", text: "{title}" }],
+    },
+  ],
   mail: [
     {
       name: "Track invoices",
@@ -252,6 +279,7 @@ export const examples: Record<Domain, RuleTemplate[]> = {
 };
 
 const initial: Record<Domain, RuleAction["kind"]> = {
+  all: "general.show",
   mail: "mail.draft",
   messages: "messages.text",
   calendars: "calendars.event",
@@ -271,6 +299,7 @@ export function blankWorkflow(
     enabled: true,
     trigger:
       template?.trigger ??
+      (domain === "all" ? "all.highlight" : undefined) ??
       triggerKeys.find((t) => triggerDomain(t) === domain)!,
     ...(template?.orTriggers?.length && {
       orTriggers: structuredClone(template.orTriggers),

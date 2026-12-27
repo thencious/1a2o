@@ -1,17 +1,27 @@
 "use client";
 import { useState } from "react";
+import { slashOrigin, type SlashSubmit } from "@/utils/messages/slash-input";
 import { ChevronDown, ChevronUp, Copy, X } from "lucide-react";
 import { consumeRuleDraftAction } from "@/utils/actions/workspace-rules";
 import { useRuleDrafts, type RuleDraft } from "@/hooks/useWorkflows";
 import type { Domain } from "@/utils/automation/workspace";
 import { toastError, toastSuccess } from "@/components/Toast";
 
-export function RuleResults({ domain }: { domain: Domain }) {
+export function RuleResults({
+  domain,
+  submit,
+}: {
+  domain: Domain;
+  submit: SlashSubmit;
+}) {
   const { data, mutate } = useRuleDrafts();
   const [minimized, setMinimized] = useState(false);
   const [busy, setBusy] = useState("");
   const results =
-    data?.filter((d) => d.source === domain && d.domain === "general") ?? [];
+    data?.filter(
+      (d) =>
+        (d.source === domain || d.source === "all") && d.domain === "general",
+    ) ?? [];
   if (!results.length) return null;
   async function dismiss(draft: RuleDraft) {
     setBusy(draft.id);
@@ -61,6 +71,32 @@ export function RuleResults({ domain }: { domain: Domain }) {
                 <strong className="min-w-0 flex-1 truncate font-medium">
                   {d.name}
                 </strong>
+                {d.action === "general.chat" && (
+                  <button
+                    type="button"
+                    className="rounded-md px-2 py-1 text-xs hover:bg-muted"
+                    disabled={!!busy}
+                    onClick={(event) => {
+                      const context = slashOrigin(
+                        event.currentTarget,
+                        location.pathname,
+                      );
+                      if (
+                        submit(
+                          d.text.startsWith("/") ? d.text : `/${d.text}`,
+                          context,
+                        )
+                      )
+                        return dismiss(d);
+                      else
+                        toastError({
+                          description: "Chat is busy. Try again shortly.",
+                        });
+                    }}
+                  >
+                    Run in Chat
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Copy result"

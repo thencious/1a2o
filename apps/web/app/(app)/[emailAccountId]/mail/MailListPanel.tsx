@@ -14,9 +14,11 @@ const READER_MIN_WIDTH = "360px";
 
 export function MailListPanel({
   layout,
+  highlightedItems,
   children,
 }: {
   layout: MailLayoutMode;
+  highlightedItems?: string;
   children: React.ReactNode;
 }) {
   // Dragging writes straight to the CSS variable: re-rendering MailShell on
@@ -39,7 +41,10 @@ export function MailListPanel({
       // min-w-0 matters: a flex item won't shrink below its content width
       // without it, so long snippets would widen the column past the viewport
       // instead of truncating.
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section
+        data-highlight-items={highlightedItems}
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+      >
         {children}
       </section>
     );
@@ -48,6 +53,7 @@ export function MailListPanel({
   return (
     <section
       ref={panelRef}
+      data-highlight-items={highlightedItems}
       className="relative flex min-h-0 shrink-0 flex-col border-r border-border"
       style={{
         // The reader keeps a usable width however wide the list was dragged or

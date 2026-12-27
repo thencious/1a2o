@@ -29,6 +29,10 @@ import {
   pruneReleases,
 } from "./release-storage.mjs";
 import { prepareWebRelease } from "./web-runtime.mjs";
+import {
+  buildPersonalPanel,
+  stagePanel,
+} from "../phone-agents/panel-release.mjs";
 
 const statusFile = resolve(context, "update-status.json");
 const pointer = resolve(context, "active-web-build.json");
@@ -61,11 +65,19 @@ async function update() {
   try {
     if (!requested) {
       report("building");
-      await measure("compile", () => compile(advance));
+      // The optional signed mobile panel ships with this exact release. An
+      // unsuccessful build must not switch either screen to the new assets.
+      const [desktop, panel] = await Promise.allSettled([
+        measure("compile", () => compile(advance)),
+        measure("phonePanel", buildPersonalPanel),
+      ]);
+      if (desktop.status === "rejected") throw desktop.reason;
+      if (panel.status === "rejected") throw panel.reason;
       report("building", undefined, "package");
       metrics.runtime = await measure("package", () =>
         packageRelease(root, previous, candidate),
       );
+      await stagePanel(candidate, panel.value);
       console.log("Production runtime", metrics.runtime);
     }
     assertComplete(resolve(app, candidate));

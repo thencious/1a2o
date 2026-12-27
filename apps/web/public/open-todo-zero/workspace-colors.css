@@ -47,7 +47,6 @@
   --workspace-l: 93.5%;
   --canvas-l: var(--workspace-l);
   --card-l: 96.5%;
-  --popover-l: 97.5%;
   --field-l: 90%;
   --muted-l: 86.5%;
   --secondary-l: 84.5%;
@@ -96,7 +95,6 @@
 :root.dark {
   --workspace-l: 13%;
   --card-l: 16%;
-  --popover-l: 16%;
   --field-l: 16%;
   --muted-l: 19%;
   --secondary-l: 22%;
@@ -149,7 +147,7 @@
   --tint: var(--ui-hue, 0) var(--ui-chroma, 0%);
   --background: var(--tint) var(--canvas-l);
   --card: var(--tint) var(--card-l);
-  --popover: var(--tint) var(--popover-l);
+  --popover: var(--background);
   --field: var(--tint) var(--field-l);
   --muted: var(--tint) var(--muted-l);
   --secondary: var(--tint) var(--secondary-l);

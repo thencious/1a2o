@@ -26,7 +26,7 @@ export function SetDateDropdown({
     <Popover modal={true}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant="field"
           className={cn(
             "w-full pl-3 text-left font-normal",
             !value && "text-muted-foreground",

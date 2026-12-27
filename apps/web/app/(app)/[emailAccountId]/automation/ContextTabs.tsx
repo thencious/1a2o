@@ -6,6 +6,7 @@ import { tabPreviewSize } from "@/utils/automation/prompt-scope";
 import {
   type ContextTab,
   type Domain,
+  type TabDomain,
   type LinkedTab,
   calendarContextDays,
   contextDomain,
@@ -23,7 +24,7 @@ const units = {
   tasks: "tasks",
   agents: "turns",
   contacts: "contacts",
-} satisfies Record<Domain, string>;
+} satisfies Record<TabDomain, string>;
 
 export function ContextTabs({
   value = [],
@@ -43,7 +44,7 @@ export function ContextTabs({
         contextDomain(v) === tab ? (next ? [next] : []) : [v],
       ),
     );
-  const pick = (tab: Domain): LinkedTab => ({ tab, limit: tabPreviewSize });
+  const pick = (tab: TabDomain): LinkedTab => ({ tab, limit: tabPreviewSize });
   return (
     <fieldset className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">

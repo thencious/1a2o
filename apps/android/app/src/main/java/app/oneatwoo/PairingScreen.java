@@ -96,8 +96,8 @@ final class PairingScreen extends ScrollView {
         home = true;
         if (agentsOnly) {
             header("Agents");
-            add(label("Use your PC’s open Codex chats from anywhere. Your computer needs to stay awake and online.", 16, MUTED), 10);
-            add(label("On your PC, open 1a2o → Settings → Agents and choose Pair phone.", 15, TEXT), 22);
+            add(label("Open conversations, run agents and manage their schedules from your phone. Keep 1a2o running on your PC.", 16, MUTED), 10);
+            add(label("Scan the code on your computer. If it doesn’t appear, open Settings → Agents → Pair phone on the PC.", 15, TEXT), 22);
             boolean camera = activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
             if (camera) action("Scan QR code", true, this::requestScan);
             action("Paste pairing link", !camera, this::paste);
@@ -264,12 +264,23 @@ final class PairingScreen extends ScrollView {
     private void openCamera() {
         reset();
         add(label("Scan the 1a2o QR code", 20, TEXT), 0);
+        TextView hint = label("Asking your PC to show the code…", 15, MUTED);
+        if (agentsOnly) add(hint, 10);
         BarcodeView view = new BarcodeView(activity);
         scanner = view;
         view.setDecoderFactory(new DefaultDecoderFactory(Collections.singleton(BarcodeFormat.QR_CODE)));
         view.addStateListener(new CameraPreview.StateListener() {
             public void previewSized() {}
-            public void previewStarted() {}
+            private boolean requested;
+            public void previewStarted() {
+                if (!agentsOnly || scanner != view || requested) return;
+                requested = true;
+                AgentScanner.request(activity, accepted -> {
+                    if (scanner == view) hint.setText(accepted
+                        ? "Look for a code on your PC. You can also open Settings → Agents → Pair phone."
+                        : "Open Settings → Agents → Pair phone on your PC to show the code.");
+                });
+            }
             public void previewStopped() {}
             public void cameraClosed() {}
             public void cameraError(Exception failure) {

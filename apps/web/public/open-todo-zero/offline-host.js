@@ -155,6 +155,7 @@
       });
       localStorage.setItem(k, JSON.stringify(items));
       localStorage.setItem(dirty, "true");
+      window.Onea2oCloud?.changed("notes");
       return { existing: false };
     },
     addTask: unavailable,
@@ -171,7 +172,16 @@
   });
   window.addEventListener("online", sync);
   window.addEventListener("focus", sync);
-  setInterval(sync, 10_000);
+  window.addEventListener("onea2o-host-revision", (event) => {
+    if (event.detail.workspace === workspace) sync();
+  });
+  setInterval(() => {
+    if (
+      !window.Onea2oCloud?.hostLive?.() ||
+      localStorage.getItem(dirtyKey) === "true"
+    )
+      sync();
+  }, 10_000);
   document.addEventListener(
     "DOMContentLoaded",
     () => {

@@ -119,7 +119,7 @@ export function TagInput({
       <div
         onClick={handleContainerClick}
         className={cn(
-          "flex flex-wrap gap-1.5 p-2 min-h-[42px] w-full rounded-md border border-input bg-background text-sm ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 cursor-text",
+          "flex flex-wrap gap-1.5 p-2 min-h-[42px] w-full rounded-md border border-input bg-field text-sm ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 cursor-text",
           displayError && "border-destructive",
         )}
       >

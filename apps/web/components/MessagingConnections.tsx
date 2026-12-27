@@ -235,7 +235,7 @@ export function MessagingConnections({
             <select
               aria-label="Choose messaging network"
               disabled={!list?.catalog}
-              className="h-9 rounded-md border bg-background px-2"
+              className="ui-field h-9 px-2"
               value={key}
               onChange={(e) => {
                 const k = e.target.value;
@@ -555,7 +555,7 @@ export function MessagingConnections({
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Show conversations from
           <select
-            className="rounded border bg-background px-2 py-1"
+            className="ui-field px-2 py-1"
             value={list.backend}
             disabled={busy}
             onChange={(e) => {

@@ -42,7 +42,7 @@ export async function commandText(
       : expand(action.text, event);
   if (!instruction) throw new SafeError("Enter a command.");
   const tabs = contextForTrigger(action.context ?? [], event);
-  const useItem = tabs.includes(source) && !manual;
+  const useItem = source !== "all" && tabs.includes(source) && !manual;
   const context: Record<string, unknown> = await tabContext(
     userId,
     tabs.filter((d) => !useItem || d !== source),

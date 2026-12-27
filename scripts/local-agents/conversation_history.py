@@ -44,6 +44,14 @@ class MissingConversation(RuntimeError):
     """The CLI has left an empty session or the saved thread was removed."""
 
 
+def browse_conversation(client, thread_id):
+    """Read the same paginated transcript without attaching a live session."""
+    saved = client.request("thread/read", {"threadId": thread_id, "includeTurns": False})
+    if saved["thread"].get("id") != thread_id:
+        raise MissingConversation("The selected conversation is no longer available.")
+    return saved, client.request("thread/turns/list", history_params(thread_id)), False
+
+
 def open_conversation(client, thread_id):
     scope = {"threadId": thread_id}
     resumed = None

@@ -6,6 +6,10 @@ export function slashInput(target: EventTarget | null) {
   const node = element.closest("textarea,input,[contenteditable]");
   if (node?.matches("[data-chat-composer],[data-slash-native]")) {
     const field = node as HTMLTextAreaElement;
+    // Once a slash starts a Messages command the native composer owns the
+    // entire draft, including slashes in its arguments.
+    if (field.hasAttribute("data-slash-native") && leadingCommand(field.value))
+      return null;
     // These composers provide their own menu for a command at the start of the draft.
     if (
       !field.value.slice(0, field.selectionStart).trim() &&
@@ -79,7 +83,7 @@ export function pastedCommandStart(input: HTMLTextAreaElement, pasted: string) {
 
 export function slashOrigin(
   node: HTMLElement,
-  pathname: string,
+  fallbackPath: string,
   inherited: Record<string, string> = {},
 ): SlashContext {
   const doc = node.ownerDocument;
@@ -91,10 +95,10 @@ export function slashOrigin(
     node.closest("[data-command-context]") ??
     panel.querySelector("[data-command-context]");
   const selection: Record<string, string> = { ...inherited };
-  pathname =
+  const pathname =
     node
       .closest("[data-workspace-page]")
-      ?.getAttribute("data-workspace-page") || pathname;
+      ?.getAttribute("data-workspace-page") || fallbackPath;
   const accountId = pathname.split("/")[1];
   if (accountId && !["settings", "shared", "organization"].includes(accountId))
     selection.emailAccountId = accountId;
@@ -144,3 +148,5 @@ export function slashOrigin(
     selection: { ...selection, ...inherited },
   });
 }
+
+export type SlashSubmit = (text: string, context: SlashContext) => boolean;

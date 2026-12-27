@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, createHash, randomBytes } from "node:crypto";
 import {
   localKey,
   seal,
@@ -58,4 +58,26 @@ export function issueInstallation(url, secret) {
   const sign = (scope) =>
     createHmac("sha256", secret).update(`${scope}:${tenant}`).digest("hex");
   return validate({ url, tenant, signature: sign("pc"), grant: sign("phone") });
+}
+
+// The optional private build receives only this independent display capability.
+// No pairing, phone, operator or workstation credential goes into an APK.
+export function displayTarget({ url, tenant, signature }, secret, token) {
+  if (
+    !isKey(token) ||
+    !isKey(tenant) ||
+    !isKey(secret) ||
+    createHmac("sha256", secret).update(`pc:${tenant}`).digest("hex") !==
+      signature
+  )
+    throw new Error("The relay operator does not match this PC.");
+  const channel = createHash("sha256").update(token).digest("hex");
+  return {
+    endpoint:
+      relayUrl(url).replace(/^wss:/, "https:") + `/v1/${tenant}/display`,
+    channel,
+    display: createHmac("sha256", secret)
+      .update(`display:${tenant}:${channel}`)
+      .digest("hex"),
+  };
 }

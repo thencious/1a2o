@@ -3,6 +3,7 @@ import { CHIP_COLORS } from "@/utils/automation/label-colors";
 import { contactProperties } from "@/utils/automation/contact-fields";
 import {
   domainSchema,
+  tabSchema,
   maxActions,
   saveWorkflows,
 } from "@/utils/automation/workspace";
@@ -63,6 +64,7 @@ export const reviewRulePromptInput = z.object({
 
 export const manualRuleInput = z.object({
   domain: domainSchema,
+  origin: tabSchema.optional(),
   id: z.string().min(1).max(100),
   revision: z.string().min(1).max(100),
   requestId: z.uuid(),

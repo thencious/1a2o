@@ -18,6 +18,7 @@ import {
   threadScope,
   threadSource,
 } from "@/utils/automation/prompt-scope";
+import { highlightTrigger } from "@/utils/automation/activation";
 import { ContextCount, control } from "./ContextCount";
 import { ContextTabs } from "./ContextTabs";
 import { RuleOptions } from "./RuleOptions";
@@ -56,6 +57,12 @@ export function PromptControls({
     }
     setExpanded(!expanded);
   }
+  const highlight = settings.trigger && highlightTrigger(settings.trigger);
+  const itemLabel = highlight
+    ? "Highlighted text or items"
+    : settings.trigger === "all.slash"
+      ? "Command text"
+      : "Current item";
   const format = required ?? settings.format;
   const value = promptScope(source, { ...settings, format }, targeted);
   const thread = threadScope(value);
@@ -83,7 +90,11 @@ export function PromptControls({
           className="text-sm font-normal text-muted-foreground"
           detail={
             fixed ??
-            "Current item uses the trigger and any text after it. This thread includes all available history or the most recent entries. Mail counts emails. Messages counts nonempty lines. This tab adds previews from the source tab."
+            (highlight
+              ? "The selected text or the selected items are the input. Link other tabs under More options to include additional context."
+              : settings.trigger === "all.slash"
+                ? "The command text is everything after the initial slash. A matching typed trigger takes priority."
+                : "Current item uses the trigger and any text after it. This thread includes all available history or the most recent entries. Mail counts emails. Messages counts nonempty lines. This tab adds previews from the source tab.")
           }
         />
         <select
@@ -101,9 +112,7 @@ export function PromptControls({
               change({ scope: "tab", historyLimit: tabPreviewSize });
           }}
         >
-          <option value="item">
-            {fixed ? "Managed by Mail" : "Current item"}
-          </option>
+          <option value="item">{fixed ? "Managed by Mail" : itemLabel}</option>
           <option
             value="thread"
             disabled={!available}
@@ -111,7 +120,7 @@ export function PromptControls({
           >
             This thread
           </option>
-          <option value="tab">This tab</option>
+          {source !== "all" && <option value="tab">This tab</option>}
         </select>
         {value.scope !== "item" && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">

@@ -128,6 +128,8 @@ export function scopeProblem(
   targeted = false,
 ) {
   if (!settings.scope) return;
+  if (source === "all" && settings.scope === "tab")
+    return "Use Current item and choose a tab under Include context from.";
   if (
     normalizeScope(settings.scope) === "thread" &&
     !threadSource(source, targeted)

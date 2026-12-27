@@ -1,5 +1,8 @@
 import {
   boundTrigger,
+  highlightTrigger,
+  highlightedContext,
+  matchTypedAutomation,
   hotkeyTrigger,
   matchHotkeyRule,
   matchTextRule,
@@ -25,6 +28,26 @@ export function sampleCases(
   item: RuleEvent,
   rules: Workflow[],
 ): Sample[] {
+  if (highlightTrigger(trigger)) {
+    const selected = highlightedContext(item.selection ?? item.text);
+    if (!selected.text) return [];
+    return rules
+      .filter((r) => r.trigger === trigger && r.enabled)
+      .map((binding) => ({
+        binding,
+        item: { ...item, ...selected, id: `${item.id}-${binding.id}` },
+      }));
+  }
+  if (trigger === "all.slash") {
+    const match = matchTypedAutomation(item.text, rules);
+    if (match?.rule.trigger !== trigger || !match.rule.enabled) return [];
+    return [
+      {
+        binding: match.rule,
+        item: { ...item, argument: match.argument, text: match.argument },
+      },
+    ];
+  }
   if (boundTrigger(trigger)) {
     const available = rules.filter((r) => r.trigger === trigger && r.enabled);
     const match = hotkeyTrigger(trigger)

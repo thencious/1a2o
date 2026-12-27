@@ -3,7 +3,6 @@
 import { WorkspaceAlert } from "@/components/workspace/WorkspaceAlerts";
 import { toastError } from "@/components/Toast";
 import { RuleDraftStrip } from "@/components/RuleDraftStrip";
-import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import {
   useCallback,
   useEffect,
@@ -15,6 +14,7 @@ import {
 } from "react";
 import useSWR from "swr";
 import {
+  ArrowLeft,
   ArrowUpRight,
   ChevronDown,
   Clock3,
@@ -45,6 +45,7 @@ import {
 import { AgentTitle } from "@/components/agents/AgentTitle";
 import {
   command,
+  readAgents,
   renameFromTerminal,
   type AgentConnection,
 } from "./agent-command";
@@ -62,7 +63,7 @@ import {
   moveItem,
 } from "@/utils/workspace/item-order";
 import type { AgentActivity } from "./agent-activity";
-import { ThreadComposer } from "./thread-composer";
+import { ThreadComposer, type ComposerStorage } from "./thread-composer";
 import {
   useDefaultAgentEditor,
   type AgentEditor,
@@ -87,13 +88,19 @@ import type {
 import { useAgentPictures, type AgentPictures } from "./AgentAvatar";
 import {
   lastAgentPanel,
+  phoneAgentList,
   type AgentPointer,
   pickerAgents,
   resolveConversations,
   withConversationName,
   type PickerAgent,
 } from "./agent-identity";
-import { AgentStatus, agentStatusColors } from "./AgentStatus";
+import {
+  AgentStatus,
+  agentStatusColors,
+  agentDisplayStatus,
+} from "./AgentStatus";
+import { PhoneAgentList } from "./PhoneAgentList";
 import { AgentPicker } from "./AgentPicker";
 import { AgentPreloads, type AgentPreparation } from "./agent-preload";
 import {
@@ -108,7 +115,6 @@ const AgentConversation = dynamic(loadConversation, { ssr: false });
 
 const AGENT_PANEL_ORDER_KEY = "zenro:agent-panel-order:v1";
 const LAST_PANEL_KEY = "1a2o:last-agent:v1";
-const readAgents = uncachedJsonReader("Could not load Agents.");
 // Retained workspaces share the same desktop host and SWR state.
 const preloads = new AgentPreloads();
 
@@ -131,8 +137,17 @@ async function openAgentPanel(chatId?: string, prepared?: AgentPanel) {
 
 export function AgentsWorkspace({
   onOpenAgents,
+  phone,
 }: {
   onOpenAgents?: () => void;
+  phone?: {
+    exit: () => void;
+    options: React.ReactNode;
+    generation: number;
+    storage: ComposerStorage;
+    resume: (thread: string) => Promise<AgentPanel>;
+    online: boolean;
+  };
 } = {}) {
   const compact = !!onOpenAgents;
   const [initialPanel] = useState<AgentPointer | undefined>(() => {
@@ -168,7 +183,7 @@ export function AgentsWorkspace({
     "/api/user/agents",
     (url: string) => preloads.read(() => readAgents<AgentsState>(url)),
     {
-      refreshInterval: 2000,
+      refreshInterval: phone ? 0 : 2000,
       revalidateOnFocus: true,
     },
   );
@@ -179,7 +194,7 @@ export function AgentsWorkspace({
   } = useSWR<AgentsMetadata>(
     "/api/user/agents/metadata",
     readAgents<AgentsMetadata>,
-    { refreshInterval: 15_000, revalidateOnFocus: true },
+    { refreshInterval: phone ? 0 : 15_000, revalidateOnFocus: true },
   );
   const { data, metadata } = useMemo(
     () => resolveConversations(state, catalog),
@@ -201,12 +216,12 @@ export function AgentsWorkspace({
     }
   });
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(
-    () => recall("expanded", expandedPanel) ?? null,
+  const [expandedId, setExpandedId] = useState<string | null>(() =>
+    phone ? null : (recall("expanded", expandedPanel) ?? null),
   );
   useEffect(() => {
-    remember("expanded", expandedId);
-  }, [expandedId]);
+    if (!phone) remember("expanded", expandedId);
+  }, [expandedId, phone]);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragFromControl = useRef(false);
   const [failure, setFailure] = useState("");
@@ -217,7 +232,7 @@ export function AgentsWorkspace({
   const [homeScheduler, setHomeScheduler] = useState(false);
   const schedulerOpen = compact ? homeScheduler : schedulerSelected;
   const setSchedulerOpen = compact ? setHomeScheduler : setSchedulerSelected;
-  const { workspace, selection, onPickerClose } = useAgentInputFocus();
+  const { workspace, selection, onPickerClose } = useAgentInputFocus(!!phone);
   const [selectedTask, selectTask] = useState<string>();
   const [scheduleSearch, setScheduleSearch] = useState("");
   const [creatingTask, setCreatingTask] = useState(false);
@@ -239,7 +254,7 @@ export function AgentsWorkspace({
     setFailure("");
     setPickerOpen(true);
     refreshMetadata();
-    if (schedulerOpen) return;
+    if (schedulerOpen || phone) return;
     const pending = preloads.start(() => openAgentPanel());
     // Fetch editor code while the desktop host allocates the new panel.
     loadTerminal().catch(() => {});
@@ -261,7 +276,7 @@ export function AgentsWorkspace({
       return createSchedule(agent);
     }
     // A live agent without a first turn has no history to reopen yet.
-    if (agent?.panel && (compact || !agent.saved)) {
+    if (agent?.panel && (phone || compact || !agent.saved)) {
       closePicker();
       selection.current = { id: agent.panel.id };
       if (compact) activateHomePanel(agent.panel);
@@ -287,7 +302,7 @@ export function AgentsWorkspace({
       selection.current = { id: panel.id, mode: defaultEditor };
       if (compact) activateHomePanel(panel);
       else rememberPanel(panel);
-      setExpandedId(null);
+      setExpandedId(phone ? panel.id : null);
       setPickerOpen(false);
       setFailure("");
     } catch (error) {
@@ -299,6 +314,11 @@ export function AgentsWorkspace({
     }
   };
   const panels = applySavedOrder(data?.panels ?? [], panelOrder);
+  const phoneRows = phone ? phoneAgentList(data?.panels ?? [], metadata) : [];
+  const phoneSelection = phoneRows.find(
+    (p) =>
+      p.id === expandedId || (p.chat_id && `saved:${p.chat_id}` === expandedId),
+  );
   const homePanel = compact
     ? lastAgentPanel(panels, lastPanel.current, metadata)
     : undefined;
@@ -311,11 +331,16 @@ export function AgentsWorkspace({
         new Set([...seen, ...(homePanel ? [homePanel.id] : []), panel.id]),
     );
   };
-  const visibleId = compact ? homePanel?.id : expandedId;
+  const visibleId = compact
+    ? homePanel?.id
+    : (phoneSelection?.id ?? expandedId);
   // Keep the exact same keyed pane mounted across confirmation, but out of
   // the picker, scheduler, layout and panel count until then.
-  const mountedPanels =
-    compact && !openedGrid.current
+  const mountedPanels = phone
+    ? phoneSelection
+      ? [phoneSelection]
+      : []
+    : compact && !openedGrid.current
       ? panels.filter(
           (panel) => panel.id === homePanel?.id || visited.has(panel.id),
         )
@@ -425,7 +450,43 @@ export function AgentsWorkspace({
     setDraggingId(null);
     setDropTarget(null);
   };
-  const expanded = panels.some((panel) => panel.id === visibleId);
+  const expanded = phone
+    ? !!phoneSelection
+    : panels.some((panel) => panel.id === visibleId);
+  const phonePanel = !!phone && expanded && !schedulerOpen;
+  const [panelQuery, setPanelQuery] = useState("");
+  useEffect(() => {
+    if (!phone) return;
+    function back() {
+      if (schedulerOpen && selectedTask) return selectTask(undefined);
+      if (schedulerOpen) return setSchedulerOpen(false);
+      const hide = workspace.current?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Hide scheduler"]',
+      );
+      if (hide) return hide.click();
+      if (expanded) return setExpandedId(null);
+      if (panelQuery) return setPanelQuery("");
+      phone?.exit();
+    }
+    const choose = (event: Event) => {
+      setSchedulerOpen(false);
+      setExpandedId((event as CustomEvent<string>).detail);
+    };
+    window.addEventListener("agents:back", back);
+    window.addEventListener("agents:select", choose);
+    return () => {
+      window.removeEventListener("agents:back", back);
+      window.removeEventListener("agents:select", choose);
+    };
+  }, [
+    phone,
+    expanded,
+    schedulerOpen,
+    selectedTask,
+    panelQuery,
+    setSchedulerOpen,
+    workspace,
+  ]);
   const reorder = (target: string) => {
     if (!draggingId) return;
     const next = moveItem(
@@ -472,6 +533,7 @@ export function AgentsWorkspace({
     <section
       ref={workspace}
       aria-label="Agents workspace"
+      data-phone-agents={phone ? "" : undefined}
       data-slash-ignore=""
       className={`${workspaceStyles.workspace} flex min-h-0 min-w-0 flex-1 flex-col ${compact ? workspaceStyles.compact : "gap-3 p-3"}`}
     >
@@ -485,13 +547,27 @@ export function AgentsWorkspace({
       )}
       <header
         data-home-header={compact && schedulerOpen ? "" : undefined}
-        style={compact && !schedulerOpen ? { display: "none" } : undefined}
+        style={
+          phonePanel || (compact && !schedulerOpen)
+            ? { display: "none" }
+            : undefined
+        }
         className={`${workspaceStyles.header} flex min-h-10 shrink-0 flex-wrap items-center gap-2`}
       >
-        {!compact && <h1 className="ui-title mr-1">Agents</h1>}
+        {phone && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Close Agents"
+            onClick={phone.exit}
+          >
+            <ArrowLeft className="size-4" />
+          </Button>
+        )}
+        {!phone && !compact && <h1 className="ui-title mr-1">Agents</h1>}
         <AgentViews
           active={schedulerOpen}
-          panels={panels.length}
+          panels={phone ? phoneRows.length : panels.length}
           count={calls.length}
           onChange={(open) => {
             if (!open && previews.some(({ task }) => task.id === selectedTask))
@@ -510,7 +586,7 @@ export function AgentsWorkspace({
           />
         )}
         <div className="flex-1" />
-        {!schedulerOpen && (
+        {!phone && !schedulerOpen && (
           <Button
             variant="ghost"
             size="icon"
@@ -524,7 +600,24 @@ export function AgentsWorkspace({
           </Button>
         )}
         {(!compact || schedulerOpen) && picker}
+        {phone?.options}
       </header>
+      {phone && data && (
+        <PhoneAgentList
+          online={phone.online}
+          hidden={schedulerOpen || expanded}
+          rows={phoneRows}
+          pictures={pictures}
+          query={panelQuery}
+          setQuery={setPanelQuery}
+          scheduled={new Set(calls.map((c) => c.panel?.id))}
+          loading={!metadata && !metadataError}
+          onSelect={(panel) => {
+            rememberPanel(panel);
+            setExpandedId(panel.id);
+          }}
+        />
+      )}
       {!compact && !data && !error && <p role="status">Loading agents…</p>}
       <ScheduleDrafts calls={[...calls, ...previews]}>
         {data && schedulerOpen && (
@@ -543,7 +636,7 @@ export function AgentsWorkspace({
             refresh={() => mutate()}
           />
         )}
-        {data && !panels.length && !schedulerOpen && !compact && (
+        {data && !panels.length && !schedulerOpen && !compact && !phone && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed text-muted-foreground">
             <Button variant="primaryPill" onClick={openPicker}>
               <Plus className="mr-1 size-4" />
@@ -553,18 +646,32 @@ export function AgentsWorkspace({
         )}
         {!!mountedPanels.length && (
           <div
-            hidden={schedulerOpen || !panels.length}
+            hidden={schedulerOpen || (!phone && !panels.length)}
             className={`${workspaceStyles.grid} ${expanded ? "" : "agents-grid"} grid min-h-0 flex-1 gap-3 overflow-auto`}
             style={{
-              display: schedulerOpen || !panels.length ? "none" : undefined,
+              display:
+                schedulerOpen || (!phone && !panels.length)
+                  ? "none"
+                  : undefined,
               gridTemplateColumns: `repeat(${expanded ? 1 : Math.max(1, Math.min(4, panels.length))},minmax(0,1fr))`,
               gridAutoRows: expanded ? "minmax(0,1fr)" : "minmax(360px,1fr)",
             }}
           >
             {mountedPanels.map((panel, index) => (
               <AgentPane
-                key={`${panel.id}:${panel.new_chat ? "new" : panel.chat_id}`}
+                key={
+                  phone
+                    ? panel.chat_id || panel.id
+                    : `${panel.id}:${panel.new_chat ? "new" : panel.chat_id}`
+                }
                 panel={panel}
+                resumeSaved={
+                  phone && panel.savedOnly
+                    ? () => phone.resume(panel.chat_id)
+                    : undefined
+                }
+                phoneGeneration={phone?.generation}
+                storage={phone?.storage}
                 pictures={pictures}
                 defaultEditor={defaultEditor}
                 reportChoice={reportChoice}
@@ -579,7 +686,7 @@ export function AgentsWorkspace({
                       }
                     : undefined
                 }
-                expanded={!compact && expandedId === panel.id}
+                expanded={!phone && !compact && expandedId === panel.id}
                 onOpenAgents={onOpenAgents}
                 homePicker={
                   homePanel?.id === panel.id && !schedulerOpen ? (
@@ -647,7 +754,7 @@ export function AgentsWorkspace({
                   onOpenAgents ??
                   (() =>
                     setExpandedId((current) =>
-                      current === panel.id ? null : panel.id,
+                      phone || current === panel.id ? null : panel.id,
                     ))
                 }
                 isDragging={draggingId === panel.id}
@@ -740,6 +847,9 @@ export function AgentsWorkspace({
 
 function AgentPane({
   panel,
+  resumeSaved,
+  phoneGeneration,
+  storage,
   onOpenAgents,
   homePicker,
   rememberPanel,
@@ -772,6 +882,9 @@ function AgentPane({
   dragHandleProps: HTMLAttributes<HTMLElement>;
   dropProps: HTMLAttributes<HTMLElement>;
   panel: AgentPanel;
+  resumeSaved?: () => Promise<AgentPanel>;
+  phoneGeneration?: number;
+  storage?: ComposerStorage;
   pictures: AgentPictures;
   defaultEditor: AgentEditor;
   reportChoice: (id: string, choice: ModelChoice) => void;
@@ -816,13 +929,15 @@ function AgentPane({
   useEffect(() => {
     if (editor) remember(`editor:${readingKey}`, editor);
   }, [editor, readingKey]);
-  const appVisible = !!values.chat_id && (editor ?? defaultEditor) === "chat";
+  const phone = phoneGeneration !== undefined;
+  const appVisible =
+    !!values.chat_id && (phone || (editor ?? defaultEditor) === "chat");
   const composer = useMemo(
     () =>
       values.chat_id
-        ? new ThreadComposer(values.chat_id, setFailure)
+        ? new ThreadComposer(values.chat_id, setFailure, storage)
         : undefined,
-    [values.chat_id],
+    [values.chat_id, storage],
   );
   useEffect(() => {
     composer?.load();
@@ -851,7 +966,7 @@ function AgentPane({
       : !values.chat_id && connection.status === "Connected"
         ? "Connecting"
         : connection.status;
-  const displayStatus = status === "Connected" && working ? "Working" : status;
+  const displayStatus = agentDisplayStatus(status, working, panel.savedOnly);
 
   const terminal = useRef<AgentTerminalHandle>(null),
     chatInput = useRef<HTMLTextAreaElement>(null),
@@ -921,7 +1036,7 @@ function AgentPane({
   const serialized = JSON.stringify(settings);
   const preparing = !!onPrepared;
   useEffect(() => {
-    if (preparing || serialized === saved.current) return;
+    if (panel.savedOnly || preparing || serialized === saved.current) return;
     const timer = setTimeout(() => {
       const previous = saved.current;
       saved.current = serialized;
@@ -936,7 +1051,7 @@ function AgentPane({
       });
     }, 100);
     return () => clearTimeout(timer);
-  }, [serialized, panel.id, panel.chat_id, preparing]);
+  }, [serialized, panel.id, panel.chat_id, panel.savedOnly, preparing]);
   const run = async (operation: () => Promise<unknown>) => {
     setBusy(true);
     setFailure("");
@@ -972,10 +1087,10 @@ function AgentPane({
     });
   const addSchedule = () =>
     run(async () => {
-      await flush();
+      const target = resumeSaved ? await resumeSaved() : await flush();
       const created = await command<AgentTask>({
         op: "timer",
-        id: panel.id,
+        id: target.id,
         append: true,
       });
       selectCall(created.id);
@@ -1024,16 +1139,26 @@ function AgentPane({
       >
         <FileDropHint hint={fileDrop.hint} />
         <header
-          {...dragHandleProps}
+          {...(phone ? {} : dragHandleProps)}
           onClick={(event) => {
-            if (isAgentHeaderControl(event.target)) return;
+            if (phone || isAgentHeaderControl(event.target)) return;
             focusPrompt();
           }}
           onDoubleClick={(event) => {
-            if (!isAgentHeaderControl(event.target)) toggleExpanded();
+            if (!phone && !isAgentHeaderControl(event.target)) toggleExpanded();
           }}
           className="flex h-8 shrink-0 cursor-grab select-none items-center gap-1 border-b px-2 active:cursor-grabbing"
         >
+          {phone && (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="All agents"
+              onClick={toggleExpanded}
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+          )}
           <AgentStatus
             avatar={avatar}
             key={panel.chat_id}
@@ -1066,28 +1191,32 @@ function AgentPane({
               key={values.chat_id}
               title={chatTitle}
               onRename={values.chat_id && !pendingTitle ? rename : undefined}
-              onFinish={focusPrompt}
-              decorate={(label) => (
-                <Tooltip disableHoverableContent>
-                  <TooltipTrigger asChild>{label}</TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    align="start"
-                    collisionPadding={8}
-                    className="max-w-80 break-words"
-                  >
-                    <span className="block font-medium">{chatTitle}</span>
-                    {onOpenAgents
-                      ? "Double-click to open Agents"
-                      : expanded
-                        ? "Double-click to restore panels"
-                        : dragHandleProps.draggable
-                          ? "Double-click to expand · Drag to reorder"
-                          : "Double-click to expand"}
-                    {values.chat_id && " · Slow double-click to rename"}
-                  </TooltipContent>
-                </Tooltip>
-              )}
+              onFinish={phone ? undefined : focusPrompt}
+              decorate={
+                phone
+                  ? undefined
+                  : (label) => (
+                      <Tooltip disableHoverableContent>
+                        <TooltipTrigger asChild>{label}</TooltipTrigger>
+                        <TooltipContent
+                          side="bottom"
+                          align="start"
+                          collisionPadding={8}
+                          className="max-w-80 break-words"
+                        >
+                          <span className="block font-medium">{chatTitle}</span>
+                          {onOpenAgents
+                            ? "Double-click to open Agents"
+                            : expanded
+                              ? "Double-click to restore panels"
+                              : dragHandleProps.draggable
+                                ? "Double-click to expand · Drag to reorder"
+                                : "Double-click to expand"}
+                          {values.chat_id && " · Slow double-click to rename"}
+                        </TooltipContent>
+                      </Tooltip>
+                    )
+              }
             />
           </div>
           {homePicker}
@@ -1116,27 +1245,29 @@ function AgentPane({
           >
             <Clock3 className="size-3.5" />
           </Button>
-          <Button
-            variant={appVisible ? "secondary" : "ghost"}
-            size="icon"
-            className="size-6"
-            data-editor-switch=""
-            aria-label={appVisible ? "Show CLI editor" : "Show Chat editor"}
-            title={appVisible ? "Show CLI editor" : "Show Chat editor"}
-            disabled={!values.chat_id}
-            onClick={() => {
-              if (appVisible) {
-                setEditor("cli");
-                requestAnimationFrame(() => terminal.current?.focus());
-              } else openConversation();
-            }}
-          >
-            {appVisible ? (
-              <Terminal className="size-3.5" />
-            ) : (
-              <MessageSquare className="size-3.5" />
-            )}
-          </Button>
+          {!phone && (
+            <Button
+              variant={appVisible ? "secondary" : "ghost"}
+              size="icon"
+              className="size-6"
+              data-editor-switch=""
+              aria-label={appVisible ? "Show CLI editor" : "Show Chat editor"}
+              title={appVisible ? "Show CLI editor" : "Show Chat editor"}
+              disabled={!values.chat_id}
+              onClick={() => {
+                if (appVisible) {
+                  setEditor("cli");
+                  requestAnimationFrame(() => terminal.current?.focus());
+                } else openConversation();
+              }}
+            >
+              {appVisible ? (
+                <Terminal className="size-3.5" />
+              ) : (
+                <MessageSquare className="size-3.5" />
+              )}
+            </Button>
+          )}
           {!appVisible && terminalStatus.status === "CLI exited" && (
             <Button
               variant="ghost"
@@ -1170,21 +1301,47 @@ function AgentPane({
               variant="ghost"
               className="size-6"
               aria-label={
-                controlsVisible ? "Hide scheduler" : "Close agent panel"
+                controlsVisible
+                  ? "Hide scheduler"
+                  : panel.savedOnly
+                    ? "Back to agents"
+                    : "Close agent panel"
               }
-              title={controlsVisible ? "Hide scheduler" : "Close agent panel"}
+              title={
+                controlsVisible
+                  ? "Hide scheduler"
+                  : panel.savedOnly
+                    ? "Back to agents"
+                    : "Close agent panel"
+              }
               disabled={!controlsVisible && (busy || tasksBusy)}
               onClick={
                 controlsVisible
                   ? closeControls
-                  : () => run(() => command({ op: "remove", id: panel.id }))
+                  : panel.savedOnly
+                    ? toggleExpanded
+                    : () => {
+                        if (
+                          phone &&
+                          !window.confirm(
+                            calls.length
+                              ? "Close this agent on the PC and cancel its scheduled calls? Saved conversation history will remain."
+                              : "Close this agent on the PC? Saved conversation history will remain.",
+                          )
+                        )
+                          return;
+                        run(async () => {
+                          await command({ op: "remove", id: panel.id });
+                          if (phone) toggleExpanded();
+                        });
+                      }
               }
             >
               <X className="size-3.5" />
             </Button>
           )}
         </header>
-        {composer && values.chat_id && (
+        {composer && values.chat_id && !panel.savedOnly && (
           <RuleDraftStrip
             domain="agents"
             target={values.chat_id}
@@ -1250,7 +1407,13 @@ function AgentPane({
             />
           )}
         </div>
-        {values.chat_id || values.new_chat ? (
+        {phone ? (
+          !values.chat_id && (
+            <p className="m-auto text-muted-foreground">
+              Waiting for the PC to start this agent…
+            </p>
+          )
+        ) : values.chat_id || values.new_chat ? (
           <div
             hidden={appVisible}
             data-agent-editor="cli"
@@ -1312,7 +1475,7 @@ function AgentPane({
               active={appVisible && !hidden}
               dropVersion={dropVersion}
               takeDroppedFiles={takeDroppedFiles}
-              generation={appGeneration}
+              generation={appGeneration + (phoneGeneration ?? 0)}
               onStatus={setAppStatus}
               onWorking={setChatWorking}
             />

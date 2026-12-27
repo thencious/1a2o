@@ -8,6 +8,11 @@ import {
 } from "../../apps/web/utils/agents/phone/protocol.mjs";
 import { WebSocket } from "./local.mjs";
 import { phoneChat } from "./chat.mjs";
+import { phoneControls } from "./controls.mjs";
+import {
+  assembleFrames,
+  splitFrames,
+} from "../../apps/web/utils/agents/phone/frames.mjs";
 
 const endpoint = (config, token) => ({
   url: `${config.url}/v1/${config.tenant}/pc`,
@@ -45,7 +50,7 @@ export function probeRelay(config) {
 
 // The desktop holds an outbound socket per authorized device. No Codex
 // connections are opened until a phone selects a panel in an authenticated session.
-function listen({ config, token, connect, join }) {
+function listen({ config, token, connect, join, display }) {
   let socket,
     peer,
     retry,
@@ -80,6 +85,10 @@ function listen({ config, token, connect, join }) {
       const packet = raw.toString();
       heard = Date.now();
       if (packet === ":pong") return;
+      if (display) {
+        if (packet === ":display") display();
+        return;
+      }
       if (packet === ":joined" || packet === ":left") {
         peer?.close();
         peer = null;
@@ -130,26 +139,35 @@ function session({ device, send, disconnect, agents, seen, onFirst }) {
     if (disposed) return;
     sending = sending
       .then(async () => {
-        if (!disposed) send(await secure.send(body));
+        for (const frame of splitFrames(body)) {
+          if (disposed) return;
+          send(await secure.send(frame));
+        }
       })
       .catch(disconnect);
   }
-  const chat = phoneChat({ agents, emit, seen });
+  const assemble = assembleFrames(13 * 1024 * 1024);
+  let chat, workspace;
   async function receive(packet) {
     if (disposed) return;
-    const data = await secure.receive(packet);
-    if (disposed || !data) return;
+    const frame = await secure.receive(packet);
+    if (disposed || !frame) return;
+    const data = assemble(frame);
+    if (!data) return;
     if (!active) {
       if (data.type !== "list") return disconnect();
       await onFirst();
       if (disposed) return;
       active = true;
       clearTimeout(timeout);
-      emit({ type: "connected" });
+      workspace = data.workspace === 2 && device.controls === true;
+      chat = (workspace ? phoneControls : phoneChat)({ agents, emit, seen });
+      emit({ type: "connected", ...(workspace ? { workspace: 2 } : {}) });
+      if (workspace) return;
     }
     if (data.type === "ping") {
       emit({ type: "pong" });
-      await chat.request({ type: "refresh" });
+      if (!workspace) await chat.request({ type: "refresh" });
     } else await chat.request(data);
   }
   return {
@@ -157,14 +175,14 @@ function session({ device, send, disconnect, agents, seen, onFirst }) {
     async revoke() {
       disposed = true;
       clearTimeout(timeout);
-      chat.close();
+      chat?.close();
       if (active) {
         await sending;
         send(await secure.send({ type: "revoked" }));
       }
     },
     read(packet) {
-      if (++waiting > 16) return disconnect();
+      if (++waiting > (workspace ? 160 : 16)) return disconnect();
       reading = reading
         .then(() => receive(packet))
         .catch(disconnect)
@@ -173,7 +191,7 @@ function session({ device, send, disconnect, agents, seen, onFirst }) {
     close() {
       disposed = true;
       clearTimeout(timeout);
-      chat.close();
+      chat?.close();
     },
   };
 }
@@ -184,8 +202,12 @@ export function createHost({
   save,
   devices = [],
   connect = dial,
+  display,
 }) {
   const phones = new Map();
+  const scanner =
+    display &&
+    listen({ config, token: display.token, connect, display: display.show });
   let pending = null,
     saving = Promise.resolve(),
     closed = false;
@@ -255,6 +277,7 @@ export function createHost({
     status() {
       return {
         configured: true,
+        scanner: scanner?.online() ?? false,
         invitation: pending && {
           id: pending.id,
           online: pending.listener.online(),
@@ -264,14 +287,44 @@ export function createHost({
           name: p.device.name,
           created: p.device.created,
           confirmed: p.device.confirmed,
+          controls: !!p.device.controls,
           online: p.channel.online(),
           active: p.channel.active(),
         })),
       };
     },
-    async invite() {
+    async enableControls(id) {
+      const record = phones.get(id);
+      if (!record?.device.confirmed) throw new Error("Unknown phone");
+      record.device.controls = true;
+      try {
+        await persist();
+      } catch (error) {
+        record.device.controls = false;
+        throw error;
+      }
+    },
+    cancelInvite(id) {
+      if (pending?.id === id) cancel();
+    },
+    async invite({ reuse = false } = {}) {
+      if (reuse && pending)
+        return {
+          id: pending.id,
+          link: pending.info.link,
+          expires: pending.info.expires,
+          reused: true,
+        };
       if (phones.size >= 8) throw new Error("Device limit reached");
       const info = await createInvite(config);
+      if (closed) throw new Error("Host closed");
+      if (reuse && pending)
+        return {
+          id: pending.id,
+          link: pending.info.link,
+          expires: pending.info.expires,
+          reused: true,
+        };
       const id = randomUUID();
       cancel();
       const offer = {
@@ -301,6 +354,7 @@ export function createHost({
                     created: Date.now(),
                     expires: info.expires,
                     confirmed: false,
+                    controls: true,
                   });
                   try {
                     await persist();
@@ -329,6 +383,7 @@ export function createHost({
     },
     close() {
       closed = true;
+      scanner?.close();
       cancel();
       for (const id of phones.keys()) remove(id);
     },

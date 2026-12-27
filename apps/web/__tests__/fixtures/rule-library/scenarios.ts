@@ -19,6 +19,12 @@ type Expectation = {
   redact?: boolean;
 };
 const checks: Record<Domain, Expectation[]> = {
+  all: [
+    { name: "Save selection as a note" },
+    { name: "Turn a selection into a task" },
+    { name: "Summarize a selection", includes: ["Thursday"] },
+    { name: "Turn a phrase into a task" },
+  ],
   mail,
   messages,
   calendars,

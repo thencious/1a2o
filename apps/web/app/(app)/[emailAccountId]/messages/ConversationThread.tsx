@@ -12,7 +12,10 @@ import {
   resolveMessageCommand,
 } from "@/utils/messages/commands";
 import { runMessageCommandAction } from "@/utils/actions/message-command";
-import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
+import { workflowsUrl } from "@/hooks/useWorkflows";
+import { useCommandBindings } from "@/hooks/useCommandBindings";
+import { triggerDomain } from "@/utils/automation/workspace";
+import { commandChip, CommandCaption } from "@/components/CommandAppearance";
 import { matchHotkeyRule, normalizeText } from "@/utils/automation/activation";
 import {
   consumeRuleDraftAction,
@@ -29,6 +32,7 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -139,7 +143,7 @@ export function ConversationThread({
     } catch {}
   };
   const { mutate: mutateCache } = useSWRConfig();
-  const { data: workflows, mutate: reloadCommands } = useWorkflows("messages");
+  const commandsBook = useCommandBindings("messages");
   const commandText = literalTrigger ? "" : leadingCommand(text) || text;
   const [preferredHeight, setPreferredHeight] = useState(() => {
     try {
@@ -244,13 +248,24 @@ export function ConversationThread({
         ),
       { revalidate: false },
     );
-  const [commandIndex, setCommandIndex] = useState(0);
+  const menuId = useId();
+  const [commandIndex, setCommandIndex] = useState<number | null>(null);
   const [commandsClosed, setCommandsClosed] = useState(false);
-  const commands = commandsClosed
-    ? []
-    : matchingMessageCommands(commandText, workflows?.rules);
+  const commandMode = !later && commandText.startsWith("/");
+  const candidate =
+    commandMode && commandsBook.ready
+      ? resolveMessageCommand(commandText, commandsBook.ready.rules)
+      : null;
+  const commandCaption =
+    candidate && candidate.rule.trigger !== "all.slash"
+      ? candidate.rule.name
+      : "AI command";
+  const commands =
+    !commandMode || commandsClosed
+      ? []
+      : matchingMessageCommands(commandText, commandsBook.ready?.rules);
   const selectedCommand = Math.min(
-    commandIndex,
+    commandIndex ?? 0,
     Math.max(0, commands.length - 1),
   );
   const [pendingInvite, setPendingInvite] = useState<{
@@ -340,7 +355,7 @@ export function ConversationThread({
     if (literalTrigger && !value.trim()) markLiteral(false);
     setText(value);
     setCommandsClosed(false);
-    setCommandIndex(0);
+    setCommandIndex(null);
     try {
       persistMessageDraft(conversation.id, value);
     } catch {}
@@ -367,6 +382,59 @@ export function ConversationThread({
     updateText,
     composer,
   );
+  const submitAssistant = async (text: string, sameChat: () => boolean) => {
+    const command = text.startsWith("/") ? text : `/${text}`;
+    const chatId = destination.id;
+    const pending = commandRetry.current;
+    const requestId =
+      pending?.text === command && pending.chatId === chatId
+        ? pending.id
+        : crypto.randomUUID();
+    commandRetry.current = { text: command, chatId, id: requestId };
+    const result = await runMessageCommandAction(emailAccountId, {
+      command,
+      chatId,
+      title: conversation.title,
+      network: destination.network,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      requestId,
+    });
+    if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+    commandRetry.current = null;
+    if (result.data.scheduled) {
+      const { status, sendAt, timezone } = result.data.scheduled;
+      if (status === "PENDING" || status === "SENDING") {
+        const description = `Scheduled for ${formatScheduledMessageTime(sendAt, timezone)}.`;
+        if (sameChat()) setAssistantResult(description);
+        else toastInfo({ title: "Message scheduled", description });
+      } else if (status === "SUBMITTED") {
+        setAssistantResult("The scheduled message was submitted.");
+      } else {
+        setFailure("This scheduling request is no longer active.");
+      }
+      refreshScheduled();
+    } else if (result.data.answer) {
+      if (sameChat()) setAssistantResult(result.data.answer);
+      else toastInfo({ title: "AI command", description: result.data.answer });
+    }
+    if (result.data.assistantChatId) {
+      const assistantChatId = result.data.assistantChatId;
+      const openChat = () => {
+        const showChat = (names: string[]) =>
+          names.includes("chat-sidebar") ? names : [...names, "chat-sidebar"];
+        setChatId(assistantChatId);
+        setOpen(showChat);
+        setOpenMobile(showChat);
+      };
+      if (sameChat()) openChat();
+      else
+        toastInfo({
+          title: "Continue in Chat",
+          description: conversation.title,
+          action: { label: "Open Chat", onClick: openChat },
+        });
+    }
+  };
   const send = async (
     inlineCommand?: string,
     activation?: { id: string; revision: string; hotkey: boolean },
@@ -377,22 +445,34 @@ export function ConversationThread({
     )
       return;
     const activeCommand = inlineCommand ?? commandText;
-    let config = workflows;
-    if (activeCommand && !config) {
+    let bindings = commandsBook.ready;
+    if (activeCommand && !bindings) {
+      const version = editVersion.current;
+      const field = composer.current;
       try {
-        config = await reloadCommands();
+        bindings = await commandsBook.load();
       } catch {}
-      if (!config) {
+      if (
+        field !== composer.current ||
+        editVersion.current !== version ||
+        field?.dataset.ruleChat !== destination.id
+      )
+        return;
+      if (!bindings) {
         setFailure("Could not load your commands. Your draft is still here.");
         return;
       }
     }
+    const rules = bindings?.rules ?? [];
     const hotkey = activation?.hotkey
-      ? matchHotkeyRule(activeCommand, config?.rules ?? [])
+      ? matchHotkeyRule(activeCommand, rules)
       : undefined;
     const localCommand = hotkey
       ? { rule: hotkey, action: hotkey.actions[0], argument: "" }
-      : resolveMessageCommand(activeCommand, config?.rules);
+      : resolveMessageCommand(activeCommand, rules);
+    const config = localCommand
+      ? bindings?.owner(localCommand.rule)
+      : undefined;
     if (
       activation &&
       (localCommand?.rule.id !== activation.id ||
@@ -402,10 +482,18 @@ export function ConversationThread({
       return;
     }
     if (localCommand && !localCommand.rule.enabled) {
-      setFailure(`${localCommand.rule.command} is turned off in Automation.`);
+      setFailure(
+        `${localCommand.rule.command ?? localCommand.rule.name} is turned off in Automation.`,
+      );
       return;
     }
     if (localCommand) {
+      if (!config) {
+        setFailure(
+          "Could not verify this automation. Your draft is still here.",
+        );
+        return;
+      }
       if (
         replyTo &&
         localCommand.rule.actions.some((a) => a.kind === "messages.later")
@@ -417,7 +505,10 @@ export function ConversationThread({
         setFailure("Remove attachments before using this command.");
         return;
       }
-      if (assistantBusy.current) return;
+      if (assistantBusy.current) {
+        setFailure("The previous command is still running.");
+        return;
+      }
       assistantBusy.current = true;
       setAssistantRunning(true);
       setAssistantResult("");
@@ -431,7 +522,7 @@ export function ConversationThread({
       field?.focus({ preventScroll: true });
       const version = editVersion.current;
       const sameChat = () =>
-        field &&
+        !!field &&
         field === composer.current &&
         field.dataset.ruleChat === destination.id;
       const unchanged = () => {
@@ -452,9 +543,10 @@ export function ConversationThread({
       );
       try {
         const result = await runManualRuleAction({
-          domain: "messages",
+          domain: triggerDomain(localCommand.rule.trigger),
+          origin: "messages",
           id: localCommand.rule.id,
-          revision: config!.revision,
+          revision: config.revision,
           selection: {
             chatId: destination.id,
             conversationId: conversation.id,
@@ -464,7 +556,7 @@ export function ConversationThread({
             selection: input.slice(from, to).slice(0, 16_000),
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           },
-          binding: localCommand.rule.command!,
+          binding: localCommand.rule.command,
           argument: localCommand.argument,
           requestId: crypto.randomUUID(),
         });
@@ -500,7 +592,7 @@ export function ConversationThread({
           setLater({
             chatId: schedule.target,
             message: schedule.text,
-            command: localCommand.rule.command!,
+            command: localCommand.rule.command ?? localCommand.rule.name,
             minutes: schedule.minutes ?? 60,
             ruleRunId: schedule.id,
             scheduleId: schedule.scheduleId,
@@ -524,6 +616,16 @@ export function ConversationThread({
           );
         }
         if (sameChat()) setAssistantResult(message);
+        const command = outputs.find(
+          (o) => o.action === "general.chat" && o.dispatch,
+        );
+        if (command) await submitAssistant(command.text, sameChat);
+        if (
+          localCommand.rule.actions.some(
+            (action) => action.kind === "messages.send",
+          )
+        )
+          refresh().catch(() => {});
         if (
           localCommand.rule.actions.some(
             (a) =>
@@ -559,92 +661,10 @@ export function ConversationThread({
       return;
     }
     if (activeCommand.startsWith("/")) {
-      if (attachments.length) {
-        setFailure("Remove attachments before using an AI command.");
-        return;
-      }
-      if (assistantBusy.current) {
-        setFailure("The previous AI command is still running.");
-        return;
-      }
-      if (activeCommand.trim().length <= 1) return;
-      const command = activeCommand;
-      const chatId = destination.id;
-      const pending = commandRetry.current;
-      const requestId =
-        pending?.text === command && pending.chatId === chatId
-          ? pending.id
-          : crypto.randomUUID();
-      commandRetry.current = { text: command, chatId, id: requestId };
-      assistantBusy.current = true;
-      setAssistantRunning(true);
-      setAssistantResult("");
-      setFailure("");
-      if (!inlineCommand) updateText("");
-      composer.current?.focus();
-      try {
-        const result = await runMessageCommandAction(emailAccountId, {
-          command,
-          chatId,
-          title: conversation.title,
-          network: destination.network,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          requestId,
-        });
-        if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
-        commandRetry.current = null;
-        if (result.data.scheduled) {
-          const { status, sendAt, timezone } = result.data.scheduled;
-          if (status === "PENDING" || status === "SENDING") {
-            const description = `Scheduled for ${formatScheduledMessageTime(sendAt, timezone)}.`;
-            if (composer.current) setAssistantResult(description);
-            else toastInfo({ title: "Message scheduled", description });
-          } else if (status === "SUBMITTED") {
-            setAssistantResult("The scheduled message was submitted.");
-          } else {
-            setFailure("This scheduling request is no longer active.");
-          }
-          refreshScheduled();
-        } else if (result.data.answer) {
-          if (composer.current) setAssistantResult(result.data.answer);
-          else
-            toastInfo({ title: "AI command", description: result.data.answer });
-        }
-        if (result.data.assistantChatId) {
-          const assistantChatId = result.data.assistantChatId;
-          const openChat = () => {
-            const showChat = (names: string[]) =>
-              names.includes("chat-sidebar")
-                ? names
-                : [...names, "chat-sidebar"];
-            setChatId(assistantChatId);
-            setOpen(showChat);
-            setOpenMobile(showChat);
-          };
-          if (composer.current) openChat();
-          else
-            toastInfo({
-              title: "Continue in Chat",
-              description: conversation.title,
-              action: { label: "Open Chat", onClick: openChat },
-            });
-        }
-      } catch (error) {
-        const description =
-          error instanceof Error
-            ? error.message
-            : "The AI command could not finish.";
-        if (composer.current) setFailure(description);
-        else toastError({ title: "AI command", description });
-        try {
-          if (!localStorage.getItem(messageDraftPrefix + conversation.id)) {
-            updateText(command);
-          }
-        } catch {}
-      } finally {
-        assistantBusy.current = false;
-        setAssistantRunning(false);
-      }
+      if (activeCommand.trim().length > 1)
+        setFailure(
+          "No automation handles this command. Check Automation → All.",
+        );
       return;
     }
     forceFollow.current = true;
@@ -680,6 +700,13 @@ export function ConversationThread({
       {...dropProps}
       className="conversation-theme relative flex h-full min-h-0 flex-col bg-background text-foreground"
       data-message-network={conversation.network}
+      data-rule-source="messages"
+      data-rule-item={JSON.stringify({
+        chatId: destination.id,
+        conversationId: conversation.id,
+        title: conversation.title,
+        network: destination.network,
+      })}
       data-command-context={JSON.stringify({
         tab: "messages",
         chatId: destination.id,
@@ -1032,7 +1059,7 @@ export function ConversationThread({
           )}
           {commands.length > 0 && (
             <div
-              id="message-command-menu"
+              id={menuId}
               role="listbox"
               aria-label="Message commands"
               className="absolute bottom-full inset-x-0 md:inset-x-12 z-30 mb-2 max-h-[min(50dvh,20rem)] overflow-y-auto rounded-md border bg-popover p-1 shadow-lg"
@@ -1040,18 +1067,17 @@ export function ConversationThread({
               {commands.map((item, index) => (
                 <button
                   key={item.command}
-                  id={`message-command-${index}`}
+                  id={`${menuId}-${index}`}
                   type="button"
                   role="option"
                   aria-selected={index === selectedCommand}
                   onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setCommandIndex(index)}
                   onClick={() => {
                     updateText(item.command);
                     setCommandsClosed(true);
                     composer.current?.focus();
                   }}
-                  className={`flex w-full items-center gap-3 rounded px-3 py-2 text-left text-sm ${index === selectedCommand ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`}
+                  className={`flex w-full items-center gap-3 rounded px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground ${index === selectedCommand ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`}
                 >
                   <span className="font-medium">{item.command}</span>
                   <span className="text-xs text-muted-foreground">
@@ -1103,170 +1129,220 @@ export function ConversationThread({
               }}
             />
           </label>
-          <textarea
-            data-slash-native
-            ref={composer}
-            data-rule-chat={destination.id}
-            aria-label="Reply to conversation"
-            enterKeyHint="send"
-            placeholder={
-              destination.readOnly
-                ? "Read-only conversation"
-                : "Write a message…"
+          <div
+            data-message-composer=""
+            data-command-active={commandMode || undefined}
+            className={
+              commandMode
+                ? "ui-field flex min-h-0 min-w-0 flex-1 flex-col items-start justify-center gap-px px-2 py-0.5 focus-within:ring-1 focus-within:ring-ring"
+                : "contents"
             }
-            value={later ? "" : text}
-            aria-autocomplete="list"
-            aria-controls={
-              mentions.visible
-                ? "message-mention-menu"
-                : commands.length
-                  ? "message-command-menu"
-                  : undefined
-            }
-            aria-activedescendant={
-              mentions.visible && mentions.candidates.length
-                ? `message-mention-${mentions.selected}`
-                : commands.length
-                  ? `message-command-${selectedCommand}`
-                  : undefined
-            }
-            rows={1}
-            disabled={destination.readOnly}
-            onPaste={(event) => {
-              if (destination.readOnly) return;
-              if (
-                !event.currentTarget.value
-                  .slice(0, event.currentTarget.selectionStart)
-                  .trim() &&
-                event.clipboardData.getData("text/plain").trim() &&
-                !event.clipboardData.files.length
-              )
-                markLiteral(true);
-              const files = Array.from(event.clipboardData.files).filter(
-                (file) => file.type.startsWith("image/"),
-              );
-              if (!files.length) {
-                for (const item of event.clipboardData.items) {
-                  if (item.kind !== "file" || !item.type.startsWith("image/"))
-                    continue;
-                  const file = item.getAsFile();
-                  if (file) files.push(file);
-                }
-              }
-              if (!files.length) return;
+            onMouseDown={(event) => {
+              if (event.target !== event.currentTarget) return;
               event.preventDefault();
-              attachFiles(files);
+              composer.current?.focus();
             }}
-            onChange={(event) => {
-              // Android keyboards often only emit an input event for slash.
-              // A pasted or generated slash must remain literal.
-              const input = event.nativeEvent as InputEvent;
-              if (
-                literalTrigger &&
-                (input.inputType === "insertText" ||
-                  input.inputType === "insertCompositionText") &&
-                input.data === "/" &&
-                event.target.value
-                  .slice(0, event.target.selectionStart)
-                  .trim() === "/"
-              )
-                markLiteral(false);
-              mentions.change(event.target.value, event.target.selectionStart);
-            }}
-            onSelect={(event) =>
-              mentions.setCaret(
-                event.currentTarget.selectionStart ===
-                  event.currentTarget.selectionEnd
-                  ? event.currentTarget.selectionStart
-                  : -1,
-              )
-            }
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.nativeEvent.isComposing) return;
-              if (
-                literalTrigger &&
-                event.key === "/" &&
-                slashAtBoundary(event.currentTarget)
-              )
-                markLiteral(false);
-              if (mentions.handleKeyDown(event)) return;
-              if (commands.length) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setCommandIndex(
-                    (selectedCommand +
-                      (event.key === "ArrowDown" ? 1 : commands.length - 1)) %
-                      commands.length,
-                  );
-                  return;
+          >
+            <textarea
+              data-slash-native
+              ref={composer}
+              data-rule-chat={destination.id}
+              aria-label="Reply to conversation"
+              enterKeyHint="send"
+              placeholder={
+                destination.readOnly
+                  ? "Read-only conversation"
+                  : "Write a message…"
+              }
+              value={later ? "" : text}
+              aria-autocomplete="list"
+              aria-controls={
+                mentions.visible
+                  ? "message-mention-menu"
+                  : commands.length
+                    ? menuId
+                    : undefined
+              }
+              aria-activedescendant={
+                mentions.visible && mentions.candidates.length
+                  ? `message-mention-${mentions.selected}`
+                  : commands.length
+                    ? `${menuId}-${selectedCommand}`
+                    : undefined
+              }
+              rows={1}
+              disabled={destination.readOnly}
+              onPaste={(event) => {
+                if (destination.readOnly) return;
+                if (
+                  !event.currentTarget.value
+                    .slice(0, event.currentTarget.selectionStart)
+                    .trim() &&
+                  event.clipboardData.getData("text/plain").trim() &&
+                  !event.clipboardData.files.length
+                )
+                  markLiteral(true);
+                const files = Array.from(event.clipboardData.files).filter(
+                  (file) => file.type.startsWith("image/"),
+                );
+                if (!files.length) {
+                  for (const item of event.clipboardData.items) {
+                    if (item.kind !== "file" || !item.type.startsWith("image/"))
+                      continue;
+                    const file = item.getAsFile();
+                    if (file) files.push(file);
+                  }
                 }
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  setCommandsClosed(true);
-                  return;
-                }
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  const command = commands[selectedCommand].command;
-                  setCommandsClosed(true);
-                  if (normalizeText(commandText) === normalizeText(command))
-                    send();
-                  else {
-                    updateText(command);
+                if (!files.length) return;
+                event.preventDefault();
+                attachFiles(files);
+              }}
+              onChange={(event) => {
+                // Android keyboards often only emit an input event for slash.
+                // A pasted or generated slash must remain literal.
+                const input = event.nativeEvent as InputEvent;
+                if (
+                  literalTrigger &&
+                  (input.inputType === "insertText" ||
+                    input.inputType === "insertCompositionText") &&
+                  input.data === "/" &&
+                  event.target.value
+                    .slice(0, event.target.selectionStart)
+                    .trim() === "/"
+                )
+                  markLiteral(false);
+                mentions.change(
+                  event.target.value,
+                  event.target.selectionStart,
+                );
+              }}
+              onSelect={(event) =>
+                mentions.setCaret(
+                  event.currentTarget.selectionStart ===
+                    event.currentTarget.selectionEnd
+                    ? event.currentTarget.selectionStart
+                    : -1,
+                )
+              }
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.nativeEvent.isComposing) return;
+                if (
+                  literalTrigger &&
+                  event.key === "/" &&
+                  slashAtBoundary(event.currentTarget)
+                )
+                  markLiteral(false);
+                if (mentions.handleKeyDown(event)) return;
+                if (commands.length) {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    const next =
+                      (selectedCommand +
+                        (event.key === "ArrowDown" ? 1 : commands.length - 1)) %
+                      commands.length;
+                    setCommandIndex(next);
+                    document
+                      .getElementById(`${menuId}-${next}`)
+                      ?.scrollIntoView({ block: "nearest" });
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
                     setCommandsClosed(true);
+                    return;
+                  }
+                  if (
+                    !event.shiftKey &&
+                    (event.key === "Tab" || event.key === "Enter")
+                  ) {
+                    const command = commands[selectedCommand].command;
+                    const complete =
+                      event.key === "Tab" ||
+                      (commandIndex !== null &&
+                        normalizeText(commandText) !== normalizeText(command));
+                    if (complete) {
+                      event.preventDefault();
+                      updateText(command);
+                      setCommandsClosed(true);
+                      return;
+                    }
+                    // Enter on a typed prefix submits the actual input. Only
+                    // an intentional menu selection can complete a suggestion.
+                  }
+                }
+                if (
+                  compact &&
+                  event.key === "Escape" &&
+                  !event.defaultPrevented
+                ) {
+                  event.preventDefault();
+                  if (replyTo) setReplyTo(null);
+                  else onBack();
+                  return;
+                }
+                if (
+                  event.key === "ArrowUp" &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  !event.currentTarget.value &&
+                  !attachments.length &&
+                  !replyTo &&
+                  !editing
+                ) {
+                  const latestEditable = messages.findLast(
+                    (message) =>
+                      message.outgoing && message.canEdit && !message.deleted,
+                  );
+                  if (latestEditable) {
+                    event.preventDefault();
+                    setEditing(latestEditable);
                   }
                   return;
                 }
-              }
-              if (
-                compact &&
-                event.key === "Escape" &&
-                !event.defaultPrevented
-              ) {
-                event.preventDefault();
-                if (replyTo) setReplyTo(null);
-                else onBack();
-                return;
-              }
-              if (
-                event.key === "ArrowUp" &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                !event.currentTarget.value &&
-                !attachments.length &&
-                !replyTo &&
-                !editing
-              ) {
-                const latestEditable = messages.findLast(
-                  (message) =>
-                    message.outgoing && message.canEdit && !message.deleted,
-                );
-                if (latestEditable) {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
                   event.preventDefault();
-                  setEditing(latestEditable);
+                  send();
                 }
-                return;
+              }}
+              className={
+                commandMode
+                  ? "resize-none"
+                  : "ui-field h-full min-h-0 flex-1 resize-none py-2"
               }
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                send();
+              style={
+                commandMode
+                  ? {
+                      ...commandChip,
+                      fieldSizing: "content",
+                      background:
+                        "color-mix(in srgb, currentColor 12%, transparent)",
+                      height: "auto",
+                      minWidth: "2.4ch",
+                      maxHeight: "100%",
+                      lineHeight: "18px",
+                      fontSize: "inherit",
+                      scrollbarWidth: "thin",
+                    }
+                  : undefined
               }
-            }}
-            className="ui-field h-full min-h-0 flex-1 resize-none py-2"
-          />
+            />
+            {commandMode && <CommandCaption inline label={commandCaption} />}
+          </div>
           <Button
             size="icon"
-            aria-label="Send message"
+            aria-label={commandMode ? "Run command" : "Send message"}
             className="h-full w-10 shrink-0"
             disabled={
-              destination.readOnly || (!text.trim() && !attachments.length)
+              destination.readOnly ||
+              (!text.trim() && !attachments.length) ||
+              (commandMode && (commandText.trim() === "/" || assistantRunning))
             }
             onClick={() => send()}
           >

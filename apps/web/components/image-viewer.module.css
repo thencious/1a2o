@@ -15,12 +15,12 @@
 }
 
 .toolbar {
+  --toolbar-inset: var(--ui-space-1);
   display: flex;
   flex: none;
   gap: 2px;
   align-items: center;
-  padding: 4px 6px;
-  background: var(--ui-popup);
+  padding: var(--toolbar-inset);
 }
 
 .toolbar .title {
@@ -43,7 +43,7 @@
   min-width: var(--ui-control-lg);
   height: var(--ui-control-lg);
   color: inherit;
-  border-radius: var(--ui-radius-sm);
+  border-radius: calc(var(--ui-radius-dialog) - var(--toolbar-inset));
 }
 
 .toolbar :is(button, a):enabled:hover,
@@ -116,5 +116,6 @@
   .toolbar :is(button, a) {
     min-width: var(--ui-touch);
     height: var(--ui-touch);
+    border-radius: var(--ui-radius);
   }
 }

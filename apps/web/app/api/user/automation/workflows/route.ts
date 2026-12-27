@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readLabelColors } from "@/utils/automation/label-color-store";
 import { withAuth } from "@/utils/middleware";
 import {
-  domains,
+  automationDomains,
   domainSchema,
   actionDomain,
 } from "@/utils/automation/workspace";
@@ -37,7 +37,7 @@ export const GET = withAuth("workspace-rules", async (request) => {
   if (view === "reviews") {
     if (!ownsWorkspace(userId)) return NextResponse.json([], options);
     const reviews = await Promise.all(
-      domains.map(async (domain) => {
+      automationDomains.map(async (domain) => {
         const { rules } = await getWorkflows(userId, domain);
         return rules.flatMap((r) =>
           r.promptReview

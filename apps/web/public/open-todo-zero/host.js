@@ -173,7 +173,16 @@
     await refreshExternal();
     if (pending) flush();
   }, 0);
-  setInterval(refreshExternal, 15_000);
+  window.addEventListener("onea2o-host-revision", (event) => {
+    if (
+      event.detail.workspace === "tasks" &&
+      event.detail.revision !== revision
+    )
+      refreshExternal();
+  });
+  setInterval(() => {
+    if (!window.Onea2oCloud?.hostLive?.()) refreshExternal();
+  }, 15_000);
   window.InboxTodoHost = {
     windowsNotifications: bootstrap.windowsNotifications === true,
     async addToNotes(task) {

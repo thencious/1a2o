@@ -127,3 +127,81 @@ test("a real Worker routes one authorized phone, reconnects, and loses access on
   assert.ok(!packets.join("").includes(panel.title));
   assert.ok(!packets.join("").includes(device.token));
 });
+
+test("older devices keep their previous scope until the desktop owner upgrades them and they reconnect", {
+  skip:
+    !env.MINIFLARE_MODULE &&
+    "Set MINIFLARE_MODULE to a local Miniflare install",
+  timeout: 20_000,
+}, async (t) => {
+  const relay = await testRelay();
+  const { tenant, url, grant } = relay.config;
+  const device = {
+    id: randomUUID(),
+    tenant,
+    url,
+    grant,
+    key: randomKey(),
+    token: randomKey(),
+    confirmed: true,
+  };
+  const commands = [];
+  let saved;
+  const desktop = createHost({
+    config: relay.config,
+    connect: relay.pc,
+    devices: [device],
+    save: async (data) => {
+      saved = structuredClone(data);
+    },
+    agents: {
+      list: async () => [],
+      state: async () => ({ panels: [], tasks: [] }),
+      command: async (input) => {
+        commands.push(input);
+        return { id: randomUUID() };
+      },
+    },
+  });
+  let client;
+  t.after(async () => {
+    client?.close();
+    desktop.close();
+    await delay(100);
+    await relay.dispose();
+  });
+  const packets = [];
+  function login() {
+    return connectPhone({
+      device,
+      workspace: 2,
+      connect: relay.phone,
+      notify: (d) => packets.push(d),
+    });
+  }
+  await until(() => desktop.status().devices[0]?.online);
+  client = login();
+  await until(() => packets.some((e) => e.type === "connected"));
+  assert.notEqual(packets.find((e) => e.type === "connected").workspace, 2);
+  const run = () =>
+    client.request({
+      type: "command",
+      id: randomUUID(),
+      input: { op: "prepare" },
+    });
+  run();
+  await desktop.enableControls(device.id);
+  assert.equal(saved[0].controls, true);
+  await delay(90);
+  assert.equal(commands.length, 0);
+  client.close();
+  await until(() => !desktop.status().devices[0].active);
+  packets.length = 0;
+  client = login();
+  await until(() =>
+    packets.some((e) => e.type === "connected" && e.workspace === 2),
+  );
+  run();
+  await until(() => packets.some((e) => e.type === "reply"));
+  assert.deepEqual(commands, [{ op: "prepare" }]);
+});

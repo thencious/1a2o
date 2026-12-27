@@ -119,7 +119,7 @@ export function RuleLibrary({ domain, mailboxId, busy, missing, edit }: Props) {
           <BookOpen className="size-4" />
           Sample automations
           <span className="text-xs tabular-nums text-muted-foreground">
-            {sampleCount}
+            {domain === "all" ? examples.all.length : sampleCount}
           </span>
         </Button>
       </DialogTrigger>

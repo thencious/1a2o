@@ -1,5 +1,5 @@
 import { SHORTCUTS } from "@/lib/shortcuts/registry";
-import type { Domain, Trigger, Workflow } from "./workspace";
+import type { TabDomain, Trigger, Workflow } from "./workspace";
 
 export const globalSlashCommands = [
   { command: "/summarize", description: "Summarize this item or workspace" },
@@ -7,7 +7,7 @@ export const globalSlashCommands = [
   { command: "/help", description: "Ask what Chat can do here" },
 ];
 
-const surfaces: Record<string, Domain> = {
+const surfaces: Record<string, TabDomain> = {
   mail: "mail",
   compose: "mail",
   messages: "messages",
@@ -17,7 +17,7 @@ const surfaces: Record<string, Domain> = {
   agents: "agents",
   contacts: "contacts",
 };
-export function ruleDomainAt(path: string): Domain | undefined {
+export function ruleDomainAt(path: string): TabDomain | undefined {
   const page = path.split("/")[2];
   return Object.hasOwn(surfaces, page) ? surfaces[page] : undefined;
 }
@@ -31,8 +31,16 @@ export function hotkeyTrigger(t: Trigger) {
 export function boundTrigger(t: Trigger) {
   return textTrigger(t) || hotkeyTrigger(t);
 }
+export function highlightTrigger(t: Trigger) {
+  return t.endsWith(".highlight");
+}
 export function manualTrigger(t: Trigger) {
-  return boundTrigger(t) || t === "agents.run";
+  return (
+    boundTrigger(t) ||
+    highlightTrigger(t) ||
+    t === "all.slash" ||
+    t === "agents.run"
+  );
 }
 export function takesArgument(rule: Pick<Workflow, "command" | "arguments">) {
   return rule.arguments ?? /^[!/]/.test(normalizeText(rule.command ?? ""));
@@ -66,6 +74,17 @@ export function matchTextRule(input: string, rules: Workflow[]) {
     return { rule, action, argument };
   }
   return null;
+}
+
+// Tab bindings precede shared ones. Only the complete submitted input can fall
+// through to the slash handler. Menu suggestions are never execution matches.
+export function matchTypedAutomation(input: string, rules: Workflow[]) {
+  const match = matchTextRule(input, rules);
+  if (match || !input.startsWith("/")) return match;
+  const argument = input.slice(1);
+  if (!argument.trim()) return null;
+  const rule = rules.find((r) => r.trigger === "all.slash");
+  return rule ? { rule, action: rule.actions[0], argument } : null;
 }
 
 const mods = ["Ctrl", "Alt", "Shift", "Meta"];
@@ -185,6 +204,14 @@ function reservedShortcut(key: string, domain: string) {
   return "";
 }
 export function activationConflict(rule: Workflow, rules: Workflow[]) {
+  if (rule.trigger === "all.slash") {
+    const existing = rules.find(
+      (r) => r.id !== rule.id && r.trigger === rule.trigger,
+    );
+    return existing
+      ? `“${existing.name}” already handles unmatched slash commands. Edit it instead.`
+      : "";
+  }
   if (!boundTrigger(rule.trigger)) return "";
   const raw = rule.command?.trim() ?? "";
   const chord = hotkeyTrigger(rule.trigger);
@@ -234,4 +261,16 @@ export function activationConflict(rule: Workflow, rules: Workflow[]) {
       );
   }
   return "";
+}
+
+// Trigger input and previews must expose exactly the same selected content.
+export function highlightedContext(selection: string) {
+  const text = selection.trim();
+  return {
+    text,
+    sourceText: text,
+    selection: text,
+    title: text.split(/\r?\n/, 1)[0].slice(0, 250),
+    input: undefined,
+  };
 }

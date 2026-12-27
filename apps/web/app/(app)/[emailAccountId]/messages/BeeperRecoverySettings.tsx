@@ -138,7 +138,7 @@ export function BeeperRecoverySettings({
                 ? "Key saved securely; leave blank to keep it"
                 : "Paste your existing recovery key once"
             }
-            className="block h-9 w-full rounded-md border bg-background px-2"
+            className="ui-field block h-9 w-full px-2"
           />
         </label>
         <p className="text-xs text-muted-foreground">

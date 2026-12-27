@@ -521,14 +521,17 @@
   flex: none;
   min-height: 34px;
 }
-.thread [data-message-input-row] > :is(label, button, textarea, select) {
+.thread [data-message-input-row] > :is(label, button, select),
+.thread [data-message-composer]:not([data-command-active]) > textarea,
+.thread [data-message-composer][data-command-active] {
   height: auto;
   min-height: 34px;
 }
 .thread [data-message-input-row] > :is(label, button) {
   width: 31px;
 }
-.thread [data-message-input-row] > textarea {
+.thread [data-message-composer][data-command-active] { max-height: clamp(34px, 32cqh, 74px); }
+.thread [data-message-composer]:not([data-command-active]) > textarea {
   field-sizing: content;
   max-height: clamp(34px, 32cqh, 74px);
   padding: 6px 8px;

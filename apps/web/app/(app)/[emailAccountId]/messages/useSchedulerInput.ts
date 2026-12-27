@@ -1,9 +1,10 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Workflow } from "@/utils/automation/workspace";
+import { triggerDomain, type Workflow } from "@/utils/automation/workspace";
 import { useSWRConfig } from "swr";
-import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
+import { workflowsUrl } from "@/hooks/useWorkflows";
+import { useCommandBindings } from "@/hooks/useCommandBindings";
 import {
   consumeRuleDraftAction,
   runManualRuleAction,
@@ -23,7 +24,7 @@ export function useSchedulerInput(
   value: string | null,
   change: (v: string) => void,
 ) {
-  const { data, mutate: reload } = useWorkflows("messages");
+  const { ready: data, load } = useCommandBindings("messages");
   const { mutate } = useSWRConfig();
   const field = useRef<HTMLTextAreaElement | null>(null);
   const version = useRef(0);
@@ -44,7 +45,7 @@ export function useSchedulerInput(
     review.text === text &&
     review.chatId === chatId &&
     review.conversationId === conversationId &&
-    (!data || review.revision === data.revision)
+    (!data || review.revision === data.owner(review.rule)?.revision)
       ? review
       : undefined;
   useLayoutEffect(() => {
@@ -87,17 +88,22 @@ export function useSchedulerInput(
     pending.current = request;
     setBusy(true);
     try {
-      const config = data ?? (await reload());
+      const bindings = data ?? (await load());
       if (!unchanged()) return true;
-      if (!config) throw new Error("Could not load automations. Try again.");
-      const match = schedulerRule(text, config.rules, "review");
+      if (!bindings) throw new Error("Could not load automations. Try again.");
+      const match = schedulerRule(text, bindings.rules, "review");
       if (!match) {
-        if (!text.startsWith("/") && !resolveMessageCommand(text, config.rules))
+        if (
+          !text.startsWith("/") &&
+          !resolveMessageCommand(text, bindings.rules)
+        )
           return false;
         throw new Error(
           "Use an enabled automation that returns text to this input. Start with a space for a literal message.",
         );
       }
+      const config = bindings.owner(match.rule);
+      if (!config) throw new Error("This automation changed. Try again.");
       if (
         match.rule.actions.some((action) => action.kind !== "general.input") &&
         (!approved ||
@@ -116,7 +122,8 @@ export function useSchedulerInput(
       }
       setReview(undefined);
       const result = await runManualRuleAction({
-        domain: "messages",
+        domain: triggerDomain(match.rule.trigger),
+        origin: "messages",
         id: match.rule.id,
         revision: config.revision,
         binding: match.rule.command,

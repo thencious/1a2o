@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+
 type Choice = { const: string; title?: string };
 type Field = {
   type: string;
@@ -31,6 +33,7 @@ export function CodexElicitation({
   answer: (result: object) => void;
   disabled: boolean;
 }) {
+  const formId = useId();
   const fields = Object.entries(params.requestedSchema?.properties ?? {});
   const urlMode = params.mode === "url";
   const supported = fields.every(
@@ -74,7 +77,8 @@ export function CodexElicitation({
         </a>
       )}
       {supported ? (
-        fields.map(([key, f]) => {
+        fields.map(([key, f], index) => {
+          const fieldId = `${formId}-${index}`;
           const options =
             f.oneOf ??
             f.items?.anyOf ??
@@ -84,7 +88,7 @@ export function CodexElicitation({
             }));
           const required = params.requestedSchema?.required?.includes(key);
           return (
-            <label key={key} className="block">
+            <label key={key} htmlFor={fieldId} className="block">
               <span>{f.title || key}</span>
               {f.description && (
                 <span className="block text-muted-foreground">
@@ -93,7 +97,8 @@ export function CodexElicitation({
               )}
               {options ? (
                 <select
-                  className="block max-w-full rounded border bg-background p-1"
+                  id={fieldId}
+                  className="block max-w-full rounded border bg-field p-1"
                   multiple={f.type === "array"}
                   required={required}
                   name={key}
@@ -107,7 +112,8 @@ export function CodexElicitation({
                 </select>
               ) : (
                 <input
-                  className="block rounded border bg-background p-1"
+                  id={fieldId}
+                  className="block rounded border bg-field p-1"
                   name={key}
                   type={
                     f.type === "boolean"

@@ -2,11 +2,11 @@
 
 The Android app connects to the same 1a2o server as your computer. Home, Mail, Messages, Calendar, Tasks, Notes, Contacts and Tools share the existing backend and accounts through Android System WebView.
 
-**Only need Agents?** Select **Open Agents** on the connection screen, or choose **Agents** inside the app. Follow the [phone pairing guide](PHONE-AGENTS.md) to use the Chat editor on a different network. The phone includes this editor so you can reach an online PC even when the main workspace address is unavailable.
+**Only need Agents?** Select **Open Agents** on the connection screen, or choose **Agents** inside the app. Tap **Scan QR code**. If a QR does not appear automatically, choose **Settings → Agents → Pair phone** on the PC. The [phone pairing guide](PHONE-AGENTS.md) covers the personal installer and automatic panel updates. The shared Chat editor, saved conversations and scheduler work over the relay even when the main workspace address is unavailable.
 
 ## Connect for the first time
 
-1. Install the signed APK and open 1a2o on the Android device. If Android asks, allow installation from the app you used to download it.
+1. [Download the signed Android APK](https://github.com/thencious/1a2o/releases/download/android-v1.2.2/1a2o-android.apk) and open it on the phone. If Android asks, allow installation from the app you used to download it. If you have the previous public preview, choose **Update** to keep local data and pairing. Then open 1a2o.
 2. On the computer, open **Settings → General → Android**. Check that the suggested address is reachable from the phone and select **Create pairing code**. The local Windows host enables its private-network listener on port 3012 when requested.
 3. On the phone, tap **Scan QR code** and scan the computer screen. Camera permission is only needed for scanning. **Paste pairing link** skips the camera. Use **Enter address and code** if neither is convenient.
 4. Check the server address and tap **Connect**. Only enable background notifications here if you want them. You can also turn them on later in the **⋮** menu. Android will ask for notification permission when it is needed.
@@ -20,7 +20,9 @@ For a development phone connected over USB, `adb reverse tcp:3012 tcp:3012` lets
 
 - On a paired device, use **Reload** in the connection menu to get the latest server changes on the tab you are viewing. For an Android app update, install the new signed APK over your existing installation to keep your pairing and local data.
 - In Messages, enter `/draft` for a suggested reply based on the current conversation. Add instructions after the command to guide the draft. Enter `/later` with optional message text to open the scheduler. It starts at one hour and lets you choose a delay, today, tomorrow, or a specific date and time.
-- The app remembers your connection and session across restarts. Tasks and Notes keep their browser-local copies in WebView storage as well as using the server's normal synchronization. Clearing app storage or uninstalling removes this device's local copies. The Android app pins Tasks/Notes static files in private application storage independently of the browser's evictable cache. After one successful connection to an updated server, **Local Tasks and Notes** in the connection menu and **Open local Tasks and Notes** on the retry screen open that workspace without the server. Pending edits remain local until a connection can sync them. Other features require the server.
+- The app remembers your connection and session across restarts. Tasks and Notes keep their own local copies and pin the editor files in private app storage. Clearing app storage or uninstalling removes this device's local copies.
+- After one successful connection, choose **Local Tasks and Notes** in the connection menu or **Open local Tasks and Notes** on the retry screen. With [private sync](SYNC.md) configured, the phone can save and receive encrypted edits over the internet while the PC is offline. Without internet, edits stay on the device until it reconnects.
+- After moving the backup to another account, reopen the phone app once while it can reach the PC. This refreshes the device grant and the offline editor. Until then the phone can still use the old backup. The phone does not need a Cloudflare login.
 - The connection menu contains reload, server details, notification controls, and **Pair again or change server**. A network failure shows a retry screen while retaining the saved connection.
 - Android Back closes the keyboard, the current dialog, a selection, or a detail view before leaving the workspace. It exits full-screen media first.
 - Long-press a tab in the navigation drawer to move it up or down. Long-press a mail row to select it and tap other rows to extend the selection. Use **Select** in Messages or Contacts for multi-selection, and the message menu for actions that normally appear on hover.

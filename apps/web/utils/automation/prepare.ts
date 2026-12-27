@@ -252,12 +252,12 @@ async function readPromptContext(
       "There is no thread to read. Open a conversation or choose Current item.",
     );
   const primary =
-    window.scope === "tab"
+    window.scope === "tab" && source !== "all"
       ? { domain: source, limit: window.historyLimit }
       : undefined;
   const tabs = [
     ...new Set([
-      ...(primary ? [source] : []),
+      ...(primary ? [primary.domain] : []),
       ...contextForTrigger(settings.context ?? [], item),
     ]),
   ];

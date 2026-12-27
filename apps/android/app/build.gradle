@@ -7,8 +7,8 @@ android {
         applicationId 'app.oneatwoo'
         minSdk 26
         targetSdk 35
-        versionCode 8
-        versionName '1.1.1'
+        versionCode 11
+        versionName '1.2.2'
         buildConfigField 'String', 'CLIENT_USER_AGENT', '"1a2o-Android/' + versionName + '"'
     }
     buildFeatures { buildConfig true }
@@ -28,7 +28,13 @@ android {
             minifyEnabled false
             if (System.getenv('ANDROID_KEYSTORE_PATH')) signingConfig signingConfigs.release
         }
+        personal {
+            initWith release
+            matchingFallbacks = ['release']
+        }
     }
+    // Only an operator's private build contains a display shortcut for one PC.
+    sourceSets.personal.assets.srcDir(layout.buildDirectory.dir("generated/agentDisplayAssets"))
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -39,15 +45,30 @@ tasks.register("bundleAgentScreen", Exec) {
     def output = layout.buildDirectory.dir("generated/agentAssets/agents")
     workingDir web
     inputs.dir(new File(web,"phone-agents"))
-    inputs.file(new File(web,"components/agents/AgentTitle.tsx"))
-    inputs.dir(new File(web,"utils/agents/phone"))
-    inputs.file(new File(web,"utils/agents/pixel-avatar.ts"))
+    inputs.file(rootProject.file("../../scripts/phone-agents/panel-release.mjs"))
+    // The APK imports the PC workspace directly. This also invalidates Gradle
+    // when any component, CSS module or source of its design tokens changes.
+    inputs.dir(new File(web,"app/(app)/[emailAccountId]/agents"))
+    inputs.dir(new File(web,"components"))
+    inputs.dir(new File(web,"utils/agents"))
+    inputs.dir(new File(web,"styles"))
+    inputs.dir(rootProject.file("../../packages/mail-ui/src"))
+    inputs.files(new File(web,"tailwind.config.js"),new File(web,"tsconfig.json"),
+      new File(web,"utils/chatgpt/shortcuts.ts"),new File(web,"utils/workspace/item-order.ts"),
+      new File(web,"public/open-todo-zero/workspace-colors.css"),new File(web,"public/open-todo-zero/InterVariable.woff2"))
     inputs.file(new File(web,"package.json"))
     inputs.file(rootProject.file("../../pnpm-lock.yaml"))
     outputs.dir(output)
     commandLine "node", "phone-agents/build.mjs", output.get().asFile.absolutePath
 }
 tasks.named("preBuild").configure { dependsOn "bundleAgentScreen" }
+tasks.register("prepareAgentDisplay", Exec) {
+    workingDir rootProject.file("../..")
+    commandLine "node", "scripts/phone-agents/setup.mjs", "personal"
+}
+tasks.configureEach {
+    if (name == "prePersonalBuild") dependsOn "prepareAgentDisplay"
+}
 dependencies {
     def nano = "org.nanohttpd:nanohttpd:2.3.1"
     implementation nano

@@ -47,7 +47,19 @@ it.each([
   ["hello\n", false],
 ])("checks the immediate character before the insertion point in %j", (prefix, expected) => {
   const field = document.createElement("textarea");
-  field.value = prefix + "suffix";
+  field.value = `${prefix}suffix`;
   field.setSelectionRange(String(prefix).length, String(prefix).length);
   expect(slashAtBoundary(field)).toBe(expected);
+});
+
+it("leaves slash menus and slashes in their arguments on the original Messages field", () => {
+  const field = document.createElement("textarea");
+  field.dataset.slashNative = "";
+  expect(slashInput(field)).toBeNull();
+  field.value = "/draft keep this ";
+  field.setSelectionRange(field.value.length, field.value.length);
+  expect(slashInput(field)).toBeNull();
+  field.value = "existing message ";
+  field.setSelectionRange(field.value.length, field.value.length);
+  expect(slashInput(field)).toBe(field);
 });

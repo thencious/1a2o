@@ -378,13 +378,6 @@ body[data-resizing] * {
   }
 }
 
-/* Fields use the same surface inside panels and in portalled pickers. */
-.rule-panel,
-.rule-picker-menu {
-  background-color: var(--ui-card);
-  border-color: var(--ui-divider);
-}
-
 .rule-picker-menu [cmdk-root] {
   background-color: transparent;
 }

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="utf-8">
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src wss:; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src data: blob:; connect-src wss:; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     >
     <meta
       name="viewport"
@@ -14,9 +14,9 @@
     <meta name="color-scheme" content="dark">
     <title>1a2o · Agents</title>
     <link rel="stylesheet" href="app.css">
-    <script defer src="app.js"></script>
+    <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" class="workspace-root"></div>
   </body>
 </html>

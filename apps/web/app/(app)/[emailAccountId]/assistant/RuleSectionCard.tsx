@@ -1,6 +1,7 @@
 import { TypographyH3 } from "@/components/Typography";
 import { StepName } from "@/components/RuleHelp";
 import { cn } from "@/utils";
+import { Card } from "@/components/ui/card";
 import { PickerMenuClass } from "@/components/ui/picker-menu";
 
 export function RulePanel({
@@ -14,16 +15,13 @@ export function RulePanel({
 }) {
   return (
     <PickerMenuClass.Provider value="rule-picker-menu">
-      <div
+      <Card
         role="group"
         aria-label={label}
-        className={cn(
-          "rule-panel min-w-0 rounded-xl border border-border p-2 sm:p-3 dark:border-white/15",
-          className,
-        )}
+        className={cn("min-w-0 p-2 sm:p-3", className)}
       >
         {children}
-      </div>
+      </Card>
     </PickerMenuClass.Provider>
   );
 }

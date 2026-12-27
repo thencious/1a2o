@@ -14,7 +14,7 @@ import { savePreparedContacts } from "@/utils/messages/add-contacts-service";
 import { runPromptSteps, type Preparation } from "./prepare";
 import { stepConversation } from "./prompt-scope";
 import { z } from "zod";
-import { writableBeeperChat } from "@/utils/beeper/service";
+import { sendMessage, writableBeeperChat } from "@/utils/beeper/service";
 import {
   contactDetails,
   saveContactDetails,
@@ -134,7 +134,10 @@ export function actionText(action: RuleAction, item: RuleEvent) {
 
 export function textOutput(source: Domain, item: RuleEvent, text: string) {
   return {
-    target: source === "messages" ? (item.chatId ?? "") : (item.itemId ?? ""),
+    target:
+      source === "messages" || (source === "all" && item.chatId)
+        ? (item.chatId ?? "")
+        : (item.itemId ?? ""),
     text: needed(text, "output"),
   };
 }
@@ -468,6 +471,16 @@ async function perform(
         { id: alarm.id, at: new Date(alarm.at).toISOString() },
       );
     }
+    case "general.chat":
+      // Only a foreground activation can hand off directly to a composer.
+      // Automatic events may contain untrusted text. Queue them for review.
+      if (manual && selectedItem && input.pipeline?.last)
+        return done("Prepared AI command", needed(text, "command"));
+      return {
+        status: "draft",
+        detail: "Review AI command",
+        draft: textOutput(source, item, text),
+      };
     case "general.input":
     case "general.show":
       return {
@@ -650,6 +663,22 @@ async function perform(
           scheduleId: randomUUID(),
         },
       };
+    }
+    case "messages.send": {
+      const chatId = needed(target || item.chatId, "conversation");
+      const body = needed(text, "message");
+      if (body.length > 12_000)
+        throw new SafeError("This message is too long.");
+      await beforeWrite();
+      const sent = await sendMessage(userId, {
+        chatId,
+        text: body,
+        requestId: hashId(userId, "automation-message", id),
+      });
+      return done("Message submitted", {
+        chatId,
+        id: sent.pendingMessageID,
+      });
     }
     case "messages.text": {
       const chatId = needed(target || item.chatId, "conversation");

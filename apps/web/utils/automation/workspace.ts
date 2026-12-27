@@ -65,7 +65,7 @@ import {
   canonicalHotkey,
 } from "./activation";
 
-export const domainNames = {
+const tabNames = {
   mail: "Mail",
   messages: "Messages",
   calendars: "Calendars",
@@ -74,11 +74,17 @@ export const domainNames = {
   agents: "Agents",
   contacts: "Contacts",
 } as const;
+// All owns shared bindings, but it isn't a data source or a destination.
+export type TabDomain = keyof typeof tabNames;
+export const domains = Object.keys(tabNames) as TabDomain[];
+export const tabSchema = z.enum(domains);
+export const domainNames = { all: "All", ...tabNames } as const;
 export type Domain = keyof typeof domainNames;
-export const domains = Object.keys(domainNames) as Domain[];
-export const domainSchema = z.enum(domains);
+export const automationDomains = Object.keys(domainNames) as Domain[];
+export const domainSchema = z.enum(automationDomains);
 
 const events = {
+  "all.slash": "Unmatched slash command",
   ...mailEventNames,
   "mail.inbox": "Email event",
   "messages.received": "New message",
@@ -104,12 +110,13 @@ const events = {
   "contacts.created": "New contact",
   "contacts.changed": "Contact details change",
 } as const;
-type Binding = `${Domain}.${"command" | "hotkey" | "timer"}`;
+type Binding = `${Domain}.${"command" | "hotkey" | "highlight" | "timer"}`;
 export type Trigger = keyof typeof events | Binding;
 export const triggers: Record<Trigger, string> = {
   ...events,
   ...(Object.fromEntries(
-    domains.flatMap((d) => [
+    automationDomains.flatMap((d) => [
+      [`${d}.highlight`, "Highlight button"],
       [`${d}.command`, "Typed text"],
       [`${d}.hotkey`, "Hotkey"],
       [`${d}.timer`, "Timer fires"],
@@ -124,17 +131,19 @@ export function timerTrigger(trigger: Trigger) {
   return trigger.endsWith(".timer");
 }
 
-export const actionGroups = { general: "General", ...domainNames };
+export const actionGroups = { general: "General", ...tabNames };
 export type ActionGroup = keyof typeof actionGroups;
 export const actionNames = {
   "general.input": "Return to input",
   "general.show": "Show result",
+  "general.chat": "Run AI command",
   "general.timer": "Set timer",
   "general.operation": "Use app function",
   ...mailNames,
   "mail.draft": "Create email draft",
   "messages.label": "Label as",
   "messages.text": "Prepare message",
+  "messages.send": "Send message",
   "messages.later": "Open message scheduler",
   "calendars.label": "Label as",
   "calendars.event": "Prepare event",
@@ -152,6 +161,7 @@ export const draftKinds = [
   "messages.text",
   "general.input",
   "general.show",
+  "general.chat",
   "general.operation",
   "messages.later",
   "calendars.invite",
@@ -234,7 +244,7 @@ const calendarDays = z
 // explicit selection of records authorizes reading their full text.
 const linkedTab = z
   .object({
-    tab: domainSchema,
+    tab: tabSchema,
     limit: z.number().int().positive(),
     mailboxId: z.string().trim().min(1).max(250).optional(),
     calendarDays: calendarDays.optional(),
@@ -261,12 +271,12 @@ const linkedTab = z
     }
   });
 export type LinkedTab = z.infer<typeof linkedTab>;
-export type ContextTab = Domain | LinkedTab;
+export type ContextTab = TabDomain | LinkedTab;
 export function contextDomain(link: ContextTab) {
   return typeof link === "string" ? link : link.tab;
 }
 const contextTabs = z
-  .array(z.union([domainSchema, linkedTab]))
+  .array(z.union([tabSchema, linkedTab]))
   .max(domains.length)
   .refine(
     (links) => new Set(links.map(contextDomain)).size === links.length,
@@ -415,6 +425,7 @@ export function newAction(kind: ActionKind): RuleAction {
     case "calendars.label":
       return { kind };
     case "general.input":
+    case "general.chat":
     case "general.show":
       return { kind, text: "{text}" };
     case "general.timer":
@@ -451,6 +462,7 @@ export function newAction(kind: ActionKind): RuleAction {
       return { kind, text: "", context: [] };
     case "contacts.save":
       return { kind, title: "{sender}", recipient: "{email}" };
+    case "messages.send":
     case "messages.text":
       return { kind, text: "{text}" };
     default:
@@ -626,7 +638,10 @@ export function actionProblem(
       )
         return "Enter the contact name and email.";
       break;
+    case "messages.send":
     case "messages.text":
+      if (kind === "messages.send" && !action.approved)
+        return "Confirm that this automation can send a message to this conversation.";
       if (!action.text?.trim()) return "Enter a message.";
       break;
     case "messages.later":
@@ -1119,6 +1134,33 @@ function messageCommand(
     actions: [newAction(kind)],
   };
 }
+export const allDefaults: Workflow[] = [
+  {
+    id: "slash-assistant",
+    name: "AI command",
+    enabled: true,
+    trigger: "all.slash",
+    filters: [],
+    actions: [newAction("general.chat")],
+  },
+  {
+    id: "highlight-note",
+    name: "Save to Notes",
+    enabled: true,
+    trigger: "all.highlight",
+    filters: [],
+    actions: [{ kind: "notes.create", title: "{title}", text: "{text}" }],
+  },
+  {
+    id: "highlight-task",
+    name: "Add to Tasks",
+    enabled: true,
+    trigger: "all.highlight",
+    filters: [],
+    actions: [{ kind: "tasks.create", title: "{text}", text: "{text}" }],
+  },
+];
+
 export const commandDefaults: Workflow[] = [
   {
     ...messageCommand("add", "Save contact details", "contacts.save"),

@@ -5,7 +5,9 @@ export function CloudSyncSettings() {
   const { data, error } = useSWR<{
     enabled: boolean;
     localCopies: boolean;
-    checkedAt?: number;
+    live?: boolean;
+    running?: boolean;
+    connected?: boolean;
     workspaces: Record<
       string,
       { syncedAt?: number; pending?: boolean; error?: string }
@@ -21,9 +23,23 @@ export function CloudSyncSettings() {
   );
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Cloud className="size-5" />
         <h2 className="font-semibold">Tasks &amp; Notes backup</h2>
+        {data?.enabled && !error && (
+          <span
+            className="ml-auto text-right text-xs text-muted-foreground"
+            role="status"
+          >
+            {!data.running
+              ? "Waiting for desktop sync"
+              : !data.live
+                ? "Periodic sync"
+                : data.connected
+                  ? "Live sync connected"
+                  : "Reconnecting live sync"}
+          </span>
+        )}
       </div>
       <p className="text-sm text-muted-foreground">
         Edits save on this device first. Your host keeps an encrypted local copy
@@ -59,7 +75,7 @@ export function CloudSyncSettings() {
                   {state?.pending ? (
                     <>
                       <Clock3 className="size-3.5" />
-                      Saved locally; sync will retry
+                      Saved locally. Sync will retry.
                     </>
                   ) : state?.syncedAt ? (
                     <>

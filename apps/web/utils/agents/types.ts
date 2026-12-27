@@ -1,5 +1,13 @@
 import type { WeeklyDelay } from "@/utils/actions/agents.validation";
 
+export type AgentPreview = {
+  prompt: string;
+  response: string;
+  working: boolean;
+  /** Last actual turn or message activity in Unix milliseconds. */
+  at?: number;
+};
+
 export type AgentPanel = {
   id: string;
   chat_id: string;
@@ -12,6 +20,8 @@ export type AgentPanel = {
   taskId: string | null;
   taskIds?: string[];
   new_chat?: boolean;
+  preview?: AgentPreview;
+  savedOnly?: boolean;
 };
 export type AgentTask = {
   chat_id?: string;
@@ -51,6 +61,9 @@ export type AgentsMetadata = {
     model: string;
     effort?: string;
     lastEndedAt?: number;
+    lastActivityAt?: number;
+    updated_at?: number;
+    preview?: AgentPreview;
   }[];
   levels: Record<string, string[]>;
   defaultEfforts?: Record<string, string>;

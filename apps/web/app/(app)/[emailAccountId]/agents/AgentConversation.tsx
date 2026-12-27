@@ -38,7 +38,11 @@ import { CodexElicitation, type Elicitation } from "./CodexElicitation";
 import { turnActivity, type AgentActivity } from "./agent-activity";
 import { CodexComposer } from "./CodexComposer";
 import { Button } from "@/components/ui/button";
-import { agentSocketUrl, command, type AgentConnection } from "./agent-command";
+import {
+  connectEditor,
+  sendEditor,
+  type AgentConnection,
+} from "./agent-command";
 import { panelKey } from "./reading-position";
 
 type Question = {
@@ -175,7 +179,9 @@ export const AgentConversation = memo(function AgentConversation({
     };
   }, [active]);
 
-  useWorkspaceSession(transcript, `${id}:${threadId}:${generation}`, () => {
+  // The owning pane is keyed by panel on desktop and by thread on mobile.
+  // Adopting a PC panel must not tear down the stream confirming the first send.
+  useWorkspaceSession(transcript, `${threadId}:${generation}`, () => {
     let disposed = false;
     let connection: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -245,14 +251,8 @@ export const AgentConversation = memo(function AgentConversation({
     }
     async function connect() {
       try {
-        const { url } = await command<{ url: string }>({
-          op: "connect",
-          id,
-          view: "app",
-          threadId,
-        });
-        if (disposed) return;
-        const ws = new WebSocket(agentSocketUrl(url));
+        const ws = await connectEditor(id, threadId);
+        if (disposed) return ws.close();
         socket.current = connection = ws;
         let connectionError = "";
         ws.onmessage = ({ data }) => {
@@ -420,7 +420,7 @@ export const AgentConversation = memo(function AgentConversation({
 
   function send(message: object) {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
-    socket.current.send(JSON.stringify(message));
+    sendEditor(socket.current, message);
     return true;
   }
 
@@ -459,18 +459,7 @@ export const AgentConversation = memo(function AgentConversation({
           },
         });
         try {
-          const data = JSON.stringify({ type, token, ...payload });
-          const size = 48_000;
-          if (data.length <= size) ws.send(data);
-          else
-            for (let i = 0; i < data.length; i += size)
-              ws.send(
-                JSON.stringify({
-                  type: "packet",
-                  data: data.slice(i, i + size),
-                  last: i + size >= data.length,
-                }),
-              );
+          sendEditor(ws, { type, token, ...payload });
         } catch (error) {
           clearTimeout(timer);
           waiters.current.delete(token);
@@ -586,6 +575,7 @@ export const AgentConversation = memo(function AgentConversation({
         const target = event.target;
         if (
           !active ||
+          window.matchMedia("(pointer: coarse)").matches ||
           event.defaultPrevented ||
           !(target instanceof Element) ||
           !event.currentTarget.contains(target) ||

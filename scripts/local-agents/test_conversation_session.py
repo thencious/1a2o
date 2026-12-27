@@ -1,9 +1,25 @@
 from unittest import TestCase
 from unittest.mock import Mock
-from conversation_history import open_conversation, MissingConversation, terminal_conversation
+from conversation_history import browse_conversation, open_conversation, MissingConversation, terminal_conversation
 
 
 class ConversationSessionTests(TestCase):
+    def test_browse_only_reads_the_selected_saved_thread(self):
+        client = Mock()
+        client.request.side_effect = [{"thread": {"id": "a"}}, {"data": [{"id": "turn"}]}]
+        _, page, fresh = browse_conversation(client, "a")
+        self.assertEqual(page["data"], [{"id": "turn"}])
+        self.assertFalse(fresh)
+        self.assertEqual([c.args[0] for c in client.request.call_args_list], ["thread/read", "thread/turns/list"])
+        self.assertTrue(all(c.args[1]["threadId"] == "a" for c in client.request.call_args_list))
+
+    def test_browse_cannot_fall_back_to_the_wrong_thread(self):
+        client = Mock()
+        client.request.return_value = {"thread": {"id": "b"}}
+        with self.assertRaises(MissingConversation):
+            browse_conversation(client, "a")
+        self.assertEqual(client.request.call_count, 1)
+
     def test_existing_conversation_keeps_saved_turns(self):
         client = Mock()
         client.request.side_effect = [{"thread": {"id": "a"}}, {"data": [{"id": "turn"}]}]

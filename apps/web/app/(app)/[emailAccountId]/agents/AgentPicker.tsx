@@ -100,7 +100,7 @@ export function AgentPicker({
         align="end"
         sideOffset={6}
         collisionPadding={8}
-        className="flex h-[min(36rem,78dvh)] w-[30rem] flex-col rounded-2xl border-input bg-popover p-3 text-foreground shadow-lg"
+        className="flex h-[min(36rem,78dvh)] w-[min(30rem,calc(100vw-16px))] flex-col rounded-2xl border-input bg-popover p-3 text-foreground shadow-lg"
       >
         <h2 className="mb-2 shrink-0 px-1 text-sm font-semibold">
           Choose an agent

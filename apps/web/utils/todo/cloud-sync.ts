@@ -5,7 +5,7 @@ import { localWorkspaceRoot } from "@/utils/local-workspace";
 import { decryptToken } from "@/utils/encryption";
 export async function getCloudSyncStatus(userId: string) {
   const root = localWorkspaceRoot();
-  let config: { ownerId?: string } = {};
+  let config: { ownerId?: string; url?: string; events?: boolean } = {};
   try {
     config = JSON.parse(
       decryptToken(
@@ -21,6 +21,9 @@ export async function getCloudSyncStatus(userId: string) {
     return { enabled: false, localCopies: true, workspaces: {} };
   let state: {
     at?: number;
+    heartbeatAt?: number;
+    events?: boolean;
+    connected?: boolean;
     workspaces?: Record<
       string,
       { syncedAt?: number; pending?: boolean; error?: string }
@@ -36,7 +39,12 @@ export async function getCloudSyncStatus(userId: string) {
   return {
     enabled: true,
     localCopies: true,
-    checkedAt: state.at,
+    checkedAt: state.heartbeatAt ?? state.at,
+    lastRemoteCheck: state.at,
+    origin: config.url,
+    live: config.events === true,
+    running: Date.now() - (state.heartbeatAt ?? state.at ?? 0) < 60_000,
+    connected: !!state.connected,
     workspaces: state.workspaces || {},
     recoveryAvailable: true,
   };
@@ -58,6 +66,7 @@ export async function getCloudSyncConnection(userId: string) {
       namespace: config.namespace,
       key: config.key,
       token: config.token,
+      events: config.events === true,
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;

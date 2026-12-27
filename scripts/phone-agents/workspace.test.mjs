@@ -1,132 +1,188 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createWorkspace } from "../../apps/web/phone-agents/workspace.mjs";
+import { randomUUID } from "node:crypto";
+import { remoteAgents } from "../../apps/web/phone-agents/backend.mjs";
+import { phoneDrafts } from "../../apps/web/phone-agents/drafts.mjs";
+import { phoneControls } from "./controls.mjs";
 
-const panel = { id: "panel-1", thread: "chat-1", title: "Design review" };
-function screen(t) {
-  let emit;
-  const requests = [],
-    saved = [];
-  const dial = ({ notify }) => {
-    emit = notify;
-    return {
-      close() {},
-      request(m) {
-        requests.push(m);
-        return true;
-      },
-    };
+function connection(t) {
+  const sockets = [],
+    events = [];
+  const client = remoteAgents({
+    notify: (status) => events.push(status),
+    update: () => {},
+    dial({ notify }) {
+      const socket = {
+        sent: [],
+        receive: notify,
+        request(m) {
+          this.sent.push(m);
+          return true;
+        },
+        close() {},
+      };
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  t.after(() => client.close());
+  const connect = () => {
+    client.start({});
+    const s = sockets.at(-1);
+    s.receive({ type: "connected", workspace: 2 });
+    return s;
   };
-  const app = createWorkspace({ device: {} }, (m) => saved.push(m), dial);
-  t.after(() => app.hide(true));
-  app.start();
-  emit({ type: "connected" });
-  emit({ type: "panels", panels: [panel] });
-  app.open(panel);
-  emit({ type: "ready" });
-  emit({ type: "history" });
-  emit({ type: "loaded", more: true });
-  return { app, saved, requests, send: (data) => emit(data) };
+  return { connect, client, events };
 }
-test("late acknowledgements clear only the matching draft", (t) => {
-  const { app, saved, requests, send } = screen(t);
-  app.edit("First");
-  app.issue("send");
-  app.edit("Second");
-  send({ type: "accepted", id: requests.at(-1).id });
-  assert.equal(app.snapshot().drafts[panel.thread], "Second");
-  assert.equal(saved.at(-1).text, "Second");
-  app.issue("send");
-  send({ type: "accepted", id: requests.at(-1).id });
-  assert.equal(saved.at(-1).text, "");
+
+test("a disconnected command never replays and late packets cannot replace the reconnected editor", async (t) => {
+  const { client, connect, events } = connection(t);
+  const id = randomUUID(),
+    thread = randomUUID();
+  const old = connect();
+  const oldEditor = await client.attach(id, thread);
+  old.receive({
+    type: "output",
+    stream: oldEditor.stream,
+    value: { type: "ready" },
+  });
+  const sending = client.command({ op: "prepare" });
+  const next = connect();
+  await assert.rejects(sending, /Connection lost/);
+  assert.equal(next.sent.length, 0);
+  const fresh = await client.attach(id, thread);
+  let seen = 0;
+  fresh.onmessage = () => seen++;
+  old.receive({
+    type: "output",
+    stream: fresh.stream,
+    value: { type: "ready" },
+  });
+  old.receive({ type: "revoked" });
+  next.receive({
+    type: "output",
+    stream: oldEditor.stream,
+    value: { type: "ready" },
+  });
+  assert.equal(seen, 0);
+  assert.equal(events.at(-1), "connected");
+  next.receive({
+    type: "output",
+    stream: fresh.stream,
+    value: { type: "ready" },
+  });
+  assert.equal(seen, 1);
+  assert.throws(() => oldEditor.send({ type: "send" }));
+  fresh.send({ type: "send", text: "first" });
+  assert.equal(next.sent.at(-1).value.text, "first");
+  next.receive({ type: "offline" });
+  assert.throws(() => fresh.send({ type: "send" }));
 });
 
-test("renaming updates the list and header without touching messages or their delivery", (t) => {
-  const { app, requests, send } = screen(t);
-  app.edit("An unsent draft");
-  send({ type: "busy", working: true, canStop: true });
-  app.issue("send");
-  const delivery = requests.at(-1);
-  app.edit("Next message");
-  app.rename("New title");
-  const rename = requests.at(-1);
-  assert.equal(rename.type, "rename");
-  assert.equal(rename.name, "New title");
-  assert.equal(rename.thread, panel.thread);
-  assert.equal(app.snapshot().panel.title, panel.title);
-  send({ type: "accepted", thread: panel.thread, id: rename.id });
-  assert.equal(app.snapshot().panel.title, "New title");
-  assert.equal(app.snapshot().panels[0].title, "New title");
-  assert.equal(app.snapshot().pending.id, delivery.id);
-  send({ type: "accepted", id: delivery.id });
-  assert.equal(app.snapshot().drafts[panel.thread], "Next message");
-  app.rename("No");
-  send({ type: "rejected", id: requests.at(-1).id });
-  assert.equal(app.snapshot().panel.title, "New title");
-  assert.match(app.snapshot().error, /rename/i);
-  send({ type: "title", thread: panel.thread, title: "Edited on PC" });
-  assert.equal(app.snapshot().panel.title, "Edited on PC");
-  app.rename("Never replay this");
-  const pending = requests.at(-1);
-  send({type:"offline"});
-  send({type:"accepted", id:pending.id});
-  assert.equal(app.snapshot().panel.title, "Edited on PC");
-  assert.equal(app.snapshot().renaming, null);
-  assert.equal(app.snapshot().uncertain, false);
-});
-test("interrupted delivery never queues or replays, even after switching networks", (t) => {
-  const { app, requests, send } = screen(t);
-  app.edit("Keep offline");
-  app.issue("send");
-  send({ type: "offline" });
-  app.issue("send");
-  app.retry();
-  send({ type: "connected" });
-  send({ type: "panels", panels: [panel] });
-  send({ type: "ready" });
-  send({ type: "history" });
-  send({ type: "loaded" });
-  assert.equal(requests.filter((m) => m.type === "send").length, 1);
-  assert.equal(app.snapshot().drafts[panel.thread], "Keep offline");
-  assert.match(app.snapshot().error, /uncertain/);
-});
-test("switching panels keeps drafts independent and stale deltas out", (t) => {
-  const { app, send, requests } = screen(t);
-  app.edit("First panel");
-  app.back();
-  const next = { ...panel, id: "next", thread: "chat-2" };
-  app.open(next);
-  send({ type: "ready" });
-  send({ type: "history" });
-  send({ type: "loaded" });
-  app.edit("Second panel");
-  send({ type: "delta", thread: panel.thread, id: "wrong", text: "not here" });
-  assert.deepEqual(app.snapshot().items, []);
-  assert.deepEqual(app.snapshot().drafts, {
-    "chat-1": "First panel",
-    "chat-2": "Second panel",
+test("closing a panel sends the exact conversation and schedule snapshot the phone saw", async (t) => {
+  const { client, connect } = connection(t);
+  const conn = connect(),
+    id = randomUUID(),
+    chat_id = randomUUID(),
+    taskIds = [randomUUID(), randomUUID()];
+  const reading = client.read("/api/user/agents");
+  conn.receive({
+    type: "reply",
+    id: conn.sent.at(-1).id,
+    result: { panels: [{ id, chat_id, taskIds }] },
   });
-  send({ type: "panels", panels: [panel] });
-  assert.equal(app.snapshot().panel, null);
-  assert.equal(requests.at(-1).type, "list");
-});
-test("paging preserves current messages and the finished reply replaces streamed text once", (t) => {
-  const { app, send } = screen(t);
-  send({ type: "delta", id: "a", text: "Hel" });
-  send({ type: "delta", id: "a", text: "lo" });
-  const item = (text) => ({
-    type: "item",
-    message: { id: "a", role: "assistant", text },
+  await reading;
+  const remove = client.command({ op: "remove", id });
+  const request = conn.sent.at(-1);
+  assert.deepEqual(request.input, {
+    id,
+    threadId: chat_id,
+    op: "remove",
+    confirmTasks: taskIds,
   });
-  send(item("Hello!"));
-  send({ type: "delta", id: "a", text: "late" });
-  app.earlier();
-  send({ type: "history", older: true });
-  send({ type: "item", message: { id: "b", role: "user", text: "Older" } });
-  send(item("older copy"));
-  send({ type: "loaded", more: false });
-  assert.deepEqual(
-    app.snapshot().items.map((m) => m.text),
-    ["Older", "Hello!"],
+  conn.receive({ type: "reply", id: request.id, result: { removed: true } });
+  await remove;
+});
+
+test("a draft loaded from Android cannot overwrite a newer local edit or reappear after send", async () => {
+  const sent = [],
+    key = randomUUID(),
+    second = randomUUID();
+  const store = phoneDrafts({ [key]: "original", [second]: "other" }, (v) =>
+    sent.push(v),
   );
+  const old = store.loadComposer(key);
+  const waiting = sent.at(-1);
+  const other = store.loadComposer(second);
+  store.received({ id: sent.at(-1).id, text: "" });
+  assert.equal((await other).draft.text, "other");
+  const record = (text) => ({
+    version: 5,
+    draft: { text, files: [] },
+    queue: [],
+    earlier: [],
+  });
+  await store.saveComposer(key, record("new"));
+  store.received({ id: waiting.id, text: JSON.stringify(record("stale")) });
+  assert.equal((await old).draft.text, "new");
+  assert.equal((await store.loadComposer(key)).draft.text, "new");
+  await Promise.all([
+    store.saveComposer(key, record("sending")),
+    store.saveComposer(key, record("")),
+  ]);
+  const saved = sent.filter((m) => m.type === "document");
+  assert.deepEqual(
+    saved.map((m) => JSON.parse(m.text).draft.text),
+    ["new", ""],
+  );
+});
+
+test("only open threads can query and consume their agent rule drafts", async (t) => {
+  const target = randomUUID(),
+    calls = [];
+  const bridge = phoneControls({
+    agents: {
+      state: async () => ({ panels: [{ chat_id: target }] }),
+      drafts: (...args) => {
+        calls.push(args);
+        return [];
+      },
+    },
+    seen: new Set(),
+    emit: () => {},
+  });
+  t.after(() => bridge.close());
+  const read = (thread, change) =>
+    bridge.request({ type: "drafts", id: randomUUID(), thread, change });
+  await read(randomUUID());
+  await read(target, { draftId: "no", dismiss: true });
+  assert.deepEqual(calls, []);
+  await read(target);
+  const change = { draftId: "e".repeat(64), dismiss: false };
+  await read(target, { ...change, action: "other" });
+  assert.deepEqual(calls, [
+    [target, undefined],
+    [target, change],
+  ]);
+});
+
+test("active panel revision checks send resource hashes only when files have changed", async (t) => {
+  const { client, connect } = connection(t);
+  const conn = connect();
+  const state = { current: { id: "previous" }, have: ["a".repeat(64)] };
+  const respond = async (result) => {
+    const msg = conn.sent.at(-1);
+    assert.equal(msg.type, "panelRelease");
+    conn.receive({ type: "reply", id: msg.id, result });
+    await Promise.resolve();
+    return msg;
+  };
+  let result = client.panelUpdate(state);
+  assert.equal((await respond(null)).have, undefined);
+  assert.equal(await result, null);
+  assert.equal(conn.sent.length, 1);
+  result = client.panelUpdate(state);
+  await respond({ id: "new" });
+  assert.deepEqual((await respond({ files: {} })).have, state.have);
+  assert.deepEqual(await result, { files: {} });
 });

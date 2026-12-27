@@ -92,7 +92,7 @@ body.todo-section-resizing * {
   font: inherit;
   font-size: var(--ui-small);
   color: var(--todo-text);
-  background: var(--ui-card);
+  background: var(--ui-field);
   border: 1px solid var(--ui-outline);
   border-radius: 4px;
 }
@@ -392,7 +392,7 @@ body.todo-section-resizing * {
   padding: var(--ui-space-2);
   font: inherit;
   color: var(--todo-text);
-  background: var(--ui-card);
+  background: var(--ui-field);
   border: 1px solid var(--ui-outline);
   border-radius: var(--ui-radius-sm);
 }
@@ -403,7 +403,6 @@ body.todo-section-resizing * {
     13px / 1.5 system-ui,
     sans-serif;
   color: var(--todo-text);
-  background: var(--ui-card);
   border: 1px solid var(--ui-outline-hover);
   border-radius: var(--ui-radius-panel);
 }
@@ -715,7 +714,6 @@ body.todo-section-resizing * {
 .timing-dialog {
   width: min(370px, calc(100vw - 24px));
   padding: 20px;
-  background: var(--surface);
   border-color: var(--ui-outline);
   border-radius: var(--ui-radius-dialog);
 }

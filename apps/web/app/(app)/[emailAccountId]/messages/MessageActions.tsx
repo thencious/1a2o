@@ -227,7 +227,7 @@ export function MessageActions({
                       aria-label="Other reaction"
                       placeholder="Another emoji"
                       maxLength={128}
-                      className="min-w-0 flex-1 rounded border bg-background px-2 text-sm"
+                      className="min-w-0 flex-1 rounded border bg-field px-2 text-sm"
                       value={custom}
                       onChange={(event) => setCustom(event.target.value)}
                     />

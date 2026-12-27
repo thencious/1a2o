@@ -408,6 +408,16 @@ export function MessagesWorkspace() {
                 role="list"
                 ref={list}
                 aria-label="Conversations"
+                data-highlight-items={
+                  selection.selecting || selectedIds.size > 1
+                    ? visible
+                        .filter(({ item }) => selectedIds.has(item.id))
+                        .map(({ item }) =>
+                          [item.title, item.preview].filter(Boolean).join("\n"),
+                        )
+                        .join("\n\n")
+                    : ""
+                }
               >
                 <LoadingContent
                   loading={!data && (!status || isLoading)}

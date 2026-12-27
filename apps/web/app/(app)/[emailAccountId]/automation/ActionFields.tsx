@@ -70,7 +70,9 @@ function DestinationFields({
   const change = (fields: Partial<RuleAction>) =>
     onChange({
       ...action,
-      ...(kind === "agents.send" ? { approved: undefined } : {}),
+      ...(kind === "agents.send" || kind === "messages.send"
+        ? { approved: undefined }
+        : {}),
       ...fields,
     });
   const input = (
@@ -180,6 +182,27 @@ function DestinationFields({
       </div>
     );
   if (kind === "messages.label" || kind === "calendars.label") return target;
+  if (kind === "messages.send")
+    return (
+      <div className="space-y-3">
+        {target}
+        {body("Message")}
+        <InsertField
+          hasPrevious={hasPrevious}
+          onInsert={(token) => change({ text: `${action.text ?? ""}${token}` })}
+        />
+        <label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+          <input
+            className="mt-1"
+            type="checkbox"
+            checked={!!action.approved}
+            onChange={(e) => change({ approved: e.target.checked })}
+          />
+          Allow this automation to send immediately to the selected
+          conversation.
+        </label>
+      </div>
+    );
   if (kind === "messages.later")
     return (
       <div className="space-y-3">
@@ -290,7 +313,9 @@ function DestinationFields({
         "mail.draft",
       ].includes(kind) &&
         input("title", kind === "mail.draft" ? "Subject" : "Title")}
-      {kind === "general.input" || kind === "general.show" ? (
+      {kind === "general.input" ||
+      kind === "general.show" ||
+      kind === "general.chat" ? (
         <OutputField
           hasPrevious={hasPrevious}
           action={action}

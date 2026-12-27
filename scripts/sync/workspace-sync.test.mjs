@@ -1,22 +1,22 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import test from "node:test";
 import {
   atomicWrite,
   fileRevision,
 } from "../../apps/web/utils/storage/files.mjs";
 import {
-  seal,
-  unseal,
   packCloudState,
+  seal,
   unpackCloudState,
+  unseal,
 } from "../../apps/web/utils/todo/cloud-sync-core.mjs";
 import { createWorkspaceSync } from "./workspace-sync.mjs";
 
-async function setup(t) {
+async function setup(t, options = {}) {
   const data = await mkdtemp(resolve(tmpdir(), "1a2o-local-sync-"));
   t.after(() => rm(data, { recursive: true, force: true }));
   const hostKey = randomBytes(32),
@@ -27,6 +27,7 @@ async function setup(t) {
     url: "https://example.invalid",
     key: cloudKey.toString("hex"),
     token: "test",
+    ...options,
   };
   const hash = (value) => createHash("sha256").update(value).digest("hex");
   const file = resolve(data, "todo", `${hash(config.ownerId)}-notes.json`);
@@ -61,6 +62,13 @@ async function setup(t) {
         return Response.json({ rev: body.rev });
       }
       if (fixture.fail) throw new Error("offline");
+      if (
+        fixture.cloud &&
+        init.headers["If-None-Match"] === `"${fixture.cloud.revision}"`
+      ) {
+        fixture.notModified = (fixture.notModified ?? 0) + 1;
+        return new Response(null, { status: 304 });
+      }
       if (!fixture.cloud)
         return Response.json({ error: "missing" }, { status: 404 });
       return Response.json({
@@ -75,6 +83,55 @@ async function setup(t) {
 const snapshot = (revision, text = revision) => ({
   revision,
   tasks: [{ id: "local", title: text, updatedAt: 1 }],
+});
+
+test("an idle host checks both half-hour boundaries without downloading unchanged data", async (t) => {
+  const f = await setup(t, { events: true });
+  await f.write(snapshot("a"));
+  await f.tick();
+  for (let i = 1; i <= 3600; i++) {
+    f.clock += 1000;
+    await f.tick();
+  }
+  assert.deepEqual(f.calls, ["GET", "PUT", "GET", "GET"]);
+  assert.equal(f.notModified, 2);
+});
+
+test("events wake only the affected workspace and never download our own revision again", async (t) => {
+  const f = await setup(t, { events: true });
+  await f.write(snapshot("a"));
+  await f.tick();
+  f.tick.notify({ doc: "wrong", rev: "b" });
+  f.tick.notify({ doc: f.tick.document, rev: "a" });
+  assert.equal(await f.tick(), undefined);
+  f.cloud = snapshot("phone");
+  f.tick.notify({ doc: f.tick.document, rev: "phone" });
+  assert.equal((await f.tick()).revision, "phone");
+  assert.deepEqual(await f.read(f.file), f.cloud);
+  f.cloud = snapshot("while-asleep");
+  f.tick.notify();
+  assert.equal((await f.tick()).revision, "while-asleep");
+  assert.deepEqual(f.calls, ["GET", "PUT", "GET", "GET"]);
+});
+
+test("a change notification arriving during an upload survives the acknowledgement", async (t) => {
+  const f = await setup(t, { events: true });
+  await f.write(snapshot("pc"));
+  f.beforePut = () => f.tick.notify({ doc: f.tick.document, rev: "mobile" });
+  await f.tick();
+  f.cloud = snapshot("mobile");
+  await f.tick();
+  assert.equal((await f.read(f.file)).revision, "mobile");
+});
+
+test("a failed push-mode request retries quickly, without waiting half an hour", async (t) => {
+  const f = await setup(t, { events: true });
+  await f.write(snapshot("a"));
+  f.fail = true;
+  await assert.rejects(f.tick(), /offline/);
+  f.fail = false;
+  f.clock += 16_000;
+  assert.equal((await f.tick()).revision, "a");
 });
 
 test("idle checks avoid repeated cloud pulls and snapshot rewrites, new edits bypass the interval", async (t) => {

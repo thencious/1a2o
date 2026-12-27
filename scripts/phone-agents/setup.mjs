@@ -7,7 +7,14 @@ import { resolve } from "node:path";
 import { randomKey } from "../../apps/web/utils/agents/phone/protocol.mjs";
 import { applyWindowsProxy } from "../local-openrouter/windows-proxy.mjs";
 import { probeRelay } from "./host.mjs";
-import { vault, directory, issueInstallation, validate } from "./storage.mjs";
+import { pinPanelKey } from "./panel-release.mjs";
+import {
+  vault,
+  directory,
+  issueInstallation,
+  validate,
+  displayTarget,
+} from "./storage.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const [mode, path] = process.argv.slice(2);
@@ -22,16 +29,24 @@ async function activate(store, input) {
   await store.save("config", config);
 }
 
-async function publish(store) {
+async function publish(store, update = false) {
   // Only an operator invokes this command. Keep the signing secret off
   // command lines, out of the worker bundle, and out of PC invites.
-  if (await store.read("config", null))
+  if (!update && (await store.read("config", null)))
     throw new Error("This PC already has a relay.");
+  if (update) {
+    const config = await store.read("config"),
+      saved = await store.read("operator");
+    if (!saved.url || config.url !== saved.url || !saved.name || !saved.secret)
+      throw new Error(
+        "The local relay operator does not match this installation.",
+      );
+  }
   const operator = (await store.read("operator", null)) ?? {
     name: `onea2o-agents-${randomBytes(6).toString("hex")}`,
     secret: randomKey(),
   };
-  if (operator.url) {
+  if (operator.url && !update) {
     await activate(
       store,
       JSON.stringify(issueInstallation(operator.url, operator.secret)),
@@ -83,6 +98,11 @@ async function publish(store) {
       ?.find((x) => x.startsWith(`https://${operator.name}.`));
     if (!endpoint)
       throw new Error("Wrangler did not report the new workers.dev endpoint.");
+    if (update) {
+      if (endpoint.replace(/^https:/, "wss:") !== operator.url)
+        throw new Error("The existing relay URL changed.");
+      return;
+    }
     operator.url = endpoint.replace(/^https:/, "wss:");
     await store.save("operator", operator);
   } finally {
@@ -95,9 +115,9 @@ async function publish(store) {
 }
 
 async function run() {
-  if (!["deploy", "issue", "import"].includes(mode)) {
+  if (!["deploy", "update", "personal", "issue", "import"].includes(mode)) {
     console.log(
-      "Usage: node scripts/phone-agents/setup.mjs deploy | issue <new-file> | import <file>",
+      "Usage: node scripts/phone-agents/setup.mjs deploy | update | personal | issue <new-file> | import <file>",
     );
     return;
   }
@@ -109,10 +129,30 @@ async function run() {
   )
     throw new Error("Set up local Agents first.");
   applyWindowsProxy(process.env);
-  if (mode === "deploy") applyWindowsProxy(operatorEnv);
+  if (mode === "deploy" || mode === "update") applyWindowsProxy(operatorEnv);
   const store = vault();
   await mkdir(directory, { recursive: true });
-  if (mode === "deploy") await publish(store);
+  if (mode === "deploy" || mode === "update")
+    await publish(store, mode === "update");
+  if (mode === "personal") {
+    const config = await store.read("config"),
+      operator = await store.read("operator");
+    const saved = await store.read("scanner", null);
+    const token = saved?.token ?? randomKey();
+    const target = displayTarget(config, operator.secret, token);
+    const assets = resolve(
+      root,
+      "apps/android/app/build/generated/agentDisplayAssets",
+    );
+    await mkdir(assets, { recursive: true });
+    await pinPanelKey(store,assets);
+    if (!saved) await store.save("scanner", { token });
+    await writeFile(resolve(assets, "display.json"), JSON.stringify(target), {
+      mode: 0o600,
+    });
+    console.log("Private scanner shortcut prepared for this installation.");
+    return;
+  }
   if (mode === "issue") {
     const operator = await store.read("operator");
     if (!operator.url || !path)

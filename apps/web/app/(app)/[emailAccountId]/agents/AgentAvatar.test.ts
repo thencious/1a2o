@@ -3,8 +3,12 @@ import { agentSurface, pixelAvatar, nextAvatarSeed } from "./AgentAvatar";
 
 it("assigns stable mirrored pixel shapes with two distinct colors to conversations", () => {
   const ids = Array.from({ length: 32 }, (_, i) => `same-timestamp-chat-${i}`);
-  const avatars = ids.map(pixelAvatar);
-  expect(ids.slice().reverse().map(pixelAvatar).reverse()).toEqual(avatars);
+  const avatars = ids.map((id) => pixelAvatar(id));
+  const reversed = ids
+    .slice()
+    .reverse()
+    .map((id) => pixelAvatar(id));
+  expect(reversed.reverse()).toEqual(avatars);
   expect(new Set(avatars.map((avatar) => avatar.path)).size).toBeGreaterThan(
     25,
   );
@@ -21,6 +25,22 @@ it("assigns stable mirrored pixel shapes with two distinct colors to conversatio
     for (const cell of cells)
       expect(cells.has(cell + 6 - 2 * (cell % 10))).toBe(true);
   }
+});
+
+it("uses stronger, stable shades for list rows while preserving each portrait", () => {
+  const shades = new Map<string, Set<string>>();
+  for (let i = 0; i < 512; i++) {
+    const id = `avatar-${i}`;
+    const panel = pixelAvatar(id);
+    const row = pixelAvatar(id, "list");
+    expect(row.path).toBe(panel.path);
+    expect(row.foreground).toBe(panel.foreground);
+    expect(row.background).not.toBe(panel.background);
+    const family = shades.get(panel.background) ?? new Set<string>();
+    family.add(row.background);
+    shades.set(panel.background, family);
+  }
+  for (const family of shades.values()) expect(family.size).toBeGreaterThan(1);
 });
 
 it("keeps every conversation and new chat legible in either terminal theme", () => {

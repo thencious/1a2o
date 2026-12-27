@@ -205,6 +205,46 @@ describe("mail as a destination", () => {
     ).rejects.toThrow("unavailable");
     expect(client.markRead).not.toHaveBeenCalled();
   });
+  it.each([
+    "mail",
+    "all",
+  ] as const)("uses the selected message and expanded text for an approved reply from %s", async (source) => {
+    const action: RuleAction = {
+      kind: "mail.reply",
+      text: "Confirmed {text}",
+      ...(source === "all" && { target: "owned", messageId: "msg1" }),
+    };
+    const send = () =>
+      executeAction(
+        "owner",
+        {
+          manual: true,
+          selectedItem: true,
+          source,
+          name: "Reply to highlight",
+          key: "reply",
+          item: {
+            ...item,
+            mailboxId: "owned",
+            itemId: source === "mail" ? "msg1" : "unrelated",
+            text: "Friday",
+          },
+          action,
+        },
+        logger,
+      );
+    await expect(send()).rejects.toThrow("Confirm");
+    expect(client.replyToEmail).not.toHaveBeenCalled();
+    action.approved = true;
+    await send();
+    expect(client.getMessage).toHaveBeenCalledExactlyOnceWith("msg1");
+    expect(client.replyToEmail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "msg1", threadId: "thread1" }),
+      "Confirmed Friday",
+      expect.any(Object),
+    );
+    expect(client.sendEmail).not.toHaveBeenCalled();
+  });
   it("honors approval and resolves fields before emailing from an event", async () => {
     const action = {
       kind: "mail.send" as const,

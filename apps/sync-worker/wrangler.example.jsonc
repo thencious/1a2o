@@ -1,8 +1,14 @@
 {
   "name": "onea2o-private-sync",
-  "main": "src/index.mjs",
-  "compatibility_date": "2026-11-01",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-01-02",
   "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "CHANGES", "class_name": "WorkspaceChanges" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceChanges"] }],
   "vars": { "CLIENT_ORIGINS": "https://your-1a2o.example.com" },
   "d1_databases": [
     {

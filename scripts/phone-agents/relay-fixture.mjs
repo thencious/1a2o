@@ -1,7 +1,7 @@
 import { env } from "node:process";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { issueInstallation } from "./storage.mjs";
+import { displayTarget, issueInstallation } from "./storage.mjs";
 import { WebSocket } from "./local.mjs";
 import {
   protocol,
@@ -48,5 +48,12 @@ export async function testRelay(options = {}) {
       [protocol, `access.${grant}.${token}`],
       { ca: options.httpsCert },
     );
-  return { config, pc, phone, dispose: () => fixture.dispose() };
+  function display(token) {
+    const target = displayTarget(config, secret, token);
+    return {
+      ...target,
+      endpoint: target.endpoint.replace("https:", url.protocol),
+    };
+  }
+  return { config, pc, phone, display, dispose: () => fixture.dispose() };
 }

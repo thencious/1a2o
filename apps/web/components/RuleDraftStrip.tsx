@@ -1,9 +1,8 @@
 "use client";
 import { useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { useRuleDrafts, type RuleDraft } from "@/hooks/useWorkflows";
-import { consumeRuleDraftAction } from "@/utils/actions/workspace-rules";
-import { getActionErrorMessage } from "@/utils/error";
+import type { RuleDraft } from "@/hooks/useWorkflows";
+import { useDraftSource } from "./rule-draft-source";
 
 type Props = {
   domain: "messages" | "agents" | "calendars";
@@ -22,7 +21,7 @@ export function RuleDraftStrip({
   disabled,
   label = "Use draft",
 }: Props) {
-  const { data, mutate } = useRuleDrafts();
+  const { data, mutate, consume } = useDraftSource(target);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const drafts =
@@ -38,12 +37,7 @@ export function RuleDraftStrip({
     setFailure("");
     try {
       if (!dismiss && (await onUse(draft)) === false) return;
-      const result = await consumeRuleDraftAction({
-        id: draft.id,
-        action: draft.action,
-        dismiss,
-      });
-      if (!result?.data) throw new Error(getActionErrorMessage(result ?? {}));
+      await consume(draft, dismiss);
       await mutate((previous) => previous?.filter((d) => d.id !== draft.id), {
         revalidate: false,
       });

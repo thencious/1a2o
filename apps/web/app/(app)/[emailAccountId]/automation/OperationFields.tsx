@@ -350,7 +350,7 @@ function Parameter({
           <span className="font-medium">{picker ? "Item source" : label}</span>
           {tokens.length > 0 && (
             <select
-              className="h-9 min-w-32 max-w-[65%] truncate rounded-md border border-input bg-background py-0 pl-2 pr-8 text-sm text-foreground"
+              className="ui-field h-9 min-w-32 max-w-[65%] truncate py-0 pl-2"
               aria-label={`${label} source`}
               value={token}
               onChange={(e) => {

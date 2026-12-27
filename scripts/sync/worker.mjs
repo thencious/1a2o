@@ -1,15 +1,19 @@
-import { readFile, readdir, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { watch } from "node:fs";
+import { mkdir, readdir, unlink } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { watchRevisions } from "../../apps/web/public/open-todo-zero/sync-events.mjs";
 import {
   atomicWrite,
   readJson,
+  readText,
   withLockFile,
 } from "../../apps/web/utils/storage/files.mjs";
 import {
   localKey,
   unseal,
 } from "../../apps/web/utils/todo/cloud-sync-core.mjs";
+import { connectChanges } from "./channel.mjs";
 import { createWorkspaceSync, workspaceHistory } from "./workspace-sync.mjs";
 
 const rootOption = process.argv.indexOf("--root");
@@ -27,35 +31,38 @@ const data = resolve(root, ".context");
 const directory = resolve(data, "sync");
 const once = process.argv.includes("--once");
 const hostKey = localKey();
-const config = JSON.parse(
-  unseal(
-    await readFile(resolve(directory, "config.enc"), "utf8"),
-    hostKey,
-    "v1:",
-  ),
-);
-if (
-  !config.url?.startsWith("https://") ||
-  !config.ownerId ||
-  !config.namespace ||
-  !config.token ||
-  !/^[a-f0-9]{64}$/.test(config.key)
-) {
-  throw Error("Private cloud sync is not configured.");
-}
+const configPath = resolve(directory, "config.enc");
+async function run() {
+  const settings = await readText(configPath);
+  const config = JSON.parse(unseal(settings, hostKey, "v1:"));
+  if (
+    !config.url?.startsWith("https://") ||
+    !config.ownerId ||
+    !config.namespace ||
+    !config.token ||
+    !/^[a-f0-9]{64}$/.test(config.key)
+  ) {
+    throw Error("Private cloud sync is not configured.");
+  }
 
+  return followWorkspace(settings, config);
+}
 const statusFile = resolve(directory, "status.json");
 const workspaces = ["tasks", "notes"];
 let stopping = false;
+let wake = () => {};
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     stopping = true;
+    wake();
   });
 
-async function run() {
+async function followWorkspace(settings, config) {
   const status = await readJson(statusFile, { workspaces: {} });
+  const subscriptions = new Map();
   const jobs = workspaces.map((workspace) => {
     const sync = createWorkspaceSync({ workspace, data, hostKey, config });
+    subscriptions.set(basename(sync.filename), sync);
     return async () => {
       try {
         const result = await sync();
@@ -72,37 +79,123 @@ async function run() {
       return true;
     };
   });
-  do {
-    const changes = await Promise.all(jobs.map((job) => job()));
-    if (Date.now() - (status.prunedAt || 0) > 60_000) {
-      try {
-        await pruneLocalHistory();
-        status.prunedAt = Date.now();
-      } catch (error) {
-        console.warn("Workspace history cleanup deferred", error.code);
+  // Watch the directory because every editor saves via atomic replacement.
+  // A wake during a network write must survive until the next pass.
+  let queued = false;
+  let timer;
+  let resume;
+  wake = () => {
+    queued = true;
+    resume?.();
+  };
+  const notify = (event) => {
+    for (const sync of subscriptions.values()) if (sync.notify(event)) wake();
+  };
+  let watcher, socket;
+  let online = false;
+  if (!once && config.events) {
+    const folder = resolve(data, "todo");
+    await mkdir(folder, { recursive: true });
+    try {
+      watcher = watch(folder, (_event, filename) => {
+        if (!filename || subscriptions.has(filename)) wake();
+      });
+      watcher.on("error", () => {
+        watcher?.close();
+        watcher = undefined;
+        wake();
+      });
+    } catch {
+      /* A local file check covers unavailable filesystem watchers. */
+    }
+    let connected;
+    const start = new Promise((resolve) => {
+      connected = resolve;
+    });
+    socket = watchRevisions({
+      connect: () => connectChanges(config),
+      ready: () => {
+        online = true;
+        connected();
+        notify();
+      },
+      change: notify,
+      offline: () => {
+        online = false;
+        connected();
+        wake();
+      },
+    });
+    // Subscribe first so a write cannot fall between the initial pull and registration.
+    await Promise.race([start, delay(1500, null, { ref: false })]);
+  }
+  let lastPass = Date.now();
+  try {
+    do {
+      queued = false;
+      // Adopt an atomic configuration swap at a clean boundary between sync passes.
+      if (!once && (await readText(configPath)) !== settings) return true;
+      if (Date.now() - lastPass > 60_000 && socket) {
+        notify();
+        socket.reconnect();
       }
-    }
-    if (changes.some(Boolean)) {
-      status.at = Date.now();
-      await atomicWrite(statusFile, JSON.stringify(status));
-    }
-    if (once || stopping) break;
-    await delay(2000);
-  } while (!stopping);
+      lastPass = Date.now();
+      const changes = await Promise.all(jobs.map((job) => job()));
+      if (Date.now() - (status.prunedAt || 0) > 60_000) {
+        try {
+          await pruneLocalHistory(config.ownerId);
+          status.prunedAt = Date.now();
+        } catch (error) {
+          console.warn("Workspace history cleanup deferred", error.code);
+        }
+      }
+      if (changes.some(Boolean)) status.at = Date.now();
+      if (
+        changes.some(Boolean) ||
+        status.connected !== online ||
+        Date.now() - (status.heartbeatAt || 0) >= 15_000
+      ) {
+        status.heartbeatAt = Date.now();
+        status.connected = online;
+        status.events = !!config.events;
+        await atomicWrite(statusFile, JSON.stringify(status));
+      }
+      if (once || stopping) break;
+      if (!queued)
+        await new Promise((resolve) => {
+          resume = resolve;
+          timer = setTimeout(resolve, watcher ? 15_000 : 2000);
+        });
+      resume = undefined;
+      clearTimeout(timer);
+    } while (!stopping);
+  } finally {
+    watcher?.close();
+    socket?.close();
+    clearTimeout(timer);
+  }
 }
 
 const busyMessage = "A workspace sync worker is already running.";
 try {
-  await withLockFile(resolve(directory, "worker.lock"), run, {
-    waitMs: 0,
-    busyMessage,
-  });
+  await withLockFile(
+    resolve(directory, "worker.lock"),
+    async () => {
+      while (!stopping && (await run())) {
+        /* configuration changed */
+      }
+    },
+    {
+      waitMs: 0,
+      busyMessage,
+    },
+  );
 } catch (error) {
   if (once || error.message !== busyMessage) throw error;
 }
 
-async function pruneLocalHistory() {
-  const folder = workspaceHistory(data, config.ownerId);
+async function pruneLocalHistory(ownerId) {
+  const folder = workspaceHistory(data, ownerId);
   let files;
   try {
     files = await readdir(folder);

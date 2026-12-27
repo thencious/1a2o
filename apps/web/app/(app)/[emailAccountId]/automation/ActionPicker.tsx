@@ -73,7 +73,9 @@ export function ActionPicker({
   className,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState<ActionGroup>(source);
+  const [active, setActive] = useState<ActionGroup>(
+    source === "all" ? "general" : source,
+  );
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -172,7 +174,7 @@ export function ActionPicker({
                 setOpen(true);
               }
             }}
-            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:ring-2 disabled:opacity-60"
+            className="ui-field flex min-h-10 flex-1 items-center gap-2 text-left"
           >
             <Icon className="size-4 shrink-0 text-muted-foreground" />
             <span className="hidden shrink-0 items-center gap-1 text-muted-foreground sm:flex">

@@ -8,7 +8,15 @@ import { claimCooldowns } from "./cooldown-store";
 import { describeCooldown } from "./cooldown";
 import { SafeError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
-import { boundTrigger, hotkeyTrigger, takesArgument } from "./activation";
+import {
+  boundTrigger,
+  highlightedContext,
+  highlightTrigger,
+  hotkeyTrigger,
+  matchTypedAutomation,
+  matchHotkeyRule,
+  takesArgument,
+} from "./activation";
 import { conversationGroups } from "@/utils/messages/conversation-group-store";
 import { getWorkflows, type Run } from "./workspace-store";
 import { taskContext } from "./task-context";
@@ -43,7 +51,7 @@ export function manualSteps(rule: Workflow, item: RuleEvent) {
     source: triggerDomain(rule.trigger),
     ruleId: rule.id,
     manual: true,
-    selectedItem: boundTrigger(rule.trigger),
+    selectedItem: rule.trigger !== "agents.run",
     key: `${rule.id}-${step.pipeline.index}`,
     name: rule.name,
     item,
@@ -63,23 +71,56 @@ export async function runManualRule(
   if (!rule || config.revision !== input.revision)
     throw new SafeError("This automation changed. Refresh before running it.");
   const bound = boundTrigger(rule.trigger);
-  if (
-    bound
-      ? !input.binding || input.binding !== rule.command
-      : rule.trigger !== "agents.run" || input.binding
-  )
+  const highlight = highlightTrigger(rule.trigger);
+  const fallback = rule.trigger === "all.slash";
+  const selected = input.selection?.selection?.trim();
+  if (input.origin && input.domain !== "all" && input.origin !== input.domain)
+    throw new SafeError("Run this automation in its own tab.");
+  const activated = bound
+    ? !!input.binding && input.binding === rule.command
+    : !input.binding &&
+      ((highlight && !!selected) ||
+        (fallback && !!input.argument?.trim()) ||
+        rule.trigger === "agents.run");
+  if (!activated)
     throw new SafeError("This automation cannot run from that trigger.");
   if (
+    !fallback &&
     input.argument &&
     (!bound || hotkeyTrigger(rule.trigger) || !takesArgument(rule))
   )
     throw new SafeError("This trigger does not take additional text.");
-  const item: RuleEvent = bound
-    ? await currentItem(userId, input, rule)
-    : { id: input.requestId, title: rule.name, text: rule.name };
-  item.argument = bound ? (input.argument ?? "") : undefined;
-  item.input = input.selection?.input;
+  // The originating tab may have acquired a more specific binding since
+  // the menu opened. Do not leak that input to the fallback on a stale client.
+  if (input.domain === "all" && (fallback || bound)) {
+    const local = input.origin
+      ? (await getWorkflows(userId, input.origin)).rules
+      : [];
+    const available = [...local, ...config.rules];
+    const submitted = fallback
+      ? `/${input.argument}`
+      : `${input.binding} ${input.argument ?? ""}`;
+    const match = hotkeyTrigger(rule.trigger)
+      ? matchHotkeyRule(input.binding!, available)
+      : matchTypedAutomation(submitted, available)?.rule;
+    if (match !== rule)
+      throw new SafeError(
+        "A more specific automation matches this input. Refresh before running it.",
+      );
+  }
+  const item: RuleEvent =
+    rule.trigger === "agents.run"
+      ? { id: input.requestId, title: rule.name, text: rule.name }
+      : await currentItem(userId, input, rule);
+  item.argument = bound || fallback ? (input.argument ?? "") : undefined;
   item.selection = input.selection?.selection;
+  if (highlight && selected) {
+    // The selection is the item. Keep real IDs for targeted actions, but
+    // never substitute the rest of the editor or thread for highlighted text.
+    Object.assign(item, highlightedContext(selected));
+  } else {
+    item.input = input.selection?.input;
+  }
   item.timezone =
     input.selection?.timezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -88,6 +129,7 @@ export async function runManualRule(
   const outputs: (NonNullable<Run["draft"]> & {
     id: string;
     action: Run["action"];
+    dispatch?: true;
   })[] = [];
   const steps = manualSteps(rule, item);
   if (!steps.length)
@@ -108,7 +150,18 @@ export async function runManualRule(
   }
   for (const invocation of steps) {
     const result = await executeAction(userId, invocation, logger, config);
-    if (result.draft) {
+    if (invocation.action.kind === "general.chat" && result.status === "done") {
+      const { pipeline } = invocation;
+      const text = pipeline.values[pipeline.index];
+      if (typeof text === "string")
+        outputs.push({
+          id: runId(invocation),
+          action: "general.chat",
+          dispatch: true,
+          target: item.chatId ?? "",
+          text,
+        });
+    } else if (result.draft) {
       outputs.push({
         ...result.draft,
         id: runId(invocation),
@@ -127,7 +180,9 @@ async function currentItem(
   rule: Workflow,
 ): Promise<RuleEvent> {
   const { name } = rule;
-  const { selection: source = {}, domain, argument, requestId: id } = input;
+  const { selection: source = {}, argument, requestId: id } = input;
+  const domain = input.origin ?? input.domain;
+  const highlight = highlightTrigger(rule.trigger);
   const {
     title,
     text,
@@ -140,7 +195,7 @@ async function currentItem(
     itemId,
     chatId,
   } = source;
-  if (domain === "messages") {
+  if (domain === "messages" && (!highlight || chatId)) {
     if (!chatId)
       throw new SafeError("Open a conversation to run this automation.");
     const { chat } = await writableBeeperChat(userId, chatId);
@@ -165,6 +220,7 @@ async function currentItem(
       rule.skipUnchanged ||
       rule.actions.some((a) => a.transform?.skipUnchanged);
     const latest =
+      !highlight &&
       (!readsHistory || (compareSource && !argument)) &&
       !source.messageId &&
       !source.text &&
@@ -187,7 +243,7 @@ async function currentItem(
       account: chat.accountID,
     };
   }
-  if ((domain === "tasks" || domain === "notes") && itemId) {
+  if (!highlight && (domain === "tasks" || domain === "notes") && itemId) {
     const state = await getTodoState(userId, domain);
     const record = state.tasks.find((t) => t.id === itemId);
     if (!record) throw new SafeError("This selection is no longer available.");

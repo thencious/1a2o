@@ -97,7 +97,7 @@ export function MessageEditor({
         disabled={busy}
         maxLength={20_000}
         rows={3}
-        className="min-h-20 resize-none bg-background text-foreground"
+        className="min-h-20 resize-none"
         onChange={(event) => {
           setText(event.target.value);
           try {

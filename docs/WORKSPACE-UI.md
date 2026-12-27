@@ -25,6 +25,8 @@ The web app, Windows window, Android WebView and offline editors use one stylesh
 
 Use Inter for interface text, monospace for code and terminal content. Primary actions are charcoal on light and white on dark. Inputs have a separate surface, outline and focus ring. Preserve square hit areas for icon-only controls. Style the container of a grouped control once.
 
+When a control sits inside a rounded corner, give it equal space on both edges and subtract that space from the outer radius. In the image viewer, the 16 px window radius and 4 px inset give the toolbar buttons a 12 px hover radius.
+
 ## Color and theme changes
 
 Use the role of a color at the call site. Tailwind uses HSL channels so opacity modifiers work. CSS modules and the editors can use complete colors.
@@ -39,7 +41,11 @@ Use the role of a color at the call site. Tailwind uses HSL channels so opacity 
 
 The root uses the resolved theme. Mail account and conversation boundaries recompute the surface colors from the owning account or network. Keep the corresponding foreground and background together, including in Home. Provider label colors, event hues, agent portraits, presence rings and sender-authored content have their own meaning.
 
-The light workspace uses a soft grey canvas with brighter cards, menus and writing areas. Keep inputs, hover and selection distinguishable from the canvas. Compare tinted surfaces side by side in both themes. Near white, the same HSL saturation can look much fainter. Use the dark surface as the reference for perceived hue and chroma. Combined conversations share the single-network palette so the last gradient stop matches the selected sender.
+Dialogs, menus and popovers share the workspace background in both themes. `bg-popover` and `--ui-popup` resolve to that background. Borders and shadows separate floating windows from the page. Use `Card` for brighter sections inside a window, as in Settings and the rule editor.
+
+A closed picker is an input. Use `<Button variant="field">` or `ui-field` on its trigger. Compact custom controls that handle their own spacing can use `bg-field` or `--ui-field`. The open list uses the menu background.
+
+The light workspace uses a soft grey canvas with brighter cards and writing areas. Keep inputs, hover and selection distinguishable from the canvas. Compare tinted surfaces side by side in both themes. Near white, the same HSL saturation can look much fainter. Use the dark surface as the reference for perceived hue and chroma. Combined conversations share the single-network palette so the last gradient stop matches the selected sender.
 
 The terminal needs concrete RGB values. [AgentAvatar](../apps/web/app/%28app%29/%5BemailAccountId%5D/agents/AgentAvatar.tsx) pairs each dark surface with a light shade matched in OKLab for the picker, Chat and CLI. Apply theme changes in place to retain terminal scrollback, text selections and drafts. [workspace-theme.js](../apps/web/public/open-todo-zero/workspace-theme.js) follows the host theme inside retained editor documents. Increment the [manifest version](../apps/web/public/open-todo-zero/offline-assets.json) when changing cached styles and rebuild the Markdown bundle after editing its source.
 

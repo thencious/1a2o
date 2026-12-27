@@ -58,7 +58,7 @@ One conversation list across linked messaging accounts, with the newest message 
 - `/draft` writes an editable reply in the current message box. Add instructions after the command to guide the reply. You can also run it in the scheduler or while editing a scheduled message.
 - `/later` opens a message scheduler for the selected chat. Include the message after the command or enter it in the scheduler. Choose a delay, pick a date and time, or type `MMDDHHMM`. To draft there, type `/draft` with optional instructions and press **Enter** or choose **Run automation**. Review the reply, then choose **Schedule** for a new message or the checkmark to save an existing one. Generating the draft leaves the scheduled time and any previously saved message unchanged. If you add extra actions to the draft automation, the scheduler lists them and asks before running them.
 - Each chat can have multiple scheduled messages. Click a preview or time to edit it inline, or use the row controls to send now or cancel.
-- `/invite` prepares a meeting from recent conversation context and contacts. `/add` extracts and combines contact information. Other slash requests can go to Chat with their location as context.
+- `/invite` prepares a meeting from recent conversation context and contacts. `/add` extracts and combines contact information. Typing `/` shows suggestions and the AI command indicator in the composer. Enter submits the text you typed. Use Tab to complete a suggestion or use the arrows and Enter to select one.
 
 ![Messages: conversation list and thread](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/messages.png)
 
@@ -167,7 +167,7 @@ Desktop coding-agent sessions with live CLI output and native terminal input.
 - Click the time and choose **Non-urgent** to schedule a one-time call near the weekly Codex reset. By default, the last 24 hours of the week must have started and more than 10% of the weekly allowance must remain. Adjust both values per call. The local scheduler waits for fresh usage data and checks again before starting. If the window passes, the call waits for the next eligible window. The desktop host must be running to deliver calls.
 - Windows notifications and attention indicators when supported agent events require a response or report completion.
 
-**Agents on Android** lets you use the Chat editor for open PC sessions. Read replies as they arrive, send a prompt, steer or stop work, and change the model or thinking level. An optional encrypted relay lets you reach the PC from another network. The PC stays awake and runs Codex. [Set up phone access](docs/PHONE-AGENTS.md).
+**Agents on Android** uses the desktop Chat editor and scheduler. The phone lists open and saved conversations together, most recent first. Each profile picture shows the agent’s status. Read a saved conversation without opening a PC panel, then send a prompt to resume it on both devices. You can also create an agent, attach files, review requests, steer or stop work, and schedule prompts. Closing a live panel closes it on the PC. Codex runs on the PC over a paired, encrypted connection. [Set up phone access](docs/PHONE-AGENTS.md).
 
 ![Agents: terminal panels and scheduler](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/agents.png)
 
@@ -177,14 +177,20 @@ Desktop coding-agent sessions with live CLI output and native terminal input.
 
 ### Automation
 
-Open **Tools → Automation** and choose the tab where the automation starts. Mail, Messages, Calendars, Tasks, Notes, Agents and Contacts each show one list. Choose **Add Automation** or click a row to edit it.
+Open **Tools → Automation**. Choose **All** for commands, shortcuts and selection buttons that work across tabs. Choose Mail, Messages, Calendars, Tasks, Notes, Agents or Contacts to limit an automation to that tab. Choose **Add Automation** or click a row to edit it.
 
-1. **Trigger** — Choose an event such as a new email, message, task or note. You can also choose **Typed text** or **Hotkey**. Triggers are scoped to the chosen tab. The editor flags duplicate triggers, ambiguous phrases, the standalone `/` menu and reserved shortcuts.
+**All → AI command** handles slash requests that have no matching typed trigger. The active tab gets first choice, followed by shared commands. For example, `/draft shorter` runs the draft automation. With the original settings, `/invite` prepares an invitation and `/invite another person` goes to the assistant because the invitation trigger takes no arguments. Disabling the fallback keeps unmatched slash requests in the composer.
+
+**Highlight button** puts an automation next to highlighted text or a deliberate selection of items. Select a passage and choose **Save to Notes** or **Add to Tasks** to try it. These buttons use the selection directly. You can edit the prompt, action or name, or turn either button off. Selecting content alone never runs an automation.
+
+1. **Trigger** — Choose an event such as a new email, message, task or note. You can also choose **Typed text**, **Hotkey** or **Highlight button**. The editor flags duplicate triggers, ambiguous phrases, the standalone `/` menu and reserved shortcuts.
 2. **Prompt** — Leave it blank for a direct action. Otherwise describe when the automation applies, what to generate, or both. For example, “If this is an invoice, summarize the amount and due date” checks for an invoice before generating a summary. For **This thread**, choose **All** or **Most recent** and enter a count. Mail counts emails and Messages counts nonempty lines. Use **More options → Include context from** to add matching records from other tabs. **New email** and **Sent email** conditions use up to eight earlier emails by default in both one inbox and **All inboxes**. Explicitly choosing the same count keeps the automation active for bulk labeling, which uses email previews.
 3. **Action** — Pick a destination or choose **General**. **Return to input** inserts the result in the field where you ran the automation. **Show result** displays it without editing. **Use app function** lists the app functions available to Automation. Choose a function, fill in its inputs, and review what the automation can read or change before enabling it.
 
 | Goal | Trigger | Prompt | Action |
 | --- | --- | --- | --- |
+| Save a selection | All · Highlight button | Leave blank | Notes → Create note |
+| Pass an unmatched command to Chat | All · Unmatched slash command | Leave blank | General → Run AI command |
 | Draft a reply | Messages · `/draft` | Write the next reply using the 50 most recent nonempty lines and any instructions after the trigger | General → Return to input |
 | Save contact information | Messages · `/add` | Extract contact details from up to 100 recent lines | Contacts → Save contact details, optionally including verified participant profiles |
 | Prepare an invitation | Messages · `/invite` | Extract meeting details from up to 50 recent lines | Calendars → Edit meeting invitation, with an editable fallback if the guest’s email is missing |
@@ -205,6 +211,8 @@ For example, **Deadline set or changed** sets an urgency timer 12 hours plus est
 You can chain actions. A field can use the original item, the text after the trigger, the selection, a prompt result, or a previous action’s result. For a custom template, `{text}` is the written text or the original text when no writing prompt ran. `{result.id}` reads the previous action’s ID and `{steps.1.id}` reads the first action’s ID. A field such as **AI · Local time** asks the writing prompt to produce a separate value. An ambiguous or missing required value stops the action.
 
 Under **General → Use app function**, pick a conversation, agent, task, note, contact or calendar by name where available. Forwarding takes the original message and all available attachments. To combine conversations, choose each conversation in order and decide whether to combine their contacts too. Scheduled message edits check the original conversation and revision. A changed delivery stops the automation so it can be reviewed.
+
+Use **Messages → Send message** for immediate delivery to a chosen conversation, or **Prepare message** for a draft. In Mail, **Send email** creates a new outgoing email and **Reply** uses the selected email and its thread. Each send requires approval in the editor. **Test** previews the automation without delivery. For background events, **Run AI command** leaves the command for review before it can run in Chat.
 
 A returned draft never sends itself. If the editor changed while an automation was working, find the result in the conversation or the originating tab’s automation results. A background trigger has no active input, so use a specific destination for unattended changes. Provider permissions, supported account features and explicit approvals still apply. Automations cannot change their own definitions, replace an entire workspace or read private connection credentials.
 
@@ -288,7 +296,7 @@ Choosing **Agents** opens a new panel for each AI request. A multi-step action c
 ![Settings: encrypted sync and recovery](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/cloud-sync.png)
 ![Settings: Android pairing](https://raw.githubusercontent.com/thencious/1a2o/71234e432c235f26a33d32663434b6f1c442953d/docs/screenshots/android-pairing.png)
 
-[Android installation and limitations](docs/ANDROID.md) | [Private sync and recovery](docs/SYNC.md)
+[Download the signed Android APK](https://github.com/thencious/1a2o/releases/download/android-v1.2.2/1a2o-android.apk) | [Android setup](docs/ANDROID.md) | [Private sync and recovery](docs/SYNC.md)
 
 ## Install and connect
 
@@ -296,7 +304,7 @@ Start with [Getting started](docs/GETTING-STARTED.md), then follow the [local se
 
 Mail, messaging, calendars, agents, and AI need their configured services. Independent messaging runs on the backend host. Windows x64 prepares the selected connector on demand with Git, Python 3.11+ and the local Node installation. The host must be running for live messages. Networks control which history and actions are available. Beeper Desktop is used only for a previously connected Beeper inbox. Android needs a reachable backend for live provider operations; Tasks and Notes retain local copies and can sync with the configured private cloud independently.
 
-Tasks and Notes save locally. The host worker syncs to the private cloud while it is healthy. Paired clients can sync directly when the host is unavailable. Revision checks and recovery history protect concurrent edits. [Sync and recovery](docs/SYNC.md)
+Tasks and Notes save locally. The desktop uploads encrypted edits and listens for changes from other devices. Paired clients can sync directly when the host is unavailable. Startup, reconnection and a 30-minute safety check catch missed changes. Revision checks and recovery history protect concurrent edits. [Sync, account migration and recovery](docs/SYNC.md)
 
 ### Updating on Windows
 

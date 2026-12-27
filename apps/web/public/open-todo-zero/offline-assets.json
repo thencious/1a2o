@@ -1,9 +1,10 @@
 {
-  "version": 32,
+  "version": 35,
   "assets": [
     "/open-todo-zero/InterVariable.woff2",
     "/open-todo-zero/app.js",
     "/open-todo-zero/browser-cloud-client.js",
+    "/open-todo-zero/sync-events.mjs",
     "/open-todo-zero/browser-cloud-crypto.mjs",
     "/open-todo-zero/cloud.js",
     "/open-todo-zero/columns.js",

@@ -5,6 +5,20 @@ from context_probe import read_pages, visible_turn
 
 
 class ContextProbeTests(unittest.TestCase):
+    def test_legacy_previews_read_one_turn_and_omit_stale_replies_and_tools(self):
+        client = Mock()
+        client.request.return_value = {"data": [{
+            "id": "turn", "completedAt": 8, "status": "completed", "items": [
+                {"type": "agentMessage", "text": "old reply"},
+                {"type": "userMessage", "content": [{"type": "text", "text": "New question"}]},
+                {"type": "reasoning", "text": "private"},
+            ],
+        }]}
+        self.assertEqual(read_pages(client, [{"id": "a", "preview": True}]), [{
+            "id": "a", "activity_ms": 8000, "prompt": "New question", "reply": "", "status": "completed",
+        }])
+        self.assertEqual(client.request.call_args.args[1]["limit"], 1)
+
     def test_turns_include_only_visible_chat_text(self):
         got = visible_turn({
             "id": "turn",

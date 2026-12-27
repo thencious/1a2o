@@ -237,7 +237,7 @@ export function RulePicker<T extends string>({
           }
         }}
         className={cn(
-          "flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3 text-left text-sm font-normal hover:bg-muted focus-visible:ring-2 disabled:opacity-60",
+          "ui-field flex h-10 flex-1 items-center gap-2 text-left font-normal",
           wrap &&
             "max-sm:h-auto max-sm:min-h-10 max-sm:py-1.5 max-[380px]:text-xs max-[380px]:px-2",
         )}

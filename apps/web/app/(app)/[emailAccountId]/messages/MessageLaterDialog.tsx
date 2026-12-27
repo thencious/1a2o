@@ -198,7 +198,7 @@ export function MessageLaterDialog({
               }}
               maxLength={12_000}
               rows={3}
-              className="block w-full resize-y rounded-md [@media(hover:none)]:resize-none border bg-background px-3 py-2 text-sm"
+              className="ui-field block w-full resize-y py-2 [@media(hover:none)]:resize-none"
             />
             {draft.busy && (
               <progress
@@ -369,7 +369,7 @@ export function DateField({
   return (
     <div className="min-w-0 space-y-1 text-sm">
       <label htmlFor={id}>Date (MMDD)</label>
-      <div className="flex h-10 items-center overflow-hidden rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring">
+      <div className="ui-field flex h-10 items-center overflow-hidden p-0 focus-within:ring-1 focus-within:ring-ring">
         <input
           id={id}
           inputMode="numeric"

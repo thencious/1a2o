@@ -9,10 +9,17 @@ import {
   type Domain,
 } from "../workspace";
 import type { RuleSample } from "./sample";
+import { examples } from "../examples";
 
 // Loading a tab never imports the other six libraries.
 export const sampleCount = 100;
 export const libraries = {
+  all: async (): Promise<RuleSample[]> =>
+    examples.all.map((sample) => ({
+      ...sample,
+      example: "Send the revised launch plan to Avery by Thursday.",
+      asArgument: !!sample.arguments,
+    })),
   mail: () => import("./mail").then((module) => module.mail),
   messages: () => import("./messages").then((module) => module.messages),
   calendars: () => import("./calendars").then((module) => module.calendars),

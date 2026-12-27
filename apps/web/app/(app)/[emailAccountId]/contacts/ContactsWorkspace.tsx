@@ -318,6 +318,17 @@ export function ContactsWorkspace() {
             <div
               role="list"
               aria-label="Contacts"
+              data-highlight-items={
+                selection.selecting || selectedPeople.length > 1
+                  ? selectedPeople
+                      .map((person) =>
+                        [person.name, contactRuleItem(person, "selection").text]
+                          .filter(Boolean)
+                          .join("\n"),
+                      )
+                      .join("\n\n")
+                  : ""
+              }
               className="min-h-0 flex-1 overflow-auto"
             >
               <CombineMenu {...combine}>

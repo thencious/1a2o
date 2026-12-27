@@ -17,6 +17,7 @@ type Status = {
     name: string;
     online: boolean;
     active: boolean;
+    controls?: boolean;
     confirmed: boolean;
     created: number;
   }[];
@@ -168,9 +169,9 @@ export function PhoneAgentsSettings() {
         )}
       </div>
       <p className="max-w-prose text-muted-foreground">
-        A paired phone can read open chats and direct Codex with this PC’s
-        permissions. Keep the computer awake and online. You can still close the
-        1a2o window.
+        A paired phone can open saved conversations, start and close agents,
+        answer requests and manage scheduled calls with this PC’s permissions.
+        Keep the computer awake and online. You can close the 1a2o window.
       </p>
       {error ? (
         <p role="alert">{error.message}</p>
@@ -292,6 +293,30 @@ export function PhoneAgentsSettings() {
                 · {new Date(row.created).toLocaleDateString()}
               </p>
             </div>
+            {row.controls === false && (
+              <ConfirmDialog
+                title={`Enable full controls for ${row.name}?`}
+                description="This phone will be able to open saved chats, manage panels and schedules and respond to Codex requests. Update the Android app and reconnect after enabling."
+                confirmText="Enable full controls"
+                trigger={
+                  <Button size="sm" variant="secondary" disabled={busy}>
+                    Enable full controls
+                  </Button>
+                }
+                onConfirm={async () => {
+                  setBusy(true);
+                  try {
+                    await control("PATCH", row.id);
+                    await mutate();
+                    setNotice(`Reconnect ${row.name} to use full controls.`);
+                  } catch {
+                    setNotice("Couldn’t enable full controls. Try again.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            )}
             <ConfirmDialog
               title={`Disconnect ${row.name}?`}
               description="This phone will need a new code to use Agents. Running tasks will continue on the computer."

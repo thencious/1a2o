@@ -1,4 +1,5 @@
-param([switch]$Release)
+param([switch]$Release,[switch]$Personal)
+if($Personal) { $Release=$true }
 $ErrorActionPreference='Stop'
 $project=(Resolve-Path $PSScriptRoot).Path
 $repository=(Resolve-Path (Join-Path $project '../..')).Path
@@ -26,13 +27,22 @@ if($Release -and -not $env:ANDROID_KEYSTORE_PATH) {
     $env:ANDROID_KEY_ALIAS=$signing.keyAlias
     $env:ANDROID_KEY_PASSWORD=$signing.keyPassword
 }
-$variant=if($Release) {'Release'} else {'Debug'}
+$variant=if($Personal) {'Personal'} elseif($Release) {'Release'} else {'Debug'}
 & $gradle -p $project --no-daemon --no-configuration-cache "assemble$variant" "lint$variant" ":app:testRelay"
 if($LASTEXITCODE -ne 0) { throw 'Android build or lint failed.' }
 $artifacts=Join-Path $repository '.context/artifacts'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
-$artifact=Join-Path $artifacts '1a2o-android.apk'
-$apk=if($Release) {'app/build/outputs/apk/release/app-release.apk'} else {'app/build/outputs/apk/debug/app-debug.apk'}
+$name=if($Personal) {'1a2o-android-personal.apk'} else {'1a2o-android.apk'}
+$artifact=Join-Path $artifacts $name
+$folder=$variant.ToLowerInvariant()
+$apk="app/build/outputs/apk/$folder/app-$folder.apk"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip=[System.IO.Compression.ZipFile]::OpenRead((Join-Path $project $apk))
+try {
+    $hasShortcut=$null -ne $zip.GetEntry('assets/display.json')
+    $hasPanelKey=$null -ne $zip.GetEntry('assets/panel-key.der')
+    if ($hasShortcut -ne [bool]$Personal -or $hasPanelKey -ne [bool]$Personal) { throw 'The pairing and update configuration does not match this Android build variant.' }
+} finally { $zip.Dispose() }
 Copy-Item -LiteralPath (Join-Path $project $apk) -Destination $artifact -Force
 Write-Host "Installable APK: $artifact"
 $checksum = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()

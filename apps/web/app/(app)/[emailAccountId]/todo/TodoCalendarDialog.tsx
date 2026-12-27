@@ -100,7 +100,7 @@ export function TodoCalendarDialog({
             </label>
             <select
               id="todo-existing-event"
-              className="w-full rounded-md border border-input bg-background p-2 text-sm"
+              className="ui-field w-full p-2"
               value={selected}
               onChange={(event) => setSelected(Number(event.target.value))}
             >

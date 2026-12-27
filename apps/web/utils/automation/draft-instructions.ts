@@ -29,6 +29,7 @@ const sourceNames: Partial<Record<Trigger, string>> = {
 };
 
 const guidance: Record<Domain, string> = {
+  all: "Shared across tabs. Use all.highlight to act on selected text, all.command for typed text, all.hotkey for keyboard shortcuts and all.slash only for the fallback when a slash command has no specific match.",
   mail: `Identify the kind of mail by meaning across the whole message. Use a match prompt unless a literal comparison was requested. Default mailbox: THIS INBOX. Use mail.inbox (defaults incoming) with direction equals Outgoing for sent. Only for ALL inboxes use mail.received or mail.sent. Use one mailbox across every group. thread and mailStage only with mail.inbox. title means subject. Use mail.label with label:"Name". For the same event matching alternative words, split the alternatives into separate filter groups:
 Label this inbox's subject containing A or B except Z
 {"name":"Review","trigger":"mail.inbox","filters":[{"field":"title","operator":"contains","value":"A"},{"field":"title","operator":"excludes","value":"Z"}],"orTriggers":[{"trigger":"mail.inbox","filters":[{"field":"title","operator":"contains","value":"B"},{"field":"title","operator":"excludes","value":"Z"}]}],"actions":[{"kind":"mail.label","label":"Review"}]}
@@ -77,11 +78,12 @@ export function draftInstructions(domain: Domain, functions: RuleFunction[]) {
   return `Generate ONE editable automation as compact JSON for ${domainNames[domain]}. Never run it. For impossible requests output {"unsupported":true}. Never invent IDs, permissions, destinations or addresses. Do not send unless explicitly requested. Use recipient, cc, bcc and url only when provided, or {email} for the current person.
 Action kinds across tabs: ${JSON.stringify(actionNames)}
 Use only when no direct action fits. Functions: {"kind":"general.operation","operation":{"name":"...","input":{}}}. Allowed input keys (* required) ${JSON.stringify(Object.fromEntries(functions.map((f) => [f.name, f.fields.map((p) => p.key + (p.required ? "*" : ""))])))}
-For contacts.save with fromPrompt true use a writing prompt and format "contacts". Set includeProfiles if requested. For calendars.invite use a writing prompt with format "invitation". The default conversation windows for these formats are 100 and 50 lines respectively. Use messages.later with minutes for the message scheduler. Other fields: limit, duration (minutes), fallback and context (linked records, described below). Put agent commands in text. Use {ai.localTime} for extracted time. Later actions can use {result}, {result.id}, {steps.1.id} or transform:{"prompt":"..."}.
+For contacts.save with fromPrompt true use a writing prompt and format "contacts". Set includeProfiles if requested. For calendars.invite use a writing prompt with format "invitation". The default conversation windows for these formats are 100 and 50 lines respectively. Use messages.later with minutes for the message scheduler. Use messages.text for drafts and messages.send only when the user asks to send immediately. Other fields: limit, duration (minutes), fallback and context (linked records, described below). Put agent commands in text. Use {ai.localTime} for extracted time. Later actions can use {result}, {result.id}, {steps.1.id} or transform:{"prompt":"..."}.
 
 Output schema in order:
 - name (required), trigger (required key from ${JSON.stringify(sources)}).
-- Only for explicit manual input: command (exact binding, e.g. "Ctrl+Alt+Y"), arguments (boolean for text). Never turn an automatic event into a command.
+- Only for typed text or hotkeys: command (exact binding, e.g. "Ctrl+Alt+Y"), arguments (boolean for text). Never turn an automatic event into a command.
+- Use ${domain}.highlight to add a button for selected text or items. Do not set command or arguments. {text} is the highlighted content unless rewritten by the prompt. Use general.chat for an explicit request to hand a command to the assistant, not to generate a draft. It runs directly as the final action of a manual selection, shortcut or typed request. Other contexts require review.
 - filters: literal comparisons only. Fields ${JSON.stringify(applicable(filterFields))}. Operators ${JSON.stringify(operators)}. Allowed values ${JSON.stringify(applicable(filterOptions))}. Default AND. Negate via join "andNot". OR means another event and filter group in orTriggers. Repeat the entire shared part on each branch, max 8 filters total. Keep the same binding.
 - cooldownMs (optional): minimum interval between checks on one item, in milliseconds. Only if explicitly requested.
 - schedule: offset is always an integer in MINUTES. For delayed actions use {"anchor":"start","offset":-20} for 20 minutes before deadline or event start. Positive offset for after. Use "end" for event end, "now" with positive minutes for any delay. Optional estimate:true subtracts task work time, late:"skip" or "now" controls past times. This creates a timer pair. Use general.timer with timer:{name,anchor,offset} only for a timer without follow-up.
@@ -104,6 +106,10 @@ ${contextExamples(domain)}`;
 function contextExamples(domain: Domain) {
   const rules = `${domainNames[domain]} rules:
 ${guidance[domain]}`;
+  if (domain === "all")
+    return `${rules}
+The default context is the highlighted selection or command text. Use scope "item". Link a specific tab only if requested. An example for a button:
+{"name":"Save to Notes","trigger":"all.highlight","actions":[{"kind":"notes.create","title":"{title}","text":"{text}"}]}`;
   if (threadSource(domain))
     return `${rules}
 For requested context, include the fields next to "prompt" in the JSON. Examples:
@@ -121,6 +127,8 @@ The user's request follows. Translate meaning, not isolated keywords. Use only s
 }
 
 function scopeFields(domain: Domain) {
+  if (domain === "all")
+    return '- Use scope "item" for the current selection. Never use "all" as a linked tab.';
   return threadSource(domain)
     ? '- scope, historyLimit: top-level fields next to prompt. These fields select the source history. For the current item use scope "item". For previews from this tab use scope "tab". For a conversation use scope "thread". Keep the requested count as a positive integer. A transform can use the same fields. Set skipUnchanged true only on request.'
     : '- Optional input fields for prompt or transform: scope ("item", "tab" or "thread" for a selected conversation), historyLimit (a positive integer for a specific window or "all" for the whole conversation), skipUnchanged (boolean). Omit unless explicitly requested.';

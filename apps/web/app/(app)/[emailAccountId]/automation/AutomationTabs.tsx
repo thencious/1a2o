@@ -11,7 +11,7 @@ import { LocalRulesPanel } from "./LocalRulesPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
 import {
   domainSchema,
-  domains,
+  automationDomains,
   domainNames,
   type Domain,
 } from "@/utils/automation/workspace";
@@ -56,7 +56,10 @@ export function AutomationTabs({
     history: "push",
   });
   const selectedDomain = domainSchema.safeParse(domain).data ?? "mail";
-  const domainOptions = domains.map((id) => ({ id, label: domainNames[id] }));
+  const domainOptions = automationDomains.map((id) => ({
+    id,
+    label: domainNames[id],
+  }));
   const selectDomain = (value: Domain) => {
     setDomain(value === "mail" ? null : value);
   };

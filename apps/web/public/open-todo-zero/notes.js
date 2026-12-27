@@ -245,8 +245,12 @@ function updateSelectionTools() {
   $("selection-tools").hidden = !selecting;
   $("notes-main-tools").hidden = selecting;
   $("note-list").classList.toggle("selecting", selecting);
+  const picked = selectedIds();
+  $("note-list").dataset.highlightItems = selecting || picked.size > 1
+    ? notes.filter((item) => picked.has(item.id)).map((item) => item.notes || item.title).join("\n\n")
+    : "";
   if (!selecting) return;
-  const count = selectedIds().size;
+  const count = picked.size;
   $("selection-count").textContent = `${count} selected`;
   $("move-selected").disabled = !count;
 }

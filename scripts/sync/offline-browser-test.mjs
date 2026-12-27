@@ -9,7 +9,7 @@ try{
  await page.goto('http://localhost:3998/account/todo');const frame=page.frameLocator('#workspace');await frame.getByRole('button',{name:'Offline task',exact:true}).waitFor();
  await frame.getByRole('checkbox',{name:'Complete Offline task',exact:true}).click();
  assert(JSON.parse(await page.evaluate(()=>localStorage.getItem('still.tasks.v1')))[0].completedAt);
- await page.getByRole('button',{name:'Notes',exact:true}).click();await frame.getByRole('button',{name:/Private note/}).waitFor();await frame.getByRole('button',{name:'+ New note',exact:true}).click();
+ await page.getByRole('button',{name:'Notes',exact:true}).click();await frame.getByRole('button',{name:/Private note/}).waitFor();await frame.getByRole('button',{name:'New note',exact:true}).click();
  const editor=frame.locator('.cm-content[contenteditable="true"]');
  await editor.click();await editor.press('ControlOrMeta+a');await page.keyboard.insertText('Offline title');
  await editor.press('Enter');await page.keyboard.insertText('Work while the server is disconnected.');

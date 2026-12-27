@@ -174,7 +174,7 @@ function DeliveryTimePicker({
                 type="datetime-local"
                 value={custom}
                 onChange={(event) => setCustom(event.target.value)}
-                className="mt-2 w-full rounded-md border border-input bg-background p-2 text-sm text-foreground"
+                className="ui-field mt-2 w-full p-2"
               />
             </label>
             <Button

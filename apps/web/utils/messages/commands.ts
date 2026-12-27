@@ -3,7 +3,10 @@ import {
   scopeDescription,
   sharedConversation,
 } from "@/utils/automation/prompt-scope";
-import { matchTextRule, normalizeText } from "@/utils/automation/activation";
+import {
+  matchTypedAutomation,
+  normalizeText,
+} from "@/utils/automation/activation";
 import { commandDefaults, type Workflow } from "@/utils/automation/workspace";
 
 export function resolveMessageCommand(
@@ -11,9 +14,14 @@ export function resolveMessageCommand(
   rules: Workflow[] = commandDefaults,
 ) {
   if (text.trimStart() !== text) return null;
-  return matchTextRule(
+  return matchTypedAutomation(
     text,
-    rules.filter((r) => r.trigger === "messages.command"),
+    rules.filter(
+      (r) =>
+        r.trigger === "messages.command" ||
+        r.trigger === "all.command" ||
+        r.trigger === "all.slash",
+    ),
   );
 }
 // An input-only command can run immediately. A compound rule must be
@@ -27,6 +35,8 @@ export function schedulerRule(
   if (!match?.rule.enabled) return null;
   const actions = match.rule.actions;
   if (!actions.some((a) => a.kind === "general.input")) return null;
+  // Only the main composer can hand off a conversation to the assistant.
+  if (actions.some((a) => a.kind === "general.chat")) return null;
   return actions.every(
     (a) =>
       a.kind === "general.input" ||
@@ -40,18 +50,21 @@ export function matchingMessageCommands(
   text: string,
   rules: Workflow[] = commandDefaults,
 ) {
-  if (!/^\/[^\s]*$/.test(text)) return [];
-  const prefix = normalizeText(text);
+  if (!text.startsWith("/")) return [];
+  const prefix = normalizeText(text) + (/\s$/u.test(text) ? " " : "");
+  const seen = new Set<string>();
   return rules
     .flatMap((rule) => {
       const command = rule.command;
       if (
-        rule.trigger !== "messages.command" ||
-        !rule.enabled ||
         !command ||
-        !normalizeText(command).startsWith(prefix)
+        (rule.trigger !== "messages.command" && rule.trigger !== "all.command")
       )
         return [];
+      const name = normalizeText(command);
+      if (!name.startsWith(prefix) || seen.has(name)) return [];
+      seen.add(name);
+      if (!rule.enabled) return [];
       const scope = promptScope(
         "messages",
         rule,

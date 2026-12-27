@@ -36,7 +36,7 @@ export function Combobox(props: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant="field"
           role="combobox"
           aria-expanded={open}
           className="w-full justify-between"

@@ -58,7 +58,7 @@ export function DatePickerWithRange({
       <PopoverTrigger asChild>
         <Button
           id="date"
-          variant="outline"
+          variant="field"
           className={cn(
             "px-3 justify-between whitespace-nowrap text-left font-normal min-w-52",
             !dateRange && "text-muted-foreground",

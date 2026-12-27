@@ -174,6 +174,11 @@ export function WorkflowEditor({
                   changeTrigger(trigger);
               }}
             >
+              {conflict && !command && !timerTrigger(draft.trigger) && (
+                <p role="alert" className="text-sm text-destructive">
+                  {conflict}
+                </p>
+              )}
               {command && (
                 <BindingFields
                   draft={draft}

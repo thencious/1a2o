@@ -721,3 +721,31 @@ it("reads full history for action prompts using the same settings as the main pr
     scope: "thread",
   });
 });
+
+it("creates an All selection trigger and requires the user to choose and approve a message destination", async () => {
+  answer({
+    name: "Share selection",
+    trigger: "all.highlight",
+    actions: [{ kind: "messages.send", text: "Please check {text}" }],
+  });
+  const draft = await draftWorkspaceRule(
+    "sample",
+    "all",
+    "Add a button to send my highlighted text to someone.",
+  );
+  expect(draft.trigger).toBe("all.highlight");
+  expect(draft.actions[0]).toMatchObject({
+    kind: "messages.send",
+    text: "Please check {text}",
+    approved: false,
+  });
+  expect(draft.actions[0].target).toBeUndefined();
+  expect(
+    workflowSchema.safeParse(workflowValue(prepareRuleSave(draft))).success,
+  ).toBe(false);
+  draft.actions[0].target = "chat-id";
+  draft.actions[0].approved = true;
+  expect(
+    workflowSchema.parse(workflowValue(prepareRuleSave(draft))).trigger,
+  ).toBe("all.highlight");
+});

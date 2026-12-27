@@ -1614,7 +1614,25 @@ export function MailShell() {
         )}
         <div className="flex min-h-0 min-w-0 flex-1">
           {showList && (
-            <MailListPanel layout={layout}>
+            <MailListPanel
+              layout={layout}
+              highlightedItems={
+                selection.hasSelection
+                  ? actionTargets
+                      .map(({ messages }) => {
+                        const latest = messages.at(-1);
+                        return [
+                          getConversationSubject(messages),
+                          latest?.headers.from,
+                          latest?.snippet,
+                        ]
+                          .filter(Boolean)
+                          .join("\n");
+                      })
+                      .join("\n\n")
+                  : ""
+              }
+            >
               <ListToolbar
                 isDesktopApp={isDesktopApp}
                 isAllAccounts={isAllAccounts}

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { usePathname } from "next/navigation";
+import { commandChip, CommandCaption } from "./CommandAppearance";
 import { RuleResults } from "./RuleResults";
 import { useRuleLauncher } from "./RuleLauncher";
 import { useStableCallback } from "@/hooks/useStableCallback";
@@ -26,8 +27,6 @@ type Prompt = {
 
 export function SlashCommandRuntime() {
   const pathname = usePathname();
-  const { domain, attachBindings, submitText, launcher } =
-    useRuleLauncher(pathname);
   const agents = pathname.split("/")[2] === "agents";
   const chat = useChatCommands();
   const sidebar = useSidebar();
@@ -47,6 +46,8 @@ export function SlashCommandRuntime() {
     },
   );
 
+  const { domain, attachBindings, submitText, launcher, highlights } =
+    useRuleLauncher(pathname, submit, chat.canSubmit);
   useEffect(() => {
     const show = (
       source: HTMLElement,
@@ -73,9 +74,12 @@ export function SlashCommandRuntime() {
             ) ?? document.body);
       if (agents) return;
       if (detail.submit)
-        detail.accepted =
-          submitText(detail.text, source) ??
-          submit(detail.text, slashOrigin(source, pathname, detail.selection));
+        detail.accepted = submitText(
+          detail.text,
+          source,
+          undefined,
+          slashOrigin(source, pathname, detail.selection),
+        );
       else {
         show(source, detail.text, detail.selection ?? {});
         detail.accepted = true;
@@ -120,7 +124,8 @@ export function SlashCommandRuntime() {
     };
     const detach = attach(document, {});
     const frames = new Map<HTMLIFrameElement, () => void>();
-    const selector = 'iframe[src*="/api/user/todo/app"]';
+    const selector =
+      'iframe[src*="/api/user/todo/app"],iframe[data-email-ready]';
     const scan = () => {
       for (const [frame, dispose] of frames)
         if (!frame.isConnected) {
@@ -135,7 +140,12 @@ export function SlashCommandRuntime() {
         const load = () => {
           detachFrame?.();
           const doc = frame.contentDocument;
-          if (doc)
+          if (!doc) return;
+          // Email is untrusted. Listen only for selection gestures in the
+          // existing same-origin sandbox, never for typed shortcuts.
+          if (frame.hasAttribute("data-email-ready"))
+            detachFrame = attachBindings(doc, true);
+          else
             detachFrame = attach(doc, {
               tab: frame.src.includes("workspace=notes") ? "notes" : "todo",
               frame: frame.title,
@@ -170,17 +180,22 @@ export function SlashCommandRuntime() {
       window.removeEventListener(slashChatEvent, external);
       for (const dispose of frames.values()) dispose();
     };
-  }, [pathname, submit, attachBindings, submitText, agents]);
+  }, [pathname, attachBindings, submitText, agents]);
   if (launcher) return launcher;
   return (
     <>
-      {domain && <RuleResults key={domain} domain={domain} />}
+      {highlights}
+      <RuleResults
+        key={domain ?? "all"}
+        domain={domain ?? "all"}
+        submit={submit}
+      />
       {prompt ? (
         <CommandPrompt
           prompt={prompt}
           close={() => setPrompt(null)}
           submit={(text, context, caret) =>
-            submitText(text, prompt.source, caret) ?? submit(text, context)
+            submitText(text, prompt.source, caret, context)
           }
         />
       ) : null}
@@ -381,26 +396,7 @@ function CommandPrompt({
         autoComplete="off"
         spellCheck={false}
         onBlur={close}
-        style={{
-          display: "block",
-          height: "100%",
-          width: "auto",
-          maxWidth: "100%",
-          fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
-          lineHeight: 1,
-          color: "inherit",
-          boxSizing: "border-box",
-          margin: 0,
-          padding: "0 0.35em",
-          border: 0,
-          borderRadius: 4,
-          minWidth: 0,
-          minHeight: 0,
-          outline: "none",
-          boxShadow: "none",
-          background:
-            "color-mix(in srgb, currentColor 12%, var(--command-surface, Canvas))",
-        }}
+        style={commandChip}
         onInput={(event) => {
           if (!(event.nativeEvent as InputEvent).isComposing)
             edited(event.currentTarget);
@@ -424,28 +420,15 @@ function CommandPrompt({
               close();
             } else if (submit(text, context, caret.current)) close();
             else {
-              field.setCustomValidity("Chat is busy. Press Enter to retry.");
+              field.setCustomValidity(
+                "Command unavailable. Press Enter to retry.",
+              );
               field.reportValidity();
             }
           }
         }}
       />
-      <span
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          insetInlineStart: 0,
-          top: "calc(100% + 1px)",
-          font: "9px/1 system-ui, sans-serif",
-          whiteSpace: "nowrap",
-          color:
-            "color-mix(in srgb, currentColor 65%, var(--command-surface, Canvas))",
-          background: "var(--command-surface, Canvas)",
-          pointerEvents: "none",
-        }}
-      >
-        AI command
-      </span>
+      <CommandCaption />
     </div>,
     source.closest('[role="dialog"],dialog') ?? doc.body,
   );

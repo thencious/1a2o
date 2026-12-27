@@ -96,6 +96,7 @@ export function needsApproval(kind: string) {
   return (
     kind === "general.operation" ||
     kind === "agents.send" ||
+    kind === "messages.send" ||
     (isMailOperation(kind) && !!mailFields(kind).approval)
   );
 }
@@ -118,7 +119,11 @@ export function labelsSource(action: RuleAction, source: Domain) {
 }
 
 export function returnsText(kind: ActionKind) {
-  return kind === "general.input" || kind === "general.show";
+  return (
+    kind === "general.input" ||
+    kind === "general.show" ||
+    kind === "general.chat"
+  );
 }
 
 export function conversationCommand(kind: string) {
@@ -128,6 +133,7 @@ export function needsConversation(kind: string) {
   return (
     conversationCommand(kind) ||
     kind === "messages.text" ||
+    kind === "messages.send" ||
     kind === "messages.label"
   );
 }

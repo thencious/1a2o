@@ -4,7 +4,9 @@ Tasks and Notes save locally first. While the host is available, it writes encry
 
 ## How the desktop worker catches up
 
-The local service uses the same Windows proxy settings as the web server and bypasses the proxy for loopback traffic. It checks each encrypted file's revision every two seconds. An edit makes the workspace eligible at the next check. An unchanged workspace normally checks the server every 15 seconds. A failed network attempt also backs off while the file is unchanged. An in-flight request can delay the next check.
+The local service watches for atomic file saves and subscribes to a private WebSocket. A committed change sends a document ID and revision to the devices authorized for that document. The service pulls only the changed workspace. The connection carries no task or note text. The PC relays revision changes to its signed-in editors through a local event stream.
+
+Startup, reconnection and a 30-minute safety check reconcile both workspaces. When the revision already matches, the service skips downloading the encrypted content. A continuously connected idle host schedules 96 document checks per 24 hours, plus initial checks, reconnections and retries. The 45-second connection heartbeat uses a Durable Object automatic response and does not read the database. The 15-second PC heartbeat is a local file update. A filesystem check catches saves if Windows misses a file notification. The service uses the Windows proxy settings and bypasses the proxy for loopback traffic.
 
 A single worker owns the installation lock. It pulls and authenticates the encrypted snapshot, reads the latest local snapshot under the editor lock, and merges against the last shared revision. Uploads use the remote parent revision. A conflicting parent triggers reconciliation on the next check. A change made during upload stays pending. Unchanged revisions do not rewrite the encrypted baseline.
 
@@ -39,9 +41,23 @@ AI, calendar writes and provider operations need the connected host. Offline edi
 7. Use `node scripts/sync/configure.mjs --url https://your-worker.workers.dev` to generate an independent content key and configure your host. This command reads the bearer secret securely from standard input and writes an encrypted runtime configuration plus a private recovery bundle.
 8. Run `node scripts/sync/worker.mjs --once` to perform the initial backup. The local launcher starts the long-running worker whenever encrypted sync configuration exists.
 
-The host sync process polls local revisions every two seconds and checks cloud revisions at least every 15 seconds while running. Browser clients debounce uploads by 500 ms and check cloud revisions every 15 seconds. Network failures keep local copies and retry automatically. "Saved on device and in private cloud" is shown only after successful cloud acknowledgment of the current data. Cloud and host revision baselines are separate, so a stale host cannot overwrite newer direct Android edits. When the host returns, it imports and reconciles the cloud changes. A host must still be running for mail/messaging provider operations, AI and calendar integrations; Tasks and Notes use their permanent local copies and direct encrypted cloud connection independently.
+The setup command detects live updates through the service health endpoint. Deploy the Worker with the Durable Object binding and SQLite migration in the example. The backup section in Settings shows **Live sync connected** when the subscription is healthy. Older deployments retain **Periodic sync** with a 15-second interval. To upgrade an existing deployment in place, deploy the new entry point and bindings, then re-run the recovery command using its current private bundle.
+
+Browser clients group rapid edits over 500 ms. The confirmation “Saved on device and in private cloud” applies only to the acknowledged snapshot. Direct Android uploads and host saves have separate baselines, so a returning host can reconcile concurrent edits. Network failures leave local copies intact and retry automatically.
 
 To recover on a replacement host, run `node scripts/sync/configure.mjs --recovery <private-bundle>` with that host's normal local encryption configuration, then start the sync worker. A missing local document is restored from the decrypted cloud head. Existing local documents are merged rather than overwritten. Keep the recovery bundle after restoring.
+
+## Move a private installation to a different Cloudflare account
+
+This process needs the working host configuration, the previous private Wrangler configuration in `.context/sync/wrangler.json`, and access to the new account. The original service provides the encrypted export through the app's existing authorization. The old dashboard login is only needed to administer the old deployment.
+
+1. Open 1a2o on paired devices so pending edits reach the old service. Sign into Wrangler on the destination account, preferably using a separate `XDG_CONFIG_HOME`. Set `WRANGLER_CLI` to the installed Wrangler JavaScript entry point and `CLOUDFLARE_ACCOUNT_ID` to the new account ID. Wrangler needs account and user read access, plus Workers Scripts and D1 write access. Select a workers.dev subdomain if the account has none.
+2. Run `node scripts/sync/move.mjs archive` to download and authenticate every retained revision locally. The archive contains the original ciphertext.
+3. Run `node scripts/sync/move.mjs prepare`. The command checks for the old database in the destination, creates an independent database and Worker with a fresh service token, verifies the secure notification channel, copies the retained history, and compares each encrypted record and its timestamps and ancestry. Repeat after an interruption to resume.
+4. Run `node scripts/sync/move.mjs activate`. It rechecks both services and local snapshots before replacing the active configuration. If a newer edit arrived, wait for it to sync, then repeat prepare and activate. The running desktop service picks up the change between sync passes.
+5. Open **Settings → Tasks → Tasks & Notes backup → Download recovery key** and store the new file separately. Reopen 1a2o on each paired device while it can reach the host so it obtains the new scoped credentials. An offline device can still use the old service until it reconnects. Confirm live status and inspect edits on all devices before separately retiring the old resources.
+
+The old deployment stays intact. Encrypted transfer state and a copy of the previous host settings remain under `.context/sync/migration/`. Keep that directory private.
 
 ## Design references
 
@@ -50,12 +66,14 @@ Notion's engineering write-ups describe durable local records, queued operations
 ## Validation
 
 - `node --test scripts/sync/core.test.mjs scripts/sync/browser-crypto.test.mjs scripts/sync/worker-api.test.mjs`: encryption/tamper checks, WebCrypto/Node wire compatibility, concurrent local file locking, conflict preservation, scoped device capabilities and revocation, compare-and-swap, idempotency, large snapshots, bounded history and CORS.
+- `node --test scripts/sync/workspace-sync.test.mjs scripts/sync/changes.test.mjs scripts/sync/transfer.test.mjs` covers idle checks, lost connections, scoped notifications, device revocation, migration interruption and activation safeguards. Set `MINIFLARE_MODULE` to a Miniflare installation for the Worker tests.
+- `node scripts/sync/live-changes-test.mjs` runs an isolated desktop service and browser against two local HTTPS Workers. It requires Miniflare, OpenSSL and Edge. Set `OPENSSL_CLI` to the executable path if needed.
 - `node scripts/sync/offline-browser-test.mjs`: cold offline startup at a nested app URL, editing Tasks and Notes, and retaining edits after reload while all host APIs fail.
 - `node scripts/sync/direct-cloud-browser-test.mjs`: an isolated fictional workspace on the configured private service; all host APIs return 503, direct encrypted edits reach cloud, a fresh browser retrieves both workspaces, and revoked clients cannot upload while their rejected edit remains local.
 - `node scripts/sync/live-test.mjs`: verifies actual local/cloud encrypted snapshots agree, then tests history and fresh-host recovery using a separate synthetic document. Live checks require private host configuration; they never edit real task/note content.
 
 ## Autosave ordering
 
-The browser checks the host worker's status before each direct sync. A healthy worker heartbeat within the last 45 seconds gives the host ownership. If that worker is unavailable, a paired browser with connectivity can sync the local copy directly. Both paths use conditional writes against the cloud revision. Save acknowledgements record the detached document actually sent. Editors discard delayed host refreshes after a newer save.
+The browser checks the host worker's status before each direct sync. A healthy worker heartbeat within the last 60 seconds gives the host ownership. If that worker is unavailable, a paired browser with connectivity can sync the local copy directly. Both paths use conditional writes against the cloud revision. Save acknowledgements record the detached document actually sent. Editors discard delayed host refreshes after a newer save.
 
 `node scripts/sync/autosave-browser-test.mjs` uses isolated fictional documents and delayed replies to cover in-flight typing, stale Notes/Tasks refreshes, and direct cloud save acknowledgements without connecting to a real cloud account.

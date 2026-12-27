@@ -22,6 +22,7 @@ const buttonVariants = cva(
           "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
         outline:
           "border border-input bg-background text-foreground hover:bg-muted hover:text-accent-foreground",
+        field: "ui-field",
         secondary: "bg-muted text-secondary-foreground hover:bg-accent",
         ghost: "text-foreground hover:bg-accent hover:text-accent-foreground",
         ghostMuted:

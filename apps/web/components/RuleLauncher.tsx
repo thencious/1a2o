@@ -9,7 +9,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toastError, toastSuccess } from "@/components/Toast";
-import { useWorkflows, workflowsUrl } from "@/hooks/useWorkflows";
+import { workflowsUrl } from "@/hooks/useWorkflows";
+import { useCommandBindings } from "@/hooks/useCommandBindings";
+import { slashOrigin, type SlashSubmit } from "@/utils/messages/slash-input";
+import {
+  HighlightActions,
+  listenForHighlights,
+  type Highlight,
+} from "./HighlightActions";
 import { getActionErrorMessage } from "@/utils/error";
 import {
   captureRuleInput,
@@ -22,6 +29,8 @@ import {
 import {
   boundTrigger,
   hotkeyTrigger,
+  highlightTrigger,
+  matchTypedAutomation,
   matchTextRule,
   normalizeText,
   ruleDomainAt,
@@ -30,20 +39,29 @@ import {
   listenForBindings,
   selectedRuleItem,
 } from "@/utils/automation/binding-input";
-import { domainNames, type Workflow } from "@/utils/automation/workspace";
+import {
+  domainNames,
+  triggerDomain,
+  type Workflow,
+} from "@/utils/automation/workspace";
 import { inlineMessageCommandEvent } from "@/utils/messages/slash-context";
 
-export function useRuleLauncher(pathname: string) {
+export function useRuleLauncher(
+  pathname: string,
+  submit: SlashSubmit,
+  canSubmit: () => boolean,
+) {
   const domain = ruleDomainAt(pathname);
-  const { data, mutate } = useWorkflows(domain);
+  const { ready, load } = useCommandBindings(domain);
+  const [selection, setSelection] = useState<Highlight | null>(null);
   const { mutate: refresh } = useSWRConfig();
   const [source, setSource] = useState<{
     target: Element;
     caret: Range | null;
   } | null>(null);
   const inFlight = useRef(new Set<string>());
-  const current = useRef({ data, mutate, refresh });
-  current.current = { data, mutate, refresh };
+  const current = useRef({ ready, load, refresh, submit, canSubmit, pathname });
+  current.current = { ready, load, refresh, submit, canSubmit, pathname };
   const run = useCallback(
     (
       rule: Workflow,
@@ -52,9 +70,14 @@ export function useRuleLauncher(pathname: string) {
       target: Element,
       remove?: () => void,
       caret?: Range | null,
+      highlighted?: Highlight,
+      origin?: ReturnType<typeof slashOrigin>,
     ) => {
-      const { data: config, mutate, refresh } = current.current;
-      if (!config || !domain || !rule.command) return false;
+      const { ready, load, refresh, submit, canSubmit, pathname } =
+        current.current;
+      const config = ready?.owner(rule);
+      if (!config) return false;
+      const owner = triggerDomain(rule.trigger);
       if (!rule.enabled) {
         toastError({
           description: `${rule.name} is turned off in Automation.`,
@@ -62,12 +85,12 @@ export function useRuleLauncher(pathname: string) {
         return false;
       }
       const revision = config.revision;
-      if (domain === "messages") {
+      if (domain === "messages" && !highlighted) {
         const root =
           document.querySelector('[data-workspace-active="true"]') ?? document;
-        const composer = root.querySelector<HTMLTextAreaElement>(
-          "textarea[data-slash-native]",
-        );
+        const composer = (
+          target.closest('[data-rule-source="messages"]') ?? root
+        ).querySelector<HTMLTextAreaElement>("textarea[data-slash-native]");
         const detail = {
           text: text.trimStart(),
           activation: {
@@ -87,30 +110,47 @@ export function useRuleLauncher(pathname: string) {
         if (detail.accepted) remove?.();
         return detail.accepted;
       }
-      if (inFlight.current.has(rule.id)) return false;
-      const selection = selectedRuleItem(target, domain);
+      const key = `${owner}/${rule.id}`;
+      if (inFlight.current.has(key)) return false;
+      const handoff = rule.actions.at(-1)?.kind === "general.chat";
+      if (handoff && !canSubmit()) {
+        toastError({ description: "Chat is busy. Try again shortly." });
+        return false;
+      }
+      const frame = target.ownerDocument.defaultView?.frameElement;
+      const mailFrame = frame?.hasAttribute("data-email-ready")
+        ? frame
+        : undefined;
+      const host = mailFrame ?? target;
+      const context = handoff
+        ? (origin ?? slashOrigin(host as HTMLElement, pathname))
+        : undefined;
+      const selection =
+        !domain || highlighted?.items ? {} : selectedRuleItem(host, domain);
       remove?.();
-      const bookmark = captureRuleInput(target, caret);
+      const bookmark = mailFrame ? undefined : captureRuleInput(target, caret);
       const insert = (text: string) => {
         if (
           !bookmark ||
-          selectedRuleItem(target, domain).itemId !== selection.itemId
+          (domain &&
+            selectedRuleItem(target, domain).itemId !== selection.itemId)
         )
           return false;
         return bookmark.insert(text);
       };
-      inFlight.current.add(rule.id);
+      inFlight.current.add(key);
       runManualRuleAction({
-        domain,
+        domain: owner,
+        origin: domain,
         id: rule.id,
         revision,
         requestId: crypto.randomUUID(),
         binding: rule.command,
-        argument,
+        argument: argument || undefined,
         selection: {
           ...selection,
-          input: bookmark?.input,
-          selection: bookmark?.selection,
+          input: highlighted ? undefined : bookmark?.input,
+          selection: highlighted?.text ?? bookmark?.selection,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
       })
@@ -118,6 +158,18 @@ export function useRuleLauncher(pathname: string) {
           if (!result?.data)
             throw new Error(getActionErrorMessage(result ?? {}));
           const { outputs, message } = result.data;
+          const command = outputs.find(
+            (o) => o.action === "general.chat" && o.dispatch,
+          );
+          if (
+            command &&
+            context &&
+            !submit(
+              command.text.startsWith("/") ? command.text : `/${command.text}`,
+              context,
+            )
+          )
+            throw new Error("Chat is busy. Try the command again shortly.");
           const inputs = outputs.filter((o) => o.action === "general.input");
           if (inputs.length && insert(inputs.map((o) => o.text).join("\n"))) {
             await Promise.allSettled(
@@ -148,67 +200,120 @@ export function useRuleLauncher(pathname: string) {
                 ? error.message
                 : "Could not run this automation.",
           });
-          mutate().catch(() => {});
+          load(true).catch(() => {});
         })
         .finally(() => {
           bookmark?.release();
           refresh(`${workflowsUrl}?view=drafts`).catch(() => {});
-          inFlight.current.delete(rule.id);
+          inFlight.current.delete(key);
         });
       return true;
     },
     [domain],
   );
   const attachBindings = useCallback(
-    (doc: Document) => {
-      if (!domain) return;
-      return listenForBindings(doc, {
-        domain,
-        rules: () => current.current.data?.rules ?? [],
-        launch: (target) =>
-          setSource({ target, caret: selectionRange(target) }),
-        run,
-      });
+    (doc: Document, highlightOnly = false) => {
+      const release =
+        !highlightOnly &&
+        listenForBindings(doc, {
+          domain: domain ?? "all",
+          rules: () => current.current.ready?.rules ?? [],
+          launch: (target) =>
+            setSource({ target, caret: selectionRange(target) }),
+          run,
+        });
+      const stopHighlight =
+        domain || pathname.split("/")[2] === "home"
+          ? listenForHighlights(doc, setSelection)
+          : undefined;
+      return () => {
+        if (release) release();
+        stopHighlight?.();
+        setSelection((active) =>
+          active?.target.ownerDocument === doc ? null : active,
+        );
+      };
     },
-    [domain, run],
+    [domain, run, pathname],
   );
   const submitText = useCallback(
-    (text: string, target: Element, caret?: Range | null) => {
-      if (!domain || !current.current.data) return;
-      const matched = matchTextRule(text, current.current.data.rules);
-      if (matched)
-        return run(
-          matched.rule,
-          text,
-          matched.argument,
-          target,
-          undefined,
-          caret,
-        );
+    (
+      text: string,
+      target: Element,
+      caret?: Range | null,
+      context?: ReturnType<typeof slashOrigin>,
+    ) => {
+      const { ready, load } = current.current;
+      if (!ready) {
+        load().catch(() => {});
+        toastError({
+          description: "Automations are still loading. Try again in a moment.",
+        });
+        return false;
+      }
+      const matched = matchTypedAutomation(text, ready.rules);
+      if (!matched) {
+        toastError({
+          description:
+            "No automation handles this command. Check Automation → All.",
+        });
+        return false;
+      }
+      return run(
+        matched.rule,
+        text,
+        matched.argument,
+        target,
+        undefined,
+        caret,
+        undefined,
+        context,
+      );
     },
-    [domain, run],
+    [run],
   );
+  const buttons = selection
+    ? ready?.rules.filter((r) => r.enabled && highlightTrigger(r.trigger))
+    : undefined;
   return {
     domain,
     attachBindings,
     submitText,
-    launcher:
-      source && domain ? (
-        <QuickRule
-          key={domain}
-          title={domainNames[domain]}
-          rules={data?.rules.filter(
-            (r) => r.enabled && boundTrigger(r.trigger),
-          )}
-          close={() => setSource(null)}
-          run={(rule, text, argument) => {
+    highlights:
+      selection && buttons?.length ? (
+        <HighlightActions
+          selection={selection}
+          rules={buttons}
+          close={() => setSelection(null)}
+          run={(rule) => {
             if (
-              run(rule, text, argument, source.target, undefined, source.caret)
+              selection.target.isConnected &&
+              run(
+                rule,
+                "",
+                "",
+                selection.target,
+                undefined,
+                selection.caret,
+                selection,
+              )
             )
-              setSource(null);
+              setSelection(null);
           }}
         />
       ) : null,
+    launcher: source ? (
+      <QuickRule
+        key={domain ?? "all"}
+        title={domainNames[domain ?? "all"]}
+        rules={ready?.rules.filter((r) => r.enabled && boundTrigger(r.trigger))}
+        close={() => setSource(null)}
+        run={(rule, text, argument) => {
+          if (run(rule, text, argument, source.target, undefined, source.caret))
+            setSource(null);
+        }}
+      />
+    ) : null,
   };
 }
 function QuickRule({
@@ -263,7 +368,7 @@ function QuickRule({
           }}
           aria-label="Type a trigger"
           placeholder="Type a trigger or search by name"
-          className="rounded-lg border bg-background px-3 py-2 text-sm"
+          className="ui-field py-2"
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
@@ -296,7 +401,7 @@ function QuickRule({
             <button
               type="button"
               id={`run-rule-${i}`}
-              key={rule.id}
+              key={`${rule.trigger}-${rule.id}`}
               onClick={() => choose(rule)}
               onMouseMove={() => setIndex(i)}
               aria-pressed={selected === i}

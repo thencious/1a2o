@@ -255,7 +255,7 @@
   z-index: 100;
   width: min(360px, calc(100vw - 40px));
   padding: var(--ui-space-4);
-  background: var(--ui-card);
+  background: var(--ui-popup);
   border: 1px solid var(--ui-outline-hover);
   border-radius: var(--ui-radius-panel);
   box-shadow: var(--ui-shadow);
@@ -422,7 +422,7 @@
   position: fixed;
   padding: 5px;
   color: var(--text);
-  background: var(--ui-card);
+  background: var(--ui-popup);
   border: 1px solid var(--ui-outline);
   border-radius: var(--ui-radius-panel);
   box-shadow: var(--ui-shadow);
@@ -480,7 +480,6 @@
   padding: 0 10px;
   color: var(--text);
   outline: none;
-  background: var(--bg);
   border: 1px solid var(--ui-outline-hover);
   border-radius: var(--ui-radius);
 }
@@ -613,7 +612,6 @@
   max-height: 80vh;
   padding: 20px;
   color: var(--todo-text);
-  background: var(--ui-card);
   border: 1px solid var(--ui-outline-hover);
   border-radius: var(--ui-radius-panel);
 }

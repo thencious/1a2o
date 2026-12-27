@@ -11,13 +11,13 @@ function visible(element: HTMLElement | null): element is HTMLElement {
 
 // The CLI and Chat editor stay mounted together. Keep the panel identity,
 // not the textarea, so changing editor or reconnecting can replace the input.
-export function useAgentInputFocus() {
+export function useAgentInputFocus(touch = false) {
   const ref = useRef<HTMLElement>(null);
   const selection = useRef<{ id: string; mode?: AgentEditor } | null>(null);
   const onPickerClose = useRef<(event: Event) => void>(null);
   useEffect(() => {
     const workspace = ref.current;
-    if (!workspace) return;
+    if (!workspace || touch) return;
     let panel: HTMLElement | null = null;
     let tabbing = false;
     let frame = 0;
@@ -189,7 +189,7 @@ export function useAgentInputFocus() {
       cancelAnimationFrame(frame);
       observer?.disconnect();
     };
-  }, []);
+  }, [touch]);
   return {
     workspace: ref,
     selection,

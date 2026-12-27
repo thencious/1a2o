@@ -170,7 +170,16 @@
     await refresh();
     if (pending) flush();
   }, 0);
-  setInterval(refresh, 15_000);
+  window.addEventListener("onea2o-host-revision", (event) => {
+    if (
+      event.detail.workspace === "notes" &&
+      event.detail.revision !== revision
+    )
+      refresh();
+  });
+  setInterval(() => {
+    if (!window.Onea2oCloud?.hostLive?.()) refresh();
+  }, 15_000);
   window.addEventListener("online", () => {
     refresh();
     flush();

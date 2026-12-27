@@ -1,49 +1,17 @@
-import { createHmac } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { env } from "@/env";
-import { auth } from "@/utils/auth";
+import { phoneOwnerKey } from "@/utils/agents/phone/owner";
 import { SafeError } from "@/utils/error";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import { withAuth } from "@/utils/middleware";
-import prisma from "@/utils/prisma";
 
 const headers = { "Cache-Control": "private, no-store" };
 
-async function desktopOwner(request: Request, userId: string) {
-  const host = request.headers.get("host");
-  const denied = () =>
-    new SafeError("Open Agents settings on your computer.", 403);
-  if (
-    env.LOCAL_AGENTS_ENABLED !== "true" ||
-    userId !== env.LOCAL_AGENTS_OWNER_ID ||
-    !env.INTERNAL_API_KEY ||
-    !["localhost:3000", "127.0.0.1:3000"].includes(host ?? "") ||
-    (request.method !== "GET" &&
-      request.headers.get("origin") !== `http://${host}`)
-  )
-    throw denied();
-  // Workspace pairing grants a mobile web session, never permission to pair
-  // another device with Codex, including via a loopback USB connection.
-  const session = await auth(request.headers);
-  const sessionId = session?.session?.id;
-  if (!sessionId || session.user.id !== userId) throw denied();
-  const phoneSession = await prisma.verificationToken.findFirst({
-    where: {
-      identifier: {
-        startsWith: `android-device:${userId}:`,
-        contains: JSON.stringify({ sessionId }).slice(1, -1),
-      },
-    },
-    select: { expires: true },
-  });
-  if (phoneSession) throw denied();
-  return createHmac("sha256", env.INTERNAL_API_KEY)
-    .update("1a2o/phone-control/v1")
-    .digest("hex");
+function desktopOwner(request: Request, userId: string) {
+  return phoneOwnerKey(request, userId, "desktop");
 }
 
 async function control(request: Request, userId: string) {
@@ -126,6 +94,9 @@ export const GET = withAuth("agents/phone/status", (request) =>
   control(request, request.auth.userId),
 );
 export const POST = withAuth("agents/phone/invite", (request) =>
+  control(request, request.auth.userId),
+);
+export const PATCH = withAuth("agents/phone/upgrade", (request) =>
   control(request, request.auth.userId),
 );
 export const DELETE = withAuth("agents/phone/remove", (request) =>

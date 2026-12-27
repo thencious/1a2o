@@ -2,8 +2,10 @@
 import { agentCommandAction } from "@/utils/actions/agents";
 import { agentEndpoint } from "@/utils/agents/agent-socket";
 import { getActionErrorMessage } from "@/utils/error";
+import { uncachedJsonReader } from "@/utils/workspace/read-json";
 import type { z } from "zod";
 import type { agentEditorCommand } from "@/utils/actions/agents.validation";
+export const readAgents = uncachedJsonReader("Could not load Agents.");
 export async function command<T = unknown>(
   input: z.infer<typeof agentEditorCommand>,
 ): Promise<T> {
@@ -15,6 +17,30 @@ export async function command<T = unknown>(
 
 export function agentSocketUrl(url: string) {
   return agentEndpoint(url, window.location.origin);
+}
+
+export async function connectEditor(id: string, threadId: string) {
+  const { url } = await command<{ url: string }>({
+    op: "connect",
+    id,
+    view: "app",
+    threadId,
+  });
+  return new WebSocket(agentSocketUrl(url));
+}
+
+export function sendEditor(socket: WebSocket, message: object) {
+  const data = JSON.stringify(message);
+  const size = 48_000;
+  if (data.length <= size) return socket.send(data);
+  for (let i = 0; i < data.length; i += size)
+    socket.send(
+      JSON.stringify({
+        type: "packet",
+        data: data.slice(i, i + size),
+        last: i + size >= data.length,
+      }),
+    );
 }
 
 // A CLI-only panel has no chat socket. Use a single-use ticket for the same

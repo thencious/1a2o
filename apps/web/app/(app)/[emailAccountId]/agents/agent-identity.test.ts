@@ -6,6 +6,7 @@ import type {
 } from "@/utils/agents/types";
 import {
   lastAgentPanel,
+  phoneAgentList,
   pickerAgents,
   withConversationName,
   resolveConversations,
@@ -128,6 +129,53 @@ it("lists each saved and live agent once, including agents without open panels",
   expect(pickerAgents([], catalog)).toHaveLength(2);
   expect(pickerAgents([], catalog, "one").map(({ id }) => id)).toEqual(["two"]);
   expect(pickerAgents(opened, catalog, "one")).toEqual(list);
+});
+
+it("shows the phone's entire catalog by last activity, preserving PC panel order", () => {
+  const live = {
+    ...panel("p1", "one"),
+    preview: {
+      prompt: "Latest",
+      response: "Working…",
+      working: true,
+      at: 6500,
+    },
+  };
+  const old = panel("p3", "old");
+  const saved = {
+    ...catalog,
+    chats: [
+      { ...catalog.chats[0], lastEndedAt: 4, updated_at: 8000 },
+      {
+        ...catalog.chats[1],
+        lastEndedAt: 7,
+        preview: {
+          prompt: "Newest finished",
+          response: "Done",
+          working: false,
+          at: 7000,
+        },
+      },
+    ],
+  };
+  const panels = [old, live, panel("duplicate", "one")];
+  const result = phoneAgentList(panels, saved);
+  expect(result.map((p) => p.chat_id)).toEqual(["two", "one", "old"]);
+  expect(pickerAgents(panels, saved).map((p) => p.id)).toEqual([
+    "two",
+    "one",
+    "old",
+  ]);
+  expect(result[0]).toMatchObject({
+    savedOnly: true,
+    preview: { response: "Done" },
+  });
+  expect(result[1]).toMatchObject({ id: "p1", preview: live.preview });
+  expect(panels.map((p) => p.id)).toEqual(["p3", "p1", "duplicate"]);
+  expect(phoneAgentList([], saved)).toHaveLength(2);
+  expect(phoneAgentList([panel("unbound", "")], undefined)[0].id).toBe(
+    "unbound",
+  );
 });
 
 it("ranks open and closed agents by the last turn end, without moving panels or the scheduler", () => {

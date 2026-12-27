@@ -44,7 +44,8 @@ export function useAgentPictures() {
       light,
       surface: (avatar: ConversationAvatar | null) =>
         agentSurface(avatar, light),
-      get: (id: string) => pixelAvatar(seeds[id] || id),
+      get: (id: string, view?: "panel" | "list") =>
+        pixelAvatar(seeds[id] || id, view),
       change: (id: string) =>
         setSeeds((current: PictureSeeds) => ({
           ...current,

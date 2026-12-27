@@ -56,8 +56,9 @@ import { SafeError } from "@/utils/error";
 import { localWorkspaceRoot } from "@/utils/local-workspace";
 import { withFileLock } from "@/utils/storage/files.mjs";
 import {
+  allDefaults,
   commandDefaults,
-  domains,
+  automationDomains,
   canonicalBinding,
   triggerDomain,
   type Domain,
@@ -156,7 +157,12 @@ async function loadRuleBook(userId: string, domain: Domain) {
     {
       revision: "initial",
       enabled: true,
-      rules: domain === "messages" ? commandDefaults : [],
+      rules:
+        domain === "all"
+          ? allDefaults
+          : domain === "messages"
+            ? commandDefaults
+            : [],
       since: {},
     },
   );
@@ -343,7 +349,7 @@ async function groupedRules(
   replacement?: { domain: Domain; rules: Workflow[] },
 ) {
   const books = await Promise.all(
-    domains.map(async (source) => {
+    automationDomains.map(async (source) => {
       if (source === replacement?.domain) return replacement.rules;
       const book = await read<Partial<WorkflowConfig & Definitions>>(
         workspaceFile(userId, source),

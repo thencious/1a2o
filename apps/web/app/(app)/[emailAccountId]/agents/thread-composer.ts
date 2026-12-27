@@ -27,6 +27,13 @@ type RecordData = Editor & {
   submittedPrompt?: string;
 };
 type Change<T> = T | ((value: T) => T);
+const browserStorage = {
+  loadComposer,
+  saveComposer,
+  checkpointPrompt,
+  pendingPrompt,
+};
+export type ComposerStorage = typeof browserStorage;
 const initial = {
   draft: { text: "", files: [] } as Draft,
   earlier: [] as string[],
@@ -53,9 +60,15 @@ export class ThreadComposer {
   private chatEdited = false;
   private readonly id: string;
   private readonly onError: (message: string) => void;
-  constructor(id: string, onError: (message: string) => void) {
+  private readonly storage: ComposerStorage;
+  constructor(
+    id: string,
+    onError: (message: string) => void,
+    storage = browserStorage,
+  ) {
     this.id = id;
     this.onError = onError;
+    this.storage = storage;
   }
 
   snapshot = () => this.document;
@@ -73,7 +86,7 @@ export class ThreadComposer {
   private async restore() {
     let readFailed = false;
     try {
-      const saved = await loadComposer<RecordData>(this.id);
+      const saved = await this.storage.loadComposer<RecordData>(this.id);
       if (saved) {
         this.submittedPrompt ??= saved.submittedPrompt;
         const text = saved.version
@@ -104,7 +117,7 @@ export class ThreadComposer {
       readFailed = true;
       this.onError("Could not restore the saved agent draft.");
     }
-    const pending = pendingPrompt(this.id, this.updatedAt);
+    const pending = this.storage.pendingPrompt(this.id, this.updatedAt);
     if (pending) {
       this.updatedAt = pending.updatedAt;
       this.chatEdited = true;
@@ -134,7 +147,7 @@ export class ThreadComposer {
     this.document = { ...this.document, ...change };
     this.updatedAt = Math.max(Date.now(), this.updatedAt + 1);
     if (this.chatEdited && change.draft) {
-      const saved = checkpointPrompt(this.id, {
+      const saved = this.storage.checkpointPrompt(this.id, {
         updatedAt: this.updatedAt,
         text: change.draft.text,
         files: change.draft.files.map(attachmentKey),
@@ -160,9 +173,10 @@ export class ThreadComposer {
       terminalSignature: this.signature,
       submittedPrompt: this.submittedPrompt,
     };
-    saveComposer(id, record).then(
+    this.storage.saveComposer(id, record).then(
       () => {
-        if (updatedAt === this.updatedAt) pendingPrompt(id, updatedAt);
+        if (updatedAt === this.updatedAt)
+          this.storage.pendingPrompt(id, updatedAt);
       },
       () => {
         if (updatedAt === this.updatedAt)

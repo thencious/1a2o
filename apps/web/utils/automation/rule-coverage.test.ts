@@ -299,9 +299,11 @@ describe("cross-tab Trigger → Prompt → Action contract", () => {
         title: "Review",
         text:
           rule.command ??
-          (trigger === "notes.checklist"
-            ? "- [ ] Review the meeting agenda"
-            : "Review the meeting agenda"),
+          (trigger === "all.slash"
+            ? "/review the meeting agenda"
+            : trigger === "notes.checklist"
+              ? "- [ ] Review the meeting agenda"
+              : "Review the meeting agenda"),
         mailboxId: "mailbox",
         timerId: "alarm",
         time: now,
