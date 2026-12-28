@@ -18,7 +18,7 @@ import type {
 } from "@/app/(app)/[emailAccountId]/mail/types";
 import { getListThreadKey } from "@/app/(app)/[emailAccountId]/mail/types";
 import type { EmailLabels } from "@/providers/email-label-types";
-import { useTouchThreadSelection } from "./useTouchThreadSelection";
+import { useRowSelectionGesture } from "@/hooks/useRowSelectionGesture";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSentMessageOpensForThreads } from "@/hooks/useSentMessageOpens";
 import { cn } from "@/utils";
@@ -74,7 +74,7 @@ export const ThreadList = memo(function ThreadList({
   showSentOpenStatus = false,
 }: ThreadListProps) {
   const isMobile = useIsMobile();
-  const touchRow = useTouchThreadSelection();
+  const touchRow = useRowSelectionGesture();
   const dayStart = useDayStart();
   const sentThreadIds = useMemo(
     () =>

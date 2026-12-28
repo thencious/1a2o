@@ -26,7 +26,9 @@
       gap: 8px;
       align-items: center;
       padding: 10px 14px;
-      border-bottom: 1px solid var(--ui-divider);
+      order: 1;
+      padding-bottom: max(8px, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--ui-divider);
     }
     strong {
       margin-right: 12px;
@@ -68,7 +70,7 @@
       }
       header {
         gap: 4px;
-        padding: 4px 8px;
+        padding: 4px 8px max(4px, env(safe-area-inset-bottom));
       }
       button,
       a {
@@ -85,6 +87,7 @@
       <strong>1a2o</strong
       ><button type="button" id="tasks" aria-pressed="true">Tasks</button
       ><button type="button" id="notes" aria-pressed="false">Notes</button
+      ><a href="onea2o://agents" id="offline-agents" hidden>Agents</a
       ><small>Local copies - changes sync after reconnecting</small
       ><a href="/mail?accountScope=all&amp;split=all">Reconnect</a>
     </header>

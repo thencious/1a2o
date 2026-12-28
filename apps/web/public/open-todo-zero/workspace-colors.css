@@ -259,6 +259,12 @@
   outline-offset: 2px;
 }
 
+/* Distinguish a touch selection from a row open in the preview. */
+button[data-row-selected] {
+  background-color: color-mix(in srgb, var(--ui-text) 13%, var(--ui-canvas));
+  box-shadow: inset -3px 0 var(--ui-text);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --ui-duration: 0ms;

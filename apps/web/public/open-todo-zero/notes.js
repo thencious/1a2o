@@ -16,13 +16,13 @@ import {
 } from "./notes-list.mjs?v=6";
 import {
   folderDialog,
-  enableNoteLongPress,
   icon,
   showNoteMenu,
   showFolderMenu,
   showSortMenu,
   sortOptions,
 } from "./notes-menus.js";
+import { createRowGesture } from "./workspace-input.mjs";
 
 const $ = (id) => document.getElementById(id);
 const host = window.InboxTodoHost;
@@ -142,6 +142,7 @@ function reorder(id, targetId, after) {
 function noteGrip(row) {
   const grip = document.createElement("span");
   grip.className = "note-grip";
+  grip.dataset.rowControl = "";
   grip.setAttribute("aria-hidden", "true");
   grip.onclick = (event) => event.stopPropagation();
   grip.oncontextmenu = (event) => event.preventDefault();
@@ -262,11 +263,15 @@ function noteMenu(anchor, ids) {
     onCreate: () => editFolder(null, ids),
   });
 }
-enableNoteLongPress($("note-list"), (id) => {
+const noteGesture = createRowGesture();
+function toggleTouchNote(id) {
+  selection = selecting
+    ? selectNotes(selection, visibleIds, id, { ctrlKey: true })
+    : { ids: new Set([id]), anchor: id };
+  if (!selection.ids.size) return cancelSelection();
   selecting = true;
-  selection = { ids: new Set([id]), anchor: id };
   markSelection();
-});
+}
 $("move-selected").onclick = () => noteMenu($("move-selected"), selectedIds());
 function cancelSelection() {
   selecting = false;
@@ -279,6 +284,7 @@ function markSelection() {
   for (const row of $("note-list").querySelectorAll(".note-row")) {
     const active = selection.ids.has(row.dataset.noteId);
     row.classList.toggle("selected", active);
+    row.toggleAttribute("data-row-selected", selecting && active);
     row.setAttribute("aria-pressed", String(active));
   }
 }
@@ -482,6 +488,7 @@ function noteRow(note, items) {
   button.className = `note-row${marked ? " selected" : ""}`;
   button.dataset.noteId = note.id;
   button.setAttribute("aria-pressed", String(marked));
+  button.toggleAttribute("data-row-selected", selecting && marked);
   button.draggable = manual && !matchMedia("(hover: none)").matches;
   if (manual) button.append(noteGrip(button));
   const title = document.createElement("strong");
@@ -531,20 +538,23 @@ function noteRow(note, items) {
   heading.className = "note-heading";
   heading.append(title, dates);
   button.append(heading, preview);
+  const toggle = () => toggleTouchNote(note.id);
+  button.ontouchstart = (event) => noteGesture.start(event, toggle);
+  button.ontouchmove = noteGesture.move;
+  button.ontouchend = noteGesture.end;
+  button.ontouchcancel = noteGesture.cancel;
   button.onclick = (event) => {
-    if (selecting || event.shiftKey || event.ctrlKey || event.metaKey) {
-      selection = selectNotes(
-        selection,
-        visibleIds,
-        note.id,
-        selecting ? { ctrlKey: true } : event,
-      );
+    if (noteGesture.click(event, selecting, toggle)) return;
+    if (selecting) return toggle();
+    if (event.shiftKey || event.ctrlKey || event.metaKey) {
+      selection = selectNotes(selection, visibleIds, note.id, event);
       markSelection();
       return;
     }
     open(note.id);
   };
   button.oncontextmenu = (event) => {
+    if (noteGesture.context(event)) return;
     event.preventDefault();
     const ids = selectedIds();
     if (!ids.has(note.id)) {
@@ -635,7 +645,7 @@ function selectNote(note) {
 function open(id, show = true) {
   const note = notes.find((item) => item.id === id && !item.recoveredFrom);
   selectNote(note);
-  showEditor(show);
+  showEditor(show && Boolean(note));
   render();
   loading = true;
   editor.setMarkdown(note?.notes.trim() ? noteDocument(note.notes) : "# ");

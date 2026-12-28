@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { cleanup, fireEvent, render, act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useTouchThreadSelection } from "./useTouchThreadSelection";
+import { useRowSelectionGesture } from "./useRowSelectionGesture";
 
 (globalThis as { React?: typeof React }).React = React;
 afterEach(() => {
@@ -16,7 +16,7 @@ function setup() {
     toggled = vi.fn(),
     checkbox = vi.fn();
   function List() {
-    const bind = useTouchThreadSelection();
+    const bind = useRowSelectionGesture();
     const [selecting, setSelecting] = useState(false);
     return (
       <>
@@ -53,7 +53,7 @@ function setup() {
   const hold = () => act(() => vi.advanceTimersByTime(500));
   return { view, start, end, hold, opened, toggled, checkbox };
 }
-describe("touch mail selection", () => {
+describe("shared touch selection", () => {
   it("selects once on hold, toggles other rows on tap and leaves controls alone", () => {
     const { view, start, end, hold, toggled, checkbox, opened } = setup();
     start("one");

@@ -1,5 +1,8 @@
 (() => {
   const frame = document.getElementById("workspace");
+  const agents = document.getElementById("offline-agents");
+  if (agents && navigator.userAgent.includes("1a2o-PhoneAgents/1"))
+    agents.hidden = false;
   const tabs = ["tasks", "notes"];
   function openWorkspace(name) {
     for (const tab of tabs)

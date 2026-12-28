@@ -87,6 +87,37 @@ export function isActionGroup(group: string): group is ActionGroup {
 export const actions = new Map<string, string>(
   Object.values(actionGroups).flatMap((group) => Object.entries(group)),
 );
+// Only occasional requests that need planning, synthesis or structured writing.
+// Keep high-volume work (including the batches behind reports) on its usual route.
+type TextAction = {
+  [Group in Exclude<ActionGroup, "Voice">]: keyof (typeof actionGroups)[Group];
+}[Exclude<ActionGroup, "Voice">];
+export const preferConnectedModel = new Set<string>([
+  "Prompt to rules",
+  "Prompt to split",
+  "AI slash command",
+  "Messages /draft reply",
+  "Messages /add contact extraction",
+  "Messages /invite meeting extraction",
+  "MCP Agent",
+  "Todo deadline and work estimate",
+  "Note to task summary and deadline",
+  "Calendar availability analysis",
+  "Draft reply",
+  "Draft follow-up",
+  "Writing Style Analysis",
+  "Meeting Briefing",
+  "Summarize meeting",
+  "Draft meeting follow-up",
+  "Persona Analysis",
+  "email-report-actionable-recommendations",
+  "email-report-email-behavior",
+  "email-report-executive-summary",
+  "email-report-label-analysis",
+  "email-report-response-patterns",
+  "email-report-user-persona",
+] satisfies TextAction[]);
+
 export const isVoiceAction = (action: string) =>
   Object.hasOwn(actionGroups.Voice, action);
 export type VoiceRoute = {
@@ -94,6 +125,7 @@ export type VoiceRoute = {
   model: string;
 };
 export type TextActionRoute =
-  | { provider: "free" | "agents" }
-  | { provider: "openrouter" | "chatgpt"; model: string };
+  | { provider: "free" | "agents" | "codex" }
+  | { provider: "openrouter"; model: string }
+  | { provider: "chatgpt"; model: string };
 export type ActionRoute = TextActionRoute | VoiceRoute | { provider: "off" };

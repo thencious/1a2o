@@ -71,7 +71,7 @@ div.toolbar {
   }
 }
 
-@container mail-search (width < 160px) {
+@container mail-search (width < 192px) {
   .search input::placeholder {
     color: transparent;
   }
@@ -81,6 +81,29 @@ div.toolbar {
     left: 0.5rem;
     display: block;
     pointer-events: none;
+  }
+}
+
+.closeSearch {
+  display: none;
+}
+
+/* Keep a way back to the toolbar even when Android hides its keyboard
+   without blurring the input. */
+@media (width < 540px) {
+  .toolbar:has(.search:focus-within) > button:not(.compose),
+  .searchGroup:has(.search:focus-within) .accountButton,
+  .search:focus-within form > svg {
+    display: none;
+  }
+
+  .search:focus-within .closeSearch {
+    display: grid;
+    flex: none;
+    width: 2.5rem;
+    height: 100%;
+    margin-inline: -0.375rem -0.25rem;
+    place-items: center;
   }
 }
 

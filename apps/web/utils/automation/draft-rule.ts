@@ -19,14 +19,12 @@ import { draftInstructions } from "./draft-instructions";
 import { ruleCompletion } from "./rule-completion";
 import {
   canonicalBinding,
-  domainNames,
   newAction,
   ruleAction,
   triggerDomain,
   triggerProblem,
   triggersAgentLoop,
   workflowSchema,
-  type Domain,
   type Workflow,
 } from "./workspace";
 
@@ -102,13 +100,24 @@ const proposedAction = ruleAction
   })
   .strip();
 const fields = workflowSchema.shape;
+// Only a bare event may inherit the primary filters. An explicit filter
+// group (or any unknown condition) must pass the full workflow validator.
+const sharedEvent = z.strictObject({ trigger: fields.trigger });
 const proposal = z.object({
   condition: z.never().optional(),
   conditions: z.never().optional(),
   name: fields.name,
   trigger: fields.trigger,
   cooldownMs: fields.cooldownMs,
-  orTriggers: fields.orTriggers,
+  orTriggers: z.preprocess(
+    (value) =>
+      Array.isArray(value)
+        ? value.map(
+            (event) => sharedEvent.safeParse(event).data?.trigger ?? event,
+          )
+        : value,
+    fields.orTriggers,
+  ),
   command: fields.command,
   arguments: fields.arguments,
   schedule: timerSpec.omit({ id: true, name: true }).optional(),
@@ -125,25 +134,29 @@ const proposal = z.object({
 
 export async function draftWorkspaceRule(
   userId: string,
-  domain: Domain,
   prompt: string,
   functions: RuleFunction[] = [],
 ): Promise<EditorRule> {
   const result = await ruleCompletion(userId, {
     feature: "Prompt to rules",
-    system: draftInstructions(domain, functions),
-    input: { domain, prompt },
+    system: draftInstructions(functions),
+    input: { request: prompt },
     maxTokens: 4096,
   });
   const parsed = proposal.safeParse(normalizeContext(result));
-  if (!parsed.success || triggerDomain(parsed.data.trigger) !== domain) {
+  if (!parsed.success) {
     throw new SafeError(
-      `Describe what should happen in ${domainNames[domain]} and which action to take, then try again.`,
+      "Could not draft this automation. Describe what should start it and what should happen next.",
     );
   }
   const draft = parsed.data;
   const { trigger } = draft;
+  const domain = triggerDomain(trigger);
   const manual = manualTrigger(trigger);
+  if (!boundTrigger(trigger) && (draft.command?.trim() || draft.arguments))
+    throw new SafeError(
+      "The proposed trigger would ignore your command. Specify a hotkey or typed phrase and try again.",
+    );
   const problem = triggerProblem(draft);
   if (problem) throw new SafeError(problem);
   const groups = triggerGroups(draft);

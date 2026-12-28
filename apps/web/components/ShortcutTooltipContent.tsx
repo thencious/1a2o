@@ -23,16 +23,13 @@ export function ShortcutTooltipContent({
         return (
           <div className="flex items-center justify-between gap-6" key={id}>
             {showLabels && (
-              <span className="font-medium text-white">
-                {shortcutLabel(shortcut)}
-              </span>
+              <span className="font-medium">{shortcutLabel(shortcut)}</span>
             )}
             <div className="flex items-center gap-1">
               {getShortcutKeyLabels(id).map((key) => (
                 <Kbd
                   className="h-5 min-w-5 px-1.5 font-sans text-[11px]"
                   key={`${id}-${key}`}
-                  variant="onColor"
                 >
                   {key}
                 </Kbd>

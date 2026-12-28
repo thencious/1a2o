@@ -22,6 +22,8 @@ import { pairPhone } from "../utils/agents/phone/client.mjs";
 import { openInvite } from "../utils/agents/phone/protocol.mjs";
 import { remoteAgents, installClient } from "./backend.mjs";
 import { phoneDrafts } from "./drafts.mjs";
+import { PhoneTabs, phoneTabs } from "@/components/workspace/PhoneTabs";
+import { PhoneUpdate } from "@/components/workspace/PhoneUpdate";
 
 const reasons = {
   pairing: "Pairing with your PC…",
@@ -35,25 +37,47 @@ const reasons = {
 };
 
 function App({ initial, channel }) {
+  const tabIds = initial.tabs?.split(",");
   const [status, setStatus] = useState(
     initial.revoked ? "revoked" : initial.invite ? "pairing" : "connecting",
   );
   const [generation, setGeneration] = useState(0);
   const [error, setError] = useState("");
+  const [offer, setOffer] = useState("");
+  const [applying, setApplying] = useState(false);
   const [host] = useState(() => {
     const post = (data) => channel.postMessage(JSON.stringify(data));
     const storage = phoneDrafts(initial.drafts, post);
-    let updating = false;
+    let checking = false;
     async function checkPanel() {
-      if (!initial.panel || updating) return;
-      updating = true;
+      if (!initial.panel || checking || document.hidden) return;
+      checking = true;
+      try {
+        const next = await client.panelVersion(initial.panel);
+        setOffer(next?.id || "");
+      } catch {
+        // Keep the installed editor when the PC is unavailable.
+      } finally {
+        checking = false;
+      }
+    }
+    function updateFailed() {
+      setApplying(false);
+      setError("Couldn’t update Agents. Tap Update available to retry.");
+    }
+    async function applyPanel() {
+      setError("");
+      setApplying(true);
       try {
         const release = await client.panelUpdate(initial.panel);
-        if (release) post({ type: "panelUpdate", release });
+        if (!release) {
+          setOffer("");
+          setApplying(false);
+          return;
+        }
+        post({ type: "panelUpdate", release, apply: true });
       } catch {
-        // A connection or version change during download keeps the current UI.
-      } finally {
-        updating = false;
+        updateFailed();
       }
     }
     const client = remoteAgents({
@@ -104,6 +128,12 @@ function App({ initial, channel }) {
     }
     channel.onmessage = ({ data }) => {
       if (data === "back") back();
+      if (data === "updateFailed") updateFailed();
+      if (data === "updateStaged") {
+        setOffer("");
+        setApplying(false);
+        setError("Update ready. Reopen Agents to finish.");
+      }
       if (data === "saved") saving?.resolve();
       if (data === "storageError") {
         saving?.reject();
@@ -120,6 +150,8 @@ function App({ initial, channel }) {
     };
     return {
       storage,
+      checkPanel,
+      applyPanel,
       resume: client.resume,
       connect,
       post,
@@ -174,6 +206,11 @@ function App({ initial, channel }) {
   useEffect(() => {
     if (status === "revoked") host.revoke();
   }, [status, host]);
+  useEffect(() => {
+    if (!initial.panel || status !== "connected" || applying) return;
+    const poll = setInterval(host.checkPanel, 60_000);
+    return () => clearInterval(poll);
+  }, [initial.panel, status, applying, host]);
   const options = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -256,6 +293,20 @@ function App({ initial, channel }) {
             online: status === "connected",
             storage: host.storage,
             resume: host.resume,
+          }}
+        />
+      )}
+      {offer && status === "connected" && (
+        <PhoneUpdate id={offer} busy={applying} onApply={host.applyPanel} />
+      )}
+      {tabIds?.length > 0 && (
+        <PhoneTabs
+          active="agents"
+          tabs={phoneTabs(tabIds, {
+            pinContacts: tabIds.includes("contacts"),
+          })}
+          onSelect={(tab) => {
+            if (tab !== "agents") host.post({ type: "workspaceTab", tab });
           }}
         />
       )}

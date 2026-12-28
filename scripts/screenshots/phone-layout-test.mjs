@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { chromium } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { basics, bundle, html } from "./shared.mjs";
 import { mocks } from "./fixtures/message-mocks.mjs";
+import { touchGestures } from "../mobile/hold.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Use the installed CSS, real components and synthetic accounts. Nothing leaves the browser.
 const script = await bundle({
@@ -12,6 +14,12 @@ const documentHtml = html(
   script,
   "#root{display:flex;flex-direction:column;height:100dvh;min-height:0}",
 );
+const folder = ".context/qa/phone-interaction";
+await mkdir(folder, { recursive: true });
+if (process.argv.includes("--fixture")) {
+  await writeFile(`${folder}/messages.html`, documentHtml);
+  process.exit(0);
+}
 const browser = await chromium.launch({ channel: process.argv[2] ?? "msedge" });
 try {
   const context = await browser.newContext({
@@ -54,9 +62,31 @@ try {
   const rows = page
     .getByRole("list", { name: "Conversations" })
     .getByRole("button");
-  await button("Select multiple").tap();
-  await rows.nth(0).tap();
+  const { hold, swipe } = await touchGestures(page);
+  await rows.first().waitFor();
+  await page.screenshot({ path: `${folder}/messages.png` });
+  assert.equal(await button("Select multiple").count(), 0);
+  const tags = page.getByRole("group", { name: "Conversation tags" });
+  assert.equal(await tags.isVisible(), false);
+  await button("Show tags").tap();
+  await tags.waitFor();
+  await hold(tags.locator("[data-split-tab]").first());
+  await page.getByRole("menuitem", { name: "Focus" }).waitFor();
+  await page.keyboard.press("Escape");
+  await button("Hide tags").tap();
+  await swipe(rows.nth(1));
+  assert.equal(await button("Cancel selection").count(), 0);
+  await hold(rows.nth(0));
+  await button("Cancel selection").waitFor();
+  assert.equal(await button(/^Combine/).count(), 0);
+  assert.equal(await page.getByRole("menu").count(), 0);
+  await hold(rows.nth(1));
+  await button("Combine conversations").waitFor();
+  assert.equal(await page.getByRole("menu").count(), 0);
   await rows.nth(1).tap();
+  assert.equal(await button(/^Combine/).count(), 0);
+  await rows.nth(1).tap();
+  await page.screenshot({ path: `${folder}/combine.png` });
   await button(/^Combine/).tap();
   await dialog.waitFor();
   const sizes = [

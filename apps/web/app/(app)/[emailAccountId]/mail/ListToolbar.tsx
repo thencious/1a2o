@@ -15,12 +15,13 @@ import {
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowLeftIcon,
   ChevronDownIcon,
   ColumnsIcon,
   MailIcon,
   MailOpenIcon,
   MoreHorizontalIcon,
-  PanelLeftIcon,
+  FolderOpenIcon,
   RowsIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -63,7 +64,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAccount } from "@/providers/EmailAccountProvider";
-import { NavigationAlertDot } from "@/components/workspace/WorkspaceAlerts";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import { cn } from "@/utils";
 import styles from "./mail-toolbar.module.css";
 
@@ -92,6 +93,7 @@ export type ListToolbarProps = {
   isRefreshing?: boolean;
   /** Rendered here only when the split tabs row isn't showing to hold it. */
   selectAll?: ReactNode;
+  tagControl?: ReactNode;
   selectedCount: number;
   onArchiveSelected: () => void;
   /** Set when every selected conversation is already archived; replaces Archive. */
@@ -131,6 +133,7 @@ export const ListToolbar = memo(function ListToolbar({
   onRefresh,
   isRefreshing = false,
   selectAll,
+  tagControl,
   selectedCount,
   onArchiveSelected,
   onMoveToInboxSelected,
@@ -146,6 +149,7 @@ export const ListToolbar = memo(function ListToolbar({
 }: ListToolbarProps) {
   const LayoutIcon = layout === "split" ? ColumnsIcon : RowsIcon;
   const { state } = useSidebar();
+  const android = useAndroidApp();
   const isSidebarCollapsed = !state.includes("left-sidebar");
 
   return (
@@ -162,15 +166,15 @@ export const ListToolbar = memo(function ListToolbar({
       <button
         type="button"
         onClick={onOpenMailNav}
-        aria-label="Open navigation"
+        aria-label="Mail folders"
         className={cn(
           toolbarButton,
-          "relative w-8 justify-center px-0 lg:hidden",
+          "relative w-8 justify-center px-0",
+          !android && "lg:hidden",
           selectedCount > 0 && "max-sm:hidden",
         )}
       >
-        <PanelLeftIcon className="size-3.5" />
-        <NavigationAlertDot />
+        <FolderOpenIcon className="size-3.5" />
       </button>
       {selectAll}
 
@@ -310,6 +314,7 @@ export const ListToolbar = memo(function ListToolbar({
         </div>
       )}
 
+      {selectedCount === 0 && tagControl}
       {selectedCount === 0 && onRefresh ? (
         <Tooltip content="Refresh mail">
           <button
@@ -391,7 +396,7 @@ export const ListToolbar = memo(function ListToolbar({
                 "w-8 justify-center px-0",
               )}
             >
-              <MoreHorizontalIcon className="size-4" />
+              <MoreHorizontalIcon className="size-4 max-lg:rotate-90" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" collisionPadding={8}>
@@ -422,6 +427,7 @@ export const ListToolbar = memo(function ListToolbar({
             aria-label="Compose"
             className={cn(
               toolbarButton,
+              styles.compose,
               "w-8 justify-center border-transparent bg-action px-0 text-action-foreground hover:bg-action-hover hover:text-action-foreground",
             )}
           >
@@ -498,7 +504,24 @@ function MailSearchInput({
         <MailSearchSurface
           className={styles.search}
           active={filtersOpen}
-          searchIcon={<SearchIcon className="size-3.5 shrink-0" />}
+          searchIcon={
+            <>
+              <SearchIcon className="size-3.5 shrink-0" />
+              <button
+                type="button"
+                data-mobile-back
+                className={styles.closeSearch}
+                aria-label="Close search field"
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  inputRef.current?.blur();
+                  event.currentTarget.blur();
+                }}
+              >
+                <ArrowLeftIcon className="size-4" />
+              </button>
+            </>
+          }
           onSubmit={(event) => {
             event.preventDefault();
             commitSearch(draft);
@@ -611,6 +634,7 @@ function MailSearchInput({
             <button
               type="button"
               aria-label="Clear search"
+              onPointerDown={(event) => event.preventDefault()}
               onClick={() => onSearch("")}
               className="shrink-0 rounded p-0.5 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

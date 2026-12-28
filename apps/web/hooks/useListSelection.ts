@@ -1,50 +1,58 @@
 import { useState, type MouseEvent } from "react";
+import { useRowSelectionGesture } from "@/hooks/useRowSelectionGesture";
+
+function toggle(ids: Set<string>, id: string) {
+  const next = new Set(ids);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+function emptySelection() {
+  return { ids: new Set<string>(), selecting: false };
+}
 
 export function useListSelection() {
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
+  const [{ ids, selecting }, setSelection] = useState(emptySelection);
+  const rowGesture = useRowSelectionGesture();
 
-  function selectRow(
-    id: string,
-    focusedId: string | undefined,
-    event: { ctrlKey: boolean; metaKey: boolean },
-  ) {
-    const additive = selecting || event.ctrlKey || event.metaKey;
-    setSelectedIds((previous) => {
-      if (!additive) return new Set([id]);
-      const next = new Set(
-        selecting || previous.size || !focusedId ? previous : [focusedId],
-      );
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  function toggleTouch(id: string) {
+    setSelection((previous) => {
+      // A desktop preview isn't part of a fresh long-press selection.
+      const ids = previous.selecting ? toggle(previous.ids, id) : new Set([id]);
+      return { ids, selecting: ids.size > 0 };
     });
   }
 
-  function selectContextRow(id: string) {
-    setSelectedIds((previous) => (previous.has(id) ? previous : new Set([id])));
-  }
   return {
-    selectedIds,
+    selectedIds: ids,
     selecting,
-    toggleSelectionMode() {
-      setSelecting((active) => !active);
-      setSelectedIds(new Set());
-    },
     rowProps(id: string, focusedId: string | undefined, open: () => void) {
       return {
+        ...rowGesture(
+          () => toggleTouch(id),
+          selecting,
+          () => {
+            if (!ids.has(id))
+              setSelection({ ids: new Set([id]), selecting: false });
+          },
+        ),
         "aria-current": id === focusedId || undefined,
-        "aria-pressed": selectedIds.has(id),
+        "aria-pressed": ids.has(id),
+        "data-row-selected": selecting && ids.has(id) ? "" : undefined,
         onClick(event: MouseEvent<HTMLButtonElement>) {
-          selectRow(id, focusedId, event);
-          if (!selecting) open();
+          if (selecting) return toggleTouch(id);
+          const additive = event.ctrlKey || event.metaKey;
+          const previous = ids.size || !focusedId ? ids : new Set([focusedId]);
+          setSelection({
+            ids: additive ? toggle(previous, id) : new Set([id]),
+            selecting: false,
+          });
+          open();
         },
-        onContextMenu: () => selectContextRow(id),
       };
     },
     clearSelection() {
-      setSelecting(false);
-      setSelectedIds(new Set());
+      setSelection(emptySelection());
     },
   };
 }

@@ -41,7 +41,7 @@ Use the role of a color at the call site. Tailwind uses HSL channels so opacity 
 
 The root uses the resolved theme. Mail account and conversation boundaries recompute the surface colors from the owning account or network. Keep the corresponding foreground and background together, including in Home. Provider label colors, event hues, agent portraits, presence rings and sender-authored content have their own meaning.
 
-Dialogs, menus and popovers share the workspace background in both themes. `bg-popover` and `--ui-popup` resolve to that background. Borders and shadows separate floating windows from the page. Use `Card` for brighter sections inside a window, as in Settings and the rule editor.
+Dialogs, menus, tooltips and popovers share the workspace background in both themes. `bg-popover` and `--ui-popup` resolve to that background. Tooltip labels inherit the popup foreground and shortcut keys use `Kbd`. Borders and shadows separate floating windows from the page. Use `Card` for brighter sections inside a window, as in Settings and the rule editor.
 
 A closed picker is an input. Use `<Button variant="field">` or `ui-field` on its trigger. Compact custom controls that handle their own spacing can use `bg-field` or `--ui-field`. The open list uses the menu background.
 
@@ -49,7 +49,23 @@ The light workspace uses a soft grey canvas with brighter cards and writing area
 
 The terminal needs concrete RGB values. [AgentAvatar](../apps/web/app/%28app%29/%5BemailAccountId%5D/agents/AgentAvatar.tsx) pairs each dark surface with a light shade matched in OKLab for the picker, Chat and CLI. Apply theme changes in place to retain terminal scrollback, text selections and drafts. [workspace-theme.js](../apps/web/public/open-todo-zero/workspace-theme.js) follows the host theme inside retained editor documents. Increment the [manifest version](../apps/web/public/open-todo-zero/offline-assets.json) when changing cached styles and rebuild the Markdown bundle after editing its source.
 
+## Desktop and phone input
+
+Keep the feature component, data and commands shared. [useMobileWorkspace](../apps/web/hooks/useMobileWorkspace.ts) chooses the compact layout for Android and narrow windows. [PhoneTabs](../apps/web/components/workspace/PhoneTabs.tsx) reads the desktop tab registry and order, including when the paired Agents editor renders the dock. [useTagBar](../apps/web/components/workspace/useTagBar.tsx) controls visibility independently of Mail and Messages filters.
+
+| Desktop interaction | Touch interaction | Shared implementation |
+| --- | --- | --- |
+| Click a row | Tap the row | Use the existing open handler |
+| Ctrl-click or Cmd-click a selectable row | Hold to start selection, then tap or hold to toggle | [useRowSelectionGesture](../apps/web/hooks/useRowSelectionGesture.ts) and [useListSelection](../apps/web/hooks/useListSelection.ts) |
+| Right-click | Hold for the context menu | [ContextMenuTrigger](../apps/web/components/ui/context-menu.tsx). On selectable rows, selection takes precedence and the toolbar shows applicable actions |
+| Drag a tab or tag | Hold and choose a direction | [MoveMenuItems](../apps/web/components/workspace/MoveMenuItems.tsx) uses the same order and save handler |
+| Escape | Android Back | [handlePhoneBack](../apps/web/components/workspace/phone-back.ts) calls the active pane's dismissal control |
+
+[workspace-input.mjs](../apps/web/public/open-todo-zero/workspace-input.mjs) owns the hold timer, movement threshold, cancellation and suppression of the click generated on release. The React hook and Notes both use it. Keep controls, text editing and drag grips outside row gestures. Mark custom controls with `data-row-control`. Add editor dependencies to the [offline manifest](../apps/web/public/open-todo-zero/offline-assets.json) before their consumers and increment its version when files change.
+
 ## Visual checks
+
+Run `node scripts/mobile/workspace-browser-test.mjs`, `node scripts/screenshots/phone-layout-test.mjs` and `node scripts/mobile/notes-browser-test.mjs` to check the dock, touch selection and the live and cached Notes editor with synthetic data.
 
 After building the app, run `node scripts/screenshots/home-browser-test.mjs chrome --themes` from the repository root. It uses synthetic data, switches between light and dark while a draft is open, checks text contrast on representative surfaces and saves pairs of screenshots in `.context/qa/home`. Inspect the screenshots, including terminal and conversation text, selected rows and form fields. Run `node scripts/editor/list-spacing-browser-test.mjs` when changing editor geometry.
 

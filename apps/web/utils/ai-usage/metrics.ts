@@ -6,6 +6,7 @@ export const typeNames: Record<UsageType, string> = {
   openrouter: "OpenRouter · model",
   chatgpt: "ChatGPT",
   agents: "Agents",
+  codex: "Codex",
   "openai-audio": "OpenAI voice",
   "groq-audio": "Groq voice",
   unassigned: "OpenRouter · unassigned",

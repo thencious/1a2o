@@ -6,8 +6,9 @@ import { resolve } from "node:path";
 // The status and context readers run without provider credentials. They
 // inspect the authorized local daemon without attaching to a terminal.
 export function readAgentProbe<T>(
-  script: "attention_probe.py" | "context_probe.py",
+  script: "attention_probe.py" | "context_probe.py" | "action_bridge.py",
   input: unknown,
+  timeoutMs = 45_000,
 ) {
   const root = localWorkspaceRoot();
   const allowed = new Set([
@@ -23,6 +24,7 @@ export function readAgentProbe<T>(
     "programfiles",
     "programfiles(x86)",
     "comspec",
+    "codex_home",
     "local_agents_timer_root",
     "local_agents_codex_path",
   ]);
@@ -45,7 +47,7 @@ export function readAgentProbe<T>(
     const timer = setTimeout(() => {
       child.kill();
       reject(new Error("Agent lookup timed out"));
-    }, 45_000);
+    }, timeoutMs);
     child.stdout.on("data", (chunk) => {
       output += chunk;
     });

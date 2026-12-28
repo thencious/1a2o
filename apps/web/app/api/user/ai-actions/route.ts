@@ -11,7 +11,8 @@ import {
 } from "@/utils/ai-routing/catalog";
 import { readActionRoute, saveActionRoutes } from "@/utils/ai-routing/store";
 import prisma from "@/utils/prisma";
-import { textActionRoute } from "@/utils/ai-routing/text-route";
+import { canUseLocalAgents, connectedCodex } from "@/utils/ai-routing/codex";
+import { textRoutes } from "@/utils/ai-routing/text-route";
 import { voiceActionRoute } from "@/utils/voice/runtime";
 import {
   DEFAULT_OPENAI_STT_MODEL,
@@ -25,7 +26,8 @@ const model = z
   .max(180)
   .regex(/^[a-zA-Z0-9][\w.:/-]*$/);
 const route = z.union([
-  z.object({ provider: z.enum(["off", "free", "agents"]) }),
+  z.null(),
+  z.object({ provider: z.enum(["off", "free", "agents", "codex"]) }),
   z.object({
     provider: z.enum(["openrouter", "chatgpt", "openai-audio", "groq-audio"]),
     model,
@@ -61,23 +63,26 @@ export const GET = withAuth("ai-actions/get", async (req) => {
     where: { id: userId },
     select: { aiApiKey: true, aiProvider: true, aiModel: true },
   });
+  const routing = textRoutes(userId);
   const rows = await Promise.all(
-    [...actions.keys()].map(
-      async (key) =>
-        [
+    [...actions.keys()].map(async (key) => {
+      if (isVoiceAction(key))
+        return {
           key,
-          isVoiceAction(key)
-            ? await voiceActionRoute(userId, key, userAi)
-            : await textActionRoute(userId, key),
-        ] as const,
-    ),
+          route: await voiceActionRoute(userId, key, userAi),
+          explicit: false,
+        };
+      return { key, ...(await routing.resolve(key)) };
+    }),
   );
   return NextResponse.json(
     {
-      routes: Object.fromEntries(rows.filter(([, value]) => value)),
-      agents:
-        process.env.LOCAL_AGENTS_ENABLED === "true" &&
-        process.env.LOCAL_AGENTS_OWNER_ID === userId,
+      routes: Object.fromEntries(
+        rows.filter((row) => row.route).map((row) => [row.key, row.route]),
+      ),
+      overrides: rows.filter((row) => row.explicit).map((row) => row.key),
+      agents: canUseLocalAgents(userId),
+      codex: await routing.codex(),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
@@ -97,6 +102,18 @@ export const POST = withAuth("ai-actions/save", async (req) => {
       : Object.keys(actionGroups[input.section]);
 
   const userId = req.auth.userId;
+  if (route === null) {
+    if (selected.some(isVoiceAction))
+      return NextResponse.json(
+        { error: "Choose an audio provider." },
+        { status: 400 },
+      );
+    await saveActionRoutes(
+      userId,
+      Object.fromEntries(selected.map((key) => [key, null])),
+    );
+    return NextResponse.json({ restored: selected });
+  }
   const audio =
     route.provider === "off" ||
     route.provider === "openai-audio" ||
@@ -116,11 +133,12 @@ export const POST = withAuth("ai-actions/save", async (req) => {
       { error: "Choose a provider that supports this action." },
       { status: 400 },
     );
-  if (
-    route.provider === "agents" &&
-    (process.env.LOCAL_AGENTS_ENABLED !== "true" ||
-      process.env.LOCAL_AGENTS_OWNER_ID !== userId)
-  )
+  if (route.provider === "codex" && !(await connectedCodex(userId)))
+    return NextResponse.json(
+      { error: "Sign in to Codex with ChatGPT first." },
+      { status: 400 },
+    );
+  if (route.provider === "agents" && !canUseLocalAgents(userId))
     return NextResponse.json(
       { error: "Agents is unavailable on this installation." },
       { status: 400 },

@@ -5,10 +5,16 @@ import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
 import { useDesktopUpdateStatus } from "@/hooks/useDesktopUpdateStatus";
 import { LocalBuildProgress } from "@/components/LocalBuildProgress";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 
 const DESKTOP_UPDATE_TOAST_ID = "desktop-app-update";
 
 export function DesktopUpdateToast() {
+  const android = useAndroidApp();
+  return android ? null : <DesktopProgress />;
+}
+
+function DesktopProgress() {
   const status = useDesktopUpdateStatus();
   const current = useRef(status);
   const dismissedVersion = useRef<string | null>(null);

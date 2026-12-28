@@ -10,6 +10,7 @@ export const colors: Record<UsageType, string> = {
   openrouter: "#bc92fa",
   chatgpt: "#44c9a0",
   agents: "#f2ae59",
+  codex: "#9bbaea",
   "openai-audio": "#f383a8",
   "groq-audio": "#5ecad4",
   unassigned: "#969da9",

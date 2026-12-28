@@ -7,6 +7,7 @@ import { workflowValue } from "./rule-editor";
 import {
   actionNames,
   matchesEvent,
+  automationDomains,
   domains,
   triggerDomain,
   triggerKeys,
@@ -53,7 +54,6 @@ it("keeps separate scopes for linked content and source history when creating a 
   });
   const draft = await draftWorkspaceRule(
     "sample",
-    "messages",
     "/check reads 12 lines and the most recent 3 invoice emails and 2 notes for that sender.",
   );
   expect(
@@ -71,7 +71,6 @@ it("saves a requested interval on the trigger without an extra timer step", asyn
   });
   const draft = await draftWorkspaceRule(
     "sample",
-    "messages",
     "Label messages containing quote, with a five minute cooldown.",
   );
   expect(workflowSchema.parse(draft)).toMatchObject({
@@ -99,7 +98,6 @@ it("keeps independent group choices and links on individual AI-proposed actions"
   });
   const draft = await draftWorkspaceRule(
     "sample",
-    "messages",
     'For "booked" messages, use Arriving in group Travel status, add non-exclusive Hotel and display Itinerary if the second step ran.',
   );
   expect(draft.exclusiveGroup).toBeUndefined();
@@ -118,7 +116,6 @@ it("keeps an unchecked label group distinct from a sole-label request", async ()
     });
     const draft = await draftWorkspaceRule(
       "sample",
-      "messages",
       "Apply the selected label for the supplied group.",
     );
     expect(workflowSchema.parse(draft).actions[0]).toMatchObject({
@@ -141,7 +138,6 @@ it("carries a named group through a draft without letting a model choose hidden 
   });
   const draft = await draftWorkspaceRule(
     "sample",
-    "messages",
     'Label messages containing "ship now" as Rush in the exclusive group "Dispatch priority".',
   );
   expect(draft.exclusiveGroup).toBeUndefined();
@@ -151,17 +147,16 @@ it("carries a named group through a draft without letting a model choose hidden 
 });
 
 it.each(
-  domains,
-)("uses the selected %s triggers and the shared action catalog", async (domain) => {
-  const keys = triggerKeys.filter((key) => triggerDomain(key) === domain);
-  const trigger = keys[0];
+  automationDomains,
+)("lets the model choose %s from the full trigger catalog in one call", async (domain) => {
+  const trigger = triggerKeys.find((key) => triggerDomain(key) === domain)!;
   answer({
     name: "Save to Notes",
     trigger,
     actions: [{ kind: "notes.create" }],
   });
   const prompt = "Keep this in my notes";
-  const draft = await draftWorkspaceRule("u1", domain, prompt);
+  const draft = await draftWorkspaceRule("u1", prompt);
   expect(workflowSchema.parse(draft)).toMatchObject({
     trigger,
     name: "Save to Notes",
@@ -175,9 +170,9 @@ it.each(
     "Prompt to rules",
   );
   const { messages } = JSON.parse(String(init.body));
-  expect(JSON.parse(messages[1].content)).toEqual({ domain, prompt });
+  expect(JSON.parse(messages[1].content)).toEqual({ request: prompt });
   expect(messages[0].content).toContain(JSON.stringify(actionNames));
-  for (const key of keys) expect(messages[0].content).toContain(key);
+  for (const key of triggerKeys) expect(messages[0].content).toContain(key);
 });
 
 it.each([
@@ -198,7 +193,6 @@ it.each([
   });
   const draft = await draftWorkspaceRule(
     "u",
-    domain,
     "Label quote requests Sales and make a task.",
   );
   expect(workflowValue(draft)).toMatchObject({
@@ -221,7 +215,6 @@ it("drafts two editable steps for timed actions and preserves subsequent filters
   });
   const policy = await draftWorkspaceRule(
     "u",
-    "tasks",
     "Remind me twenty minutes before deadlines",
   );
   expect(policy.setup?.actions[0].timer).toMatchObject({
@@ -238,7 +231,6 @@ it("drafts two editable steps for timed actions and preserves subsequent filters
   });
   const draft = await draftWorkspaceRule(
     "u",
-    "tasks",
     "Prepare a note an hour before a report is due",
   );
   expect(draft.setup?.actions[0].timer).toMatchObject({
@@ -259,9 +251,10 @@ it("keeps typed triggers and normalizes hotkeys for the conflict checker", async
     arguments: true,
     actions: [{ kind: "notes.create" }],
   });
-  expect(
-    await draftWorkspaceRule("u", "messages", "Save /log to notes"),
-  ).toMatchObject({ command: "/log", arguments: true });
+  expect(await draftWorkspaceRule("u", "Save /log to notes")).toMatchObject({
+    command: "/log",
+    arguments: true,
+  });
   answer({
     name: "Save",
     trigger: "notes.hotkey",
@@ -269,7 +262,7 @@ it("keeps typed triggers and normalizes hotkeys for the conflict checker", async
     actions: [{ kind: "tasks.create" }],
   });
   expect(
-    await draftWorkspaceRule("u", "notes", "Create a task with Ctrl+Alt+Y"),
+    await draftWorkspaceRule("u", "Create a task with Ctrl+Alt+Y"),
   ).toMatchObject({ command: "Ctrl+Alt+Y" });
 });
 
@@ -299,7 +292,6 @@ it("creates a fresh draft without accepting approvals, targets or invented addre
   });
   const draft = await draftWorkspaceRule(
     "u",
-    "notes",
     "Send to test@example.com and ask an agent to summarize",
   );
   expect(draft.id).not.toBe("existing");
@@ -323,7 +315,22 @@ it("creates a fresh draft without accepting approvals, targets or invented addre
 });
 
 it.each([
-  { trigger: "notes.created", actions: [{ kind: "tasks.create" }] },
+  {
+    trigger: "agents.run",
+    command: "Alt+Shift+J",
+    actions: [{ kind: "notes.create" }],
+  },
+  {
+    trigger: "notes.changed",
+    command: "/log",
+    actions: [{ kind: "notes.create" }],
+  },
+  { trigger: "unknown.created", actions: [{ kind: "tasks.create" }] },
+  {
+    trigger: "notes.created",
+    orTriggers: ["agents.waiting"],
+    actions: [{ kind: "tasks.create" }],
+  },
   { trigger: "agents.waiting", actions: [{ kind: "invented" }] },
   { trigger: "agents.completed", actions: [{ kind: "agents.send" }] },
   {
@@ -332,9 +339,9 @@ it.each([
     actions: [{ kind: "tasks.create" }],
   },
   { unsupported: true },
-])("rejects invalid, wrong-tab or looping proposals", async (result) => {
+])("rejects invalid, mixed-source or looping proposals", async (result) => {
   answer({ name: "Bad proposal", ...result });
-  await expect(draftWorkspaceRule("u", "agents", "test")).rejects.toThrow();
+  await expect(draftWorkspaceRule("u", "test")).rejects.toThrow();
 });
 
 it("drafts a lookup followed by an editable result, sanitizing model-generated parameters", async () => {
@@ -376,12 +383,9 @@ it("drafts a lookup followed by an editable result, sanitizing model-generated p
     ],
   };
   answer(proposal);
-  const draft = await draftWorkspaceRule(
-    "u",
-    "messages",
-    "Find a contact by name",
-    [lookup],
-  );
+  const draft = await draftWorkspaceRule("u", "Find a contact by name", [
+    lookup,
+  ]);
   expect(draft.actions[0]).toMatchObject({
     approved: false,
     operation: { name: "contacts.search" },
@@ -397,9 +401,9 @@ it("drafts a lookup followed by an editable result, sanitizing model-generated p
   draft.actions[0].approved = true;
   expect(workflowSchema.parse(draft).actions).toHaveLength(2);
   answer(proposal);
-  await expect(
-    draftWorkspaceRule("u", "messages", "Lookup", []),
-  ).rejects.toThrow(/unavailable/);
+  await expect(draftWorkspaceRule("u", "Lookup", [])).rejects.toThrow(
+    /unavailable/,
+  );
 });
 
 it("distinguishes a provider cutoff from a bad rule description without retrying or accepting partial actions", async () => {
@@ -419,7 +423,7 @@ it("distinguishes a provider cutoff from a bad rule description without retrying
       ],
     }),
   );
-  await expect(draftWorkspaceRule("u", "notes", "Make a task")).rejects.toThrow(
+  await expect(draftWorkspaceRule("u", "Make a task")).rejects.toThrow(
     /length limit/,
   );
   expect(complete).toHaveBeenCalledTimes(1);
@@ -428,12 +432,12 @@ it("handles invalid responses and connection failures without retrying on its ow
   complete
     .mockResolvedValueOnce(new Response("not JSON"))
     .mockRejectedValueOnce(new Error("Network error"));
-  await expect(
-    draftWorkspaceRule("u", "contacts", "Add followups"),
-  ).rejects.toThrow(/Contacts/);
-  await expect(
-    draftWorkspaceRule("u", "contacts", "Add followups"),
-  ).rejects.toThrow(/AI settings/);
+  await expect(draftWorkspaceRule("u", "Add followups")).rejects.toThrow(
+    /automation/i,
+  );
+  await expect(draftWorkspaceRule("u", "Add followups")).rejects.toThrow(
+    /AI settings/,
+  );
   expect(complete).toHaveBeenCalledTimes(2);
 });
 
@@ -452,7 +456,6 @@ it("keeps a sent email proposal scoped to one inbox or all inboxes", async () =>
     });
     const draft = await draftWorkspaceRule(
       "user",
-      "mail",
       scoped
         ? "Follow up after I send a quote in this inbox"
         : "Follow up after I send a quote from any inbox",
@@ -500,7 +503,6 @@ it("keeps each alternative in a mailbox proposal incoming by default without add
   });
   const draft = await draftWorkspaceRule(
     "user",
-    "mail",
     "Label incoming receipts, or invoices that were not canceled",
   );
   const saved = workflowSchema.parse({ ...draft, mailboxId: "work" });
@@ -522,28 +524,106 @@ it("keeps each alternative in a mailbox proposal incoming by default without add
     ).toBe(title === "receipt");
   }
 });
-it("carries alternative events through a proposal and rejects a cross-tab event", async () => {
+it("shares filters across alternative events without accepting mixed sources", async () => {
   const proposal = {
     name: "Log",
     trigger: "notes.created",
     orTriggers: ["notes.changed"],
+    filters: [
+      { field: "title", operator: "starts", value: "draft" },
+      { field: "title", operator: "excludes", value: "old" },
+    ],
     actions: [{ kind: "tasks.create" }],
   };
   answer(proposal);
-  const draft = await draftWorkspaceRule(
-    "user",
-    "notes",
-    "When I write or edit a note, make a task",
+  const rule = workflowSchema.parse(
+    await draftWorkspaceRule(
+      "user",
+      "When I write or edit a note starting with draft, except old ones, make a task",
+    ),
   );
-  expect(
-    matchesEvent(workflowSchema.parse(draft), "notes.changed", {
-      id: "1",
-      title: "draft",
-      text: "",
-    }),
-  ).toBe(true);
+  for (const event of ["notes.created", "notes.changed"] as const) {
+    for (const [title, expected] of [
+      ["draft", true],
+      ["draft old", false],
+      ["other", false],
+    ] as const) {
+      expect(matchesEvent(rule, event, { id: "1", title, text: "" })).toBe(
+        expected,
+      );
+    }
+  }
   answer({ ...proposal, orTriggers: ["mail.received"] });
-  await expect(draftWorkspaceRule("user", "notes", "test")).rejects.toThrow();
+  await expect(draftWorkspaceRule("user", "test")).rejects.toThrow();
+});
+
+it("preserves common conditions for event-only objects and rejects malformed alternatives", async () => {
+  const proposal = {
+    name: "Calendar snapshot",
+    trigger: "calendars.created",
+    filters: [{ field: "title", operator: "starts", value: "Launch" }],
+    actions: [{ kind: "notes.create" }],
+  };
+  answer({ ...proposal, orTriggers: [{ trigger: "calendars.changed" }] });
+  const rule = workflowSchema.parse(
+    await draftWorkspaceRule("user", "Copy launch events on creation or edits"),
+  );
+  expect(rule.orTriggers).toEqual([
+    { trigger: "calendars.changed", filters: proposal.filters },
+  ]);
+  for (const event of ["calendars.created", "calendars.changed"] as const) {
+    expect(
+      matchesEvent(rule, event, { id: "1", title: "Other", text: "" }),
+    ).toBe(false);
+  }
+  answer({
+    ...proposal,
+    orTriggers: [{ trigger: "calendars.changed", conditions: [] }],
+  });
+  await expect(
+    draftWorkspaceRule("user", "Copy launch events"),
+  ).rejects.toThrow();
+});
+
+it("uses the trigger to bind a cross-tab function, even with a conflicting model-supplied domain", async () => {
+  const fn: RuleFunction = {
+    name: "workspace.copy",
+    domain: "tasks",
+    description: "Copy a note or task",
+    writes: true,
+    fields: ["source", "id"].map((key) => ({
+      key,
+      type: "string",
+      required: true,
+      default: undefined,
+      description: undefined,
+      options: undefined,
+      format: undefined,
+    })),
+  };
+  answer({
+    name: "Copy note",
+    domain: "tasks",
+    trigger: "notes.created",
+    actions: [
+      {
+        kind: "general.operation",
+        operation: { name: fn.name },
+        approved: true,
+      },
+    ],
+  });
+  const draft = await draftWorkspaceRule(
+    "owner",
+    "Copy each new note to tasks",
+    [fn],
+  );
+  expect(triggerDomain(draft.trigger)).toBe("notes");
+  expect(JSON.parse(draft.actions[0].operation!.input)).toMatchObject({
+    source: "notes",
+    id: "{itemId}",
+  });
+  expect(draft.actions[0].approved).toBe(false);
 });
 
 it("keeps generated conditions inside their event boxes and defaults every mailbox box to incoming", async () => {
@@ -561,7 +641,6 @@ it("keeps generated conditions inside their event boxes and defaults every mailb
     });
     const draft = await draftWorkspaceRule(
       "user",
-      domain,
       "Track invoices or receipts",
     );
     const saved = workflowSchema.parse({
@@ -600,12 +679,11 @@ it("keeps only real fields in generated text while allowing user supplied litera
   };
   answer(proposal);
   await expect(
-    draftWorkspaceRule("owner", "contacts", "Draft a personal greeting"),
+    draftWorkspaceRule("owner", "Draft a personal greeting"),
   ).rejects.toThrow(/fullName/);
   answer(proposal);
   const supplied = await draftWorkspaceRule(
     "owner",
-    "contacts",
     'Use the literal template "Hello {fullName}" in a draft',
   );
   expect(supplied.actions[0].text).toBe("Hello {fullName}");
@@ -618,7 +696,7 @@ it("refuses to silently drop a delayed reminder's timing", async () => {
     actions: [{ kind: "tasks.remind", minutes: 35 }],
   });
   await expect(
-    draftWorkspaceRule("owner", "tasks", "Warn me before the deadline"),
+    draftWorkspaceRule("owner", "Warn me before the deadline"),
   ).rejects.toThrow(/timing|timer|delay/i);
 });
 
@@ -629,7 +707,7 @@ it("does not accept conditions or instructions hidden inside unrecognized action
     actions: [{ kind: "tasks.create", prompt: "Summarize this note" }],
   });
   await expect(
-    draftWorkspaceRule("owner", "notes", "Summarize the note into a task"),
+    draftWorkspaceRule("owner", "Summarize the note into a task"),
   ).rejects.toThrow();
 });
 
@@ -654,7 +732,7 @@ it.each(
       },
     ],
   });
-  const draft = await draftWorkspaceRule("user", domain, "Review with context");
+  const draft = await draftWorkspaceRule("user", "Review with context");
   expect(draft).toMatchObject({
     scope: "tab",
     historyLimit: 6,
@@ -679,24 +757,18 @@ it("keeps an explicit whole thread distinct from an omitted model choice", async
     actions: [{ kind: "general.input", text: "{text}" }],
   };
   answer({ ...output, scope: "messages", historyLimit: "all" });
-  const all = await draftWorkspaceRule("user", "messages", "All");
+  const all = await draftWorkspaceRule("user", "All");
   expect(all.scope).toBe("thread");
   expect(all.historyLimit).toBeUndefined();
   answer(output);
-  const normal = await draftWorkspaceRule("user", "messages", "Current");
+  const normal = await draftWorkspaceRule("user", "Current");
   expect(normal.scope).toBeUndefined();
   answer({ ...output, scope: "item", historyLimit: 1 });
-  const single = await draftWorkspaceRule(
-    "user",
-    "messages",
-    "Only this message",
-  );
+  const single = await draftWorkspaceRule("user", "Only this message");
   expect(single.scope).toBe("item");
   expect(single.historyLimit).toBeUndefined();
   answer({ ...output, scope: "tab", historyLimit: "all" });
-  await expect(
-    draftWorkspaceRule("user", "messages", "Invalid"),
-  ).rejects.toThrow(/thread/);
+  await expect(draftWorkspaceRule("user", "Invalid")).rejects.toThrow(/thread/);
 });
 
 it("reads full history for action prompts using the same settings as the main prompt", async () => {
@@ -715,7 +787,7 @@ it("reads full history for action prompts using the same settings as the main pr
       },
     ],
   });
-  const draft = await draftWorkspaceRule("user", "messages", "Compare");
+  const draft = await draftWorkspaceRule("user", "Compare");
   expect(draft.actions[0].transform).toEqual({
     prompt: "Reconcile the comments",
     scope: "thread",
@@ -730,7 +802,6 @@ it("creates an All selection trigger and requires the user to choose and approve
   });
   const draft = await draftWorkspaceRule(
     "sample",
-    "all",
     "Add a button to send my highlighted text to someone.",
   );
   expect(draft.trigger).toBe("all.highlight");

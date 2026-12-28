@@ -6,20 +6,22 @@ import { SettingCard } from "@/components/SettingCard";
 import { useWorkflowHistory } from "@/hooks/useWorkflows";
 import { domainNames, type Domain } from "@/utils/automation/workspace";
 import { RuleList } from "./RuleList";
-import { useRuleBook } from "./useRuleBook";
+import { useRuleBook, type RuleEditorState } from "./useRuleBook";
 import { WorkflowTest } from "./WorkflowTest";
 import type { AutomationTab } from "./AutomationTabs";
 
 export function WorkflowPanel({
   domain,
   tab,
+  editor,
   onHistory,
 }: {
   domain: Domain;
   tab: AutomationTab;
+  editor: RuleEditorState;
   onHistory?: (name: string) => void;
 }) {
-  const book = useRuleBook(domain, tab);
+  const book = useRuleBook(domain, tab, editor);
   if (tab === "history") return <WorkflowHistory domain={domain} />;
   if (book.error)
     return (

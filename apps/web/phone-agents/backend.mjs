@@ -17,7 +17,7 @@ export function remoteAgents({ notify, update, dial = connectPhone }) {
       state.panels.some((p) => panels.get(p.id)?.chat_id !== p.chat_id);
     panels.clear();
     for (const p of state.panels) panels.set(p.id, p);
-    if (changed) update(root + "/metadata");
+    if (changed) update(`${root}/metadata`);
     return state;
   }
   function stop(reason) {
@@ -38,7 +38,7 @@ export function remoteAgents({ notify, update, dial = connectPhone }) {
         notify("connected", ++generation);
         if (generation > 1) {
           update(root);
-          update(root + "/metadata");
+          update(`${root}/metadata`);
         }
         break;
       case "revoked":
@@ -109,9 +109,10 @@ export function remoteAgents({ notify, update, dial = connectPhone }) {
       connection = null;
       stop(unavailable);
     },
-    async panelUpdate({ current, have }) {
-      const check = await rpc("panelRelease", { current });
-      if (!check?.id) return null;
+    panelVersion({ current }) {
+      return rpc("panelRelease", { current });
+    },
+    panelUpdate({ current, have }) {
       return rpc("panelRelease", { current, have });
     },
     drafts(thread, change) {
@@ -125,7 +126,7 @@ export function remoteAgents({ notify, update, dial = connectPhone }) {
     },
     async read(url) {
       if (url === root) return index(await rpc("state"));
-      if (url === root + "/metadata") return rpc("metadata");
+      if (url === `${root}/metadata`) return rpc("metadata");
       throw new Error("Unknown Agents resource.");
     },
     async command(input) {
@@ -141,7 +142,7 @@ export function remoteAgents({ notify, update, dial = connectPhone }) {
       });
       if (input.op === "remove") {
         panels.delete(input.id);
-        update(root + "/metadata");
+        update(`${root}/metadata`);
       }
       if (["prepare", "add", "new", "configure"].includes(input.op))
         panels.set(result.id, result);

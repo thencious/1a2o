@@ -9,6 +9,7 @@ import {
   WorkspaceRetentionOutlet,
 } from "@/components/WorkspaceRetention";
 import { SideNavWithTopNav } from "@/components/SideNavWithTopNav";
+import { workspaceRelease } from "@/utils/mobile-pairing/workspace-release";
 import { SidebarGroupsProvider } from "@/components/SidebarTabNavigation";
 import {
   SIDEBAR_GROUP_COOKIES,
@@ -140,6 +141,7 @@ export default async function AppLayout({
           <WorkspaceAlertsProvider>
             <SidebarGroupsProvider initialGroups={sidebarGroups}>
               <SideNavWithTopNav
+                release={workspaceRelease}
                 defaultOpen={!isClosed}
                 chatSidebarWidth={chatSidebarWidth}
                 sidebarWidth={sidebarWidth}

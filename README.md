@@ -141,7 +141,7 @@ Choose panels for recent mail and messages, calendar, tasks, a quick note and a 
 ### Chat
 
 - An in-app assistant with access to application data and tools across workspaces.
-- Sign in to ChatGPT or use OpenRouter. Choosing a model for Chat leaves other AI actions unchanged.
+- Sign in to ChatGPT or use OpenRouter. An enabled ChatGPT model also handles complex requests when Codex is unavailable, unless you choose a different provider for them.
 - Model and thinking-level controls beside the input, with account controls tucked away.
 - Shift+Up/Down changes thinking level; Ctrl+Shift+Up/Down changes model.
 - Attachments, contextual slash requests, and an **Open in ChatGPT** shortcut.
@@ -178,6 +178,8 @@ Desktop coding-agent sessions with live CLI output and native terminal input.
 ### Automation
 
 Open **Tools → Automation**. Choose **All** for commands, shortcuts and selection buttons that work across tabs. Choose Mail, Messages, Calendars, Tasks, Notes, Agents or Contacts to limit an automation to that tab. Choose **Add Automation** or click a row to edit it.
+
+**Create with AI** works the same from every tab. Describe what should start the automation and what it should do. For example, “When I finish a task, save its title and details in a new note” opens under **Tasks** with **Create note** as the action. Shared shortcuts and selection buttons go under **All** unless you specify a source. Review the trigger and actions before saving.
 
 **All → AI command** handles slash requests that have no matching typed trigger. The active tab gets first choice, followed by shared commands. For example, `/draft shorter` runs the draft automation. With the original settings, `/invite` prepares an invitation and `/invite another person` goes to the assistant because the invitation trigger takes no arguments. Disabling the fallback keeps unmatched slash requests in the composer.
 
@@ -265,7 +267,7 @@ In **Test**, choose a trigger and enter sample data. **Test automations** previe
 
 ### AI usage
 
-In **Tools → Usage**, choose **Calls**, **Tokens**, or **Reported cost** to compare OpenRouter Free, selected OpenRouter models, ChatGPT, Agents, and voice services. Select an AI type to filter the chart, features, models, recent requests, and saved history. The hourly view uses the selected UTC day. Seven-day and 30-day charts end on that day. Click a day to inspect it.
+In **Tools → Usage**, choose **Calls**, **Tokens**, or **Reported cost** to compare OpenRouter Free, selected OpenRouter models, ChatGPT, Codex, Agents, and voice services. Select an AI type to filter the chart, features, models, recent requests, and saved history. The hourly view uses the selected UTC day. Seven-day and 30-day charts end on that day. Click a day to inspect it.
 
 A retry counts as another request. Local blocks are listed separately. Linked Codex conversations can use several model steps per turn, and voice sessions count when they start. Current OpenRouter limits and available Codex account snapshots stay separate from historical totals.
 
@@ -283,7 +285,9 @@ Bulk unsubscribe defaults to all inboxes and all time, with a mailbox selector, 
 
 Open **Settings** from the sidebar. Use the tabs across the top to configure accounts, choose a calendar view, set the default agent editor or manage shared Tasks & Notes preferences.
 
-Under **Settings → AI actions**, choose OpenRouter Free, a specific OpenRouter model, a signed-in ChatGPT model or Agents for each supported text action. For example, keep mail classification on OpenRouter Free and use ChatGPT for message drafts. The selector beside a section heading changes the entire section, including actions hidden by search.
+**Create with AI** and occasional complex work like interpreting deadlines and preparing meeting briefs prefer a signed-in **Codex** plan, then an enabled ChatGPT model. Without either connection, the local installation uses OpenRouter Free. Codex runs in a temporary session without opening an Agents panel. Routine tagging and bulk summaries keep their usual providers.
+
+Under **Settings → AI actions**, choose a provider for one action or an entire section, including actions hidden by search. Saved choices take priority. Choose **Restore recommendation** to follow available connections again.
 
 Choosing **Agents** opens a new panel for each AI request. A multi-step action can open several panels. Voice features use separate audio services. See the [full action and provider list](docs/ai-actions.md) and track requests in [Tools → Usage](#ai-usage).
 

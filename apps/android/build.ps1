@@ -48,3 +48,16 @@ Write-Host "Installable APK: $artifact"
 $checksum = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
 "$checksum  $(Split-Path -Leaf $artifact)" | Set-Content -LiteralPath "$artifact.sha256" -Encoding ascii
 Write-Host "SHA-256: $checksum"
+if ($Personal) {
+    $output = Get-Content -Raw -LiteralPath (Join-Path $project "app/build/outputs/apk/$folder/output-metadata.json") | ConvertFrom-Json
+    $entry = $output.elements | Where-Object { $_.outputFile -eq "app-$folder.apk" }
+    if ($output.applicationId -ne 'app.oneatwoo' -or !$entry.versionCode -or !$entry.versionName) { throw 'Invalid APK metadata.' }
+    # Publish a new offer only after the signed APK, its tests and its digest are ready.
+    [ordered]@{
+        version = $entry.versionName
+        code = [int]$entry.versionCode
+        size = (Get-Item -LiteralPath $artifact).Length
+        sha256 = $checksum
+    } | ConvertTo-Json -Compress | Set-Content -LiteralPath "$artifact.json.tmp" -Encoding ascii
+    Move-Item -Force -LiteralPath "$artifact.json.tmp" -Destination "$artifact.json"
+}

@@ -31,7 +31,6 @@ export const labelColorChanges = z
 export type LabelColorChange = z.infer<typeof labelColorChanges>[number];
 
 export const draftRuleInput = z.object({
-  domain: domainSchema,
   prompt: z.string().trim().min(1).max(4000),
 });
 export type DraftRuleInput = z.infer<typeof draftRuleInput>;

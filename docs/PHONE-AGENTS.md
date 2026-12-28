@@ -60,7 +60,7 @@ node scripts/performance/measure-update.mjs
 
 Keep `.context/artifacts/1a2o-android-personal.apk` private. It contains a display-only shortcut and a public verification key. The shortcut asks the PC to display a QR and receives an empty response. It cannot read the invitation or pair the device. The Windows popup needs Python with Tk support. The standard APK omits the shortcut and personal key.
 
-The personal build checks for compatible panel updates through the paired connection. A desktop release signs the panel manifest and sends only changed web assets. Android verifies the manifest and file hashes before switching, defers switching during interaction, and retains the APK version as a fallback. Changes to native Android code, permissions or the HTML bootstrap need an APK update. The shared interface lives in `apps/web/app/(app)/[emailAccountId]/agents`. The Android entry point, transport and device integrations live in `apps/web/phone-agents`.
+The personal build checks for compatible panel updates through the paired connection. Tap **Update available** above the bottom bar to download only the changed assets. Android verifies the signed manifest and file hashes before switching. If you keep editing while the update installs, reopen Agents to finish. The editor bundled with the APK remains available as a fallback. Changes to native Android code, permissions or the HTML bootstrap need an APK update. The shared interface lives in `apps/web/app/(app)/[emailAccountId]/agents`. The Android entry point, transport and device integrations live in `apps/web/phone-agents`.
 
 ### Privacy and limits
 

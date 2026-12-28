@@ -1,10 +1,9 @@
 import { createHmac } from "node:crypto";
 import { env } from "@/env";
-import { auth } from "@/utils/auth";
+import { pairedSession } from "@/utils/mobile-pairing/paired-session";
 import { SafeError } from "@/utils/error";
-import prisma from "@/utils/prisma";
 
-// Workspace sessions may only ring the pairing window. Reading the invitation
+// For Agents, workspace sessions may only ring the pairing window. Reading the invitation
 // or managing phones requires a local, non-Android session on the owner's PC.
 export async function phoneOwnerKey(
   request: Request,
@@ -34,18 +33,7 @@ export async function phoneOwnerKey(
   )
     throw denied();
 
-  const session = await auth(request.headers);
-  const sessionId = session?.session?.id;
-  if (!sessionId || session.user.id !== userId) throw denied();
-  const phoneSession = await prisma.verificationToken.findFirst({
-    where: {
-      identifier: {
-        startsWith: `android-device:${userId}:`,
-        contains: JSON.stringify({ sessionId }).slice(1, -1),
-      },
-    },
-    select: { expires: true },
-  });
+  const phoneSession = await pairedSession(request, userId);
   if (
     mode === "desktop"
       ? !!phoneSession

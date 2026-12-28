@@ -31,6 +31,10 @@ test("section and individual updates share one store and preserve legacy choices
     await updateStoredRoutes(root, "user", { note: free });
     assert.deepEqual(await storedRoute(root, "user", "task"), bulk);
     assert.deepEqual(await storedRoute(root, "user", "note"), free);
+    await updateStoredRoutes(root, "user", { task: null });
+    assert.equal(await storedRoute(root, "user", "task"), undefined);
+    assert.deepEqual(await storedRoute(root, "user", "note"), free);
+    assert.deepEqual(await storedRoute(root, "other", "task"), free);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

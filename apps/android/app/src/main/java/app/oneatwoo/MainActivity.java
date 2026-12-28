@@ -52,7 +52,8 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     public static volatile boolean foreground;
     private static final int BACKGROUND = Color.rgb(23,23,23), TEXT = Color.rgb(229,229,229), MUTED = Color.rgb(163,163,163);
-    private static final int FILE_REQUEST = 41, DOWNLOAD_REQUEST = 42;
+    private static final int FILE_REQUEST = 41, DOWNLOAD_REQUEST = 42, AGENTS_REQUEST = 43;
+    private final AppUpdate update = new AppUpdate(this);
     private final ExecutorService network = Executors.newFixedThreadPool(2);
     private SharedPreferences preferences;
     private LinearLayout page;
@@ -277,7 +278,7 @@ public final class MainActivity extends Activity {
         web=new WebView(this);web.setBackgroundColor(BACKGROUND);content.addView(web,new FrameLayout.LayoutParams(-1,-1));
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT+" 1a2o-PhoneAgents/1");
+        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUserAgentString(settings.getUserAgentString()+" "+BuildConfig.CLIENT_USER_AGENT+" 1a2o-PhoneAgents/1"+AppUpdate.userAgent());
         settings.setSupportMultipleWindows(true);settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         workspaceCache=new WorkspaceCache(this,server,CookieManager.getInstance().getCookie(server.toString()));
@@ -287,6 +288,13 @@ public final class MainActivity extends Activity {
                 Uri target=request.getUrl();
                 if ("onea2o://agents".equals(target.toString())) {
                     if (request.isForMainFrame() && request.hasGesture() && view.getUrl()!=null && sameServer(Uri.parse(view.getUrl()))) openAgents(null);
+                    return true;
+                }
+                if ("onea2o".equals(target.getScheme()) && "update".equals(target.getHost())) {
+                    if (request.hasGesture() && request.isForMainFrame() && view.getUrl()!=null
+                            && sameServer(Uri.parse(view.getUrl())) && !localWorkspace) {
+                        update.begin(browserOrigin, target.getLastPathSegment(), network);
+                    }
                     return true;
                 }
                 if(sameServer(target))return false;
@@ -394,7 +402,22 @@ public final class MainActivity extends Activity {
     }
 
     private void openAgents(Uri link) {
-        startActivity(new Intent(this, AgentsActivity.class).setData(link));
+        Intent intent = new Intent(this, AgentsActivity.class).setData(link);
+        WebView workspace = web;
+        if (workspace == null || localWorkspace || workspace.getUrl() == null ||
+                !sameServer(Uri.parse(workspace.getUrl()))) {
+            startActivity(intent);
+            return;
+        }
+        workspace.evaluateJavascript("document.querySelector('[data-mobile-tabs]')?.dataset.mobileTabs || ''", result -> {
+            if (isFinishing() || isDestroyed() || web != workspace) return;
+            try {
+                Object tabs = new JSONTokener(result).nextValue();
+                if (tabs instanceof String && ((String) tabs).matches("[a-z,]{1,180}"))
+                    intent.putExtra("tabs", (String) tabs);
+            } catch (Exception ignored) { }
+            startActivityForResult(intent, AGENTS_REQUEST);
+        });
     }
 
     private void showMenu(View anchor) {
@@ -609,7 +632,21 @@ public final class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==DOWNLOAD_REQUEST){if(result==RESULT_OK&&data!=null&&data.getData()!=null)saveDownload(data.getData());else {downloading=false;generatedDownload=null;}return;}if(request==FILE_REQUEST&&filesCallback!=null){ArrayList<Uri> selected=new ArrayList<>();if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)selected.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)selected.add(data.getData());}filesCallback.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));filesCallback=null;}}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if (request == AppUpdate.PERMISSION_REQUEST) {
+            update.resume(network);
+            return;
+        }
+        if (request == AGENTS_REQUEST) {
+            String tab = result == RESULT_OK && data != null ? data.getStringExtra("tab") : null;
+            if (tab != null && tab.matches("[a-z]{1,25}") && web != null && web.getUrl() != null
+                    && !localWorkspace && sameServer(Uri.parse(web.getUrl()))) {
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('1a2o:tab',{detail:" +
+                        JSONObject.quote(tab) + "}))", null);
+            }
+            return;
+        }
+        if(request==DOWNLOAD_REQUEST){if(result==RESULT_OK&&data!=null&&data.getData()!=null)saveDownload(data.getData());else {downloading=false;generatedDownload=null;}return;}if(request==FILE_REQUEST&&filesCallback!=null){ArrayList<Uri> selected=new ArrayList<>();if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)selected.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)selected.add(data.getData());}filesCallback.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));filesCallback=null;}}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);if(web!=null)web.saveState(state);}
     @Override protected void onPause(){super.onPause();if(setup!=null)setup.pause();if(web!=null)web.onPause();CookieManager.getInstance().flush();}
     @Override protected void onResume(){super.onResume();foreground=true;if(setup!=null)setup.resume();else if(web!=null)web.onResume();if(preferences.getBoolean("backgroundNotifications",false)&&server!=null)NotificationService.start(this);}

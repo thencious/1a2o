@@ -99,7 +99,7 @@ export type MailSidebarProps = {
   labelSingular: string;
   /** Builds the app section links in the shared sidebar header. */
   emailAccountId: string;
-  hideToggle?: boolean;
+  foldersOnly?: boolean;
   onOpenSettings: () => void;
   onCreateLabel: (name: string) => void;
   onEditMailboxItem: (edit: MailboxItemEdit) => Promise<boolean>;
@@ -205,7 +205,7 @@ export function MailSidebar({
   categoryHeading,
   labelsHeading,
   labelSingular,
-  hideToggle,
+  foldersOnly = false,
   emailAccountId,
   onOpenSettings,
   onCreateLabel,
@@ -248,6 +248,10 @@ export function MailSidebar({
       ? `${mailPath}?accountScope=all&type=${type}`
       : hrefFor({ kind: "type", type });
   };
+  const visibleFolders = MAIL_FOLDER_ITEMS.filter(
+    (folder) =>
+      folder.type !== "trash" || (countsById.get("TRASH")?.total ?? 0) > 0,
+  );
   const [isAddingLabel, setIsAddingLabel] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const sidebarFolders = getMailSidebarFolders(folders);
@@ -283,7 +287,9 @@ export function MailSidebar({
     !activeLabelId &&
     !activeFolderId &&
     MAILBOX_ITEMS.some((item) => item.type === activeType);
-  const [showMailboxes, setShowMailboxes] = useState(isMailboxActive);
+  const [showMailboxes, setShowMailboxes] = useState(
+    isMailboxActive || foldersOnly,
+  );
   const showMailboxRows = collapsed ? isMailboxActive : showMailboxes;
 
   useEffect(() => {
@@ -319,49 +325,58 @@ export function MailSidebar({
     <aside
       className={cn(
         "flex w-[256px] shrink-0 flex-col overflow-hidden border-border border-r bg-sidebar px-2 pb-2.5",
-        hideToggle ? "pt-2" : "pt-0.5",
+        foldersOnly ? "pt-2" : "pt-0.5",
         className,
       )}
     >
-      <AppSidebarHeader collapsed={collapsed} hideToggle={hideToggle} />
+      {foldersOnly ? (
+        <div className="shrink-0 px-2.5 pt-1 pb-3 text-sm font-semibold">
+          Mail folders
+        </div>
+      ) : (
+        <>
+          <AppSidebarHeader collapsed={collapsed} />
 
-      <Button
-        variant="primaryPill"
-        size={collapsed ? "icon" : "default"}
-        asChild
-        className={
-          collapsed
-            ? "mb-2 size-8 shrink-0 self-center"
-            : "mb-3.5 w-full shrink-0 justify-start gap-2 px-4"
-        }
-      >
-        <Link
-          href={homeHref}
-          prefetch={shouldPrefetch(homeHref)}
-          onNavigate={(event: { preventDefault(): void }) => {
-            if (revealWorkspace?.(homeHref)) event.preventDefault();
-            onNavigate();
-          }}
-          aria-current={isActiveTab(homeHref) ? "page" : undefined}
-          aria-label="Home"
-        >
-          <HouseIcon className="size-4 shrink-0" />
-          {!collapsed && "Home"}
-        </Link>
-      </Button>
+          <Button
+            variant="primaryPill"
+            size={collapsed ? "icon" : "default"}
+            asChild
+            className={
+              collapsed
+                ? "mb-2 size-8 shrink-0 self-center"
+                : "mb-3.5 w-full shrink-0 justify-start gap-2 px-4"
+            }
+          >
+            <Link
+              href={homeHref}
+              prefetch={shouldPrefetch(homeHref)}
+              onNavigate={(event: { preventDefault(): void }) => {
+                if (revealWorkspace?.(homeHref)) event.preventDefault();
+                onNavigate();
+              }}
+              aria-current={isActiveTab(homeHref) ? "page" : undefined}
+              aria-label="Home"
+            >
+              <HouseIcon className="size-4 shrink-0" />
+              {!collapsed && "Home"}
+            </Link>
+          </Button>
+        </>
+      )}
 
       {/* The negative margin lets the scrollbar sit in the sidebar's own
           padding, so a platform-width bar can't crowd the unread counts. */}
       <div className="-mr-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1.5 scrollbar-thin">
-        {!unified && (
+        {(!unified || foldersOnly) && (
           <nav className="flex flex-col gap-px">
             <NavRow
               href={inboxHref}
               onNavigate={onNavigate}
               active={
                 pathname.includes("/mail") &&
-                (unified ||
-                  (!activeLabelId && !activeFolderId && activeType === "inbox"))
+                !activeLabelId &&
+                !activeFolderId &&
+                (!activeType || activeType === "inbox")
               }
               icon={<InboxIcon className="size-4 shrink-0" />}
               name="Inbox"
@@ -372,33 +387,37 @@ export function MailSidebar({
           </nav>
         )}
 
-        {!unified && (!collapsed || showMailboxRows) && (
+        {(!unified || foldersOnly) && (!collapsed || showMailboxRows) && (
           <>
-            <GroupHeading
-              collapsed={collapsed}
-              expanded={showMailboxes}
-              onToggle={() => setShowMailboxes((open) => !open)}
-            >
-              More
-            </GroupHeading>
+            {!foldersOnly && (
+              <GroupHeading
+                collapsed={collapsed}
+                expanded={showMailboxes}
+                onToggle={() => setShowMailboxes((open) => !open)}
+              >
+                More
+              </GroupHeading>
+            )}
             {showMailboxRows && (
               <nav className="flex flex-col gap-px">
-                {MAILBOX_ITEMS.map(({ name, type, countId, Icon }) => (
-                  <NavRow
-                    key={type}
-                    href={mailFolderHref(type)}
-                    onNavigate={onNavigate}
-                    active={
-                      !activeLabelId && !activeFolderId && activeType === type
-                    }
-                    icon={<Icon className="size-4 shrink-0" />}
-                    name={name}
-                    count={
-                      countId ? displayCount(countsById.get(countId)) : null
-                    }
-                    collapsed={collapsed}
-                  />
-                ))}
+                {(unified ? visibleFolders : MAILBOX_ITEMS).map(
+                  ({ name, type, countId, Icon }) => (
+                    <NavRow
+                      key={type}
+                      href={mailFolderHref(type)}
+                      onNavigate={onNavigate}
+                      active={
+                        !activeLabelId && !activeFolderId && activeType === type
+                      }
+                      icon={<Icon className="size-4 shrink-0" />}
+                      name={name}
+                      count={
+                        countId ? displayCount(countsById.get(countId)) : null
+                      }
+                      collapsed={collapsed}
+                    />
+                  ),
+                )}
               </nav>
             )}
           </>
@@ -597,177 +616,176 @@ export function MailSidebar({
             ) : null}
           </>
         ) : null}
-        <ReorderableSidebarTabs
-          items={[
-            ...navigation.manageItems.map((item) => ({
-              id: item.id,
-              name: item.name,
-              handle: (
-                <div className="relative">
-                  <NavRow
-                    key={item.href}
-                    sectionId={item.id}
-                    prefetch={shouldPrefetch(item.href)}
-                    href={
-                      item.id === "agents" && phoneAgents
-                        ? undefined
-                        : item.id === "mail" && pathname === mailPath
-                          ? inboxHref
-                          : item.href
-                    }
-                    onClick={
-                      item.id === "agents" && phoneAgents
-                        ? () => {
-                            onNavigate();
-                            window.location.assign("onea2o://agents");
-                          }
-                        : undefined
-                    }
-                    onNavigate={onNavigate}
-                    active={isActiveTab(item.href)}
-                    icon={<item.icon className="size-3.5 shrink-0" />}
-                    name={item.name}
-                    attentionDot={Boolean(
-                      attention?.counts[item.id as AttentionTab],
-                    )}
-                    count={item.count ?? null}
-                    collapsed={collapsed}
-                  />
-                  {item.id === "mail" && (
-                    <button
-                      type="button"
-                      aria-label={`${groups.mail ? "Collapse" : "Expand"} Mail folders`}
-                      data-section-toggle="mail"
-                      aria-expanded={groups.mail}
-                      onClick={() => toggleGroup("mail")}
-                      className={cn(
-                        "flex size-6 items-center justify-center rounded text-muted-foreground max-lg:size-10 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        collapsed
-                          ? "mx-auto"
-                          : "absolute right-0.5 top-1/2 -translate-y-1/2",
-                      )}
-                    >
-                      <SectionChevron expanded={groups.mail} />
-                    </button>
-                  )}
-                </div>
-              ),
-              children: item.id === "mail" && groups.mail && (
-                <nav
-                  aria-label="Mail folders"
-                  className={cn(
-                    "mt-px flex flex-col gap-px",
-                    !collapsed && "ml-3 border-l border-border/60 pl-1",
-                  )}
-                >
-                  {MAIL_FOLDER_ITEMS.filter(
-                    (folder) =>
-                      folder.type !== "trash" ||
-                      (countsById.get("TRASH")?.total ?? 0) > 0,
-                  ).map(({ name, type, countId, Icon }) => (
-                    <NavRow
-                      key={type}
-                      sectionId={`mail-${type}`}
-                      href={mailFolderHref(type)}
-                      onNavigate={onNavigate}
-                      active={
-                        pathname.includes("/mail") &&
-                        !activeLabelId &&
-                        !activeFolderId &&
-                        activeType === type
-                      }
-                      icon={<Icon className="size-3.5 shrink-0" />}
-                      name={name}
-                      count={
-                        countId
-                          ? (countsById.get(countId)?.total ?? null)
-                          : null
-                      }
-                      collapsed={collapsed}
-                    />
-                  ))}
-                  {collapsed && (
-                    <div
-                      aria-hidden="true"
-                      className="mx-auto my-2 h-px w-6 bg-border"
-                    />
-                  )}
-                </nav>
-              ),
-            })),
-            {
-              id: "tools",
-              name: "Tools",
-              handle: (
-                <GroupHeading
-                  section="tools"
-                  collapsed={collapsed}
-                  expanded={showTools}
-                  onToggle={() => toggleGroup("tools")}
-                >
-                  Tools
-                </GroupHeading>
-              ),
-              children: showTools && (
-                <nav
-                  data-section-navigation
-                  aria-label="Tools"
-                  className="flex flex-col gap-px"
-                >
-                  {navigation.moreItems.map((item) => (
+        {!foldersOnly && (
+          <ReorderableSidebarTabs
+            items={[
+              ...navigation.manageItems.map((item) => ({
+                id: item.id,
+                name: item.name,
+                handle: (
+                  <div className="relative">
                     <NavRow
                       key={item.href}
-                      href={item.href}
                       sectionId={item.id}
+                      prefetch={shouldPrefetch(item.href)}
+                      href={
+                        item.id === "agents" && phoneAgents
+                          ? undefined
+                          : item.id === "mail" && pathname === mailPath
+                            ? inboxHref
+                            : item.href
+                      }
+                      onClick={
+                        item.id === "agents" && phoneAgents
+                          ? () => {
+                              onNavigate();
+                              window.location.assign("onea2o://agents");
+                            }
+                          : undefined
+                      }
                       onNavigate={onNavigate}
                       active={isActiveTab(item.href)}
                       icon={<item.icon className="size-3.5 shrink-0" />}
                       name={item.name}
+                      attentionDot={Boolean(
+                        attention?.counts[item.id as AttentionTab],
+                      )}
                       count={item.count ?? null}
                       collapsed={collapsed}
                     />
-                  ))}
-                </nav>
-              ),
-            },
-          ]}
-        />
-      </div>
-      <nav className="flex shrink-0 flex-col gap-px pt-2">
-        {team && (
-          <NavRow
-            href={team.href}
-            onNavigate={onNavigate}
-            active={false}
-            icon={<Users2Icon className="size-4 shrink-0" />}
-            name="Discussions"
-            count={team.unreadCount}
-            emphasizeCount
-            collapsed={collapsed}
+                    {item.id === "mail" && (
+                      <button
+                        type="button"
+                        aria-label={`${groups.mail ? "Collapse" : "Expand"} Mail folders`}
+                        data-section-toggle="mail"
+                        aria-expanded={groups.mail}
+                        onClick={() => toggleGroup("mail")}
+                        className={cn(
+                          "flex size-6 items-center justify-center rounded text-muted-foreground max-lg:size-10 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          collapsed
+                            ? "mx-auto"
+                            : "absolute right-0.5 top-1/2 -translate-y-1/2",
+                        )}
+                      >
+                        <SectionChevron expanded={groups.mail} />
+                      </button>
+                    )}
+                  </div>
+                ),
+                children: item.id === "mail" && groups.mail && (
+                  <nav
+                    aria-label="Mail folders"
+                    className={cn(
+                      "mt-px flex flex-col gap-px",
+                      !collapsed && "ml-3 border-l border-border/60 pl-1",
+                    )}
+                  >
+                    {visibleFolders.map(({ name, type, countId, Icon }) => (
+                      <NavRow
+                        key={type}
+                        sectionId={`mail-${type}`}
+                        href={mailFolderHref(type)}
+                        onNavigate={onNavigate}
+                        active={
+                          pathname.includes("/mail") &&
+                          !activeLabelId &&
+                          !activeFolderId &&
+                          activeType === type
+                        }
+                        icon={<Icon className="size-3.5 shrink-0" />}
+                        name={name}
+                        count={
+                          countId
+                            ? (countsById.get(countId)?.total ?? null)
+                            : null
+                        }
+                        collapsed={collapsed}
+                      />
+                    ))}
+                    {collapsed && (
+                      <div
+                        aria-hidden="true"
+                        className="mx-auto my-2 h-px w-6 bg-border"
+                      />
+                    )}
+                  </nav>
+                ),
+              })),
+              {
+                id: "tools",
+                name: "Tools",
+                handle: (
+                  <GroupHeading
+                    section="tools"
+                    collapsed={collapsed}
+                    expanded={showTools}
+                    onToggle={() => toggleGroup("tools")}
+                  >
+                    Tools
+                  </GroupHeading>
+                ),
+                children: showTools && (
+                  <nav
+                    data-section-navigation
+                    aria-label="Tools"
+                    className="flex flex-col gap-px"
+                  >
+                    {navigation.moreItems.map((item) => (
+                      <NavRow
+                        key={item.href}
+                        href={item.href}
+                        sectionId={item.id}
+                        onNavigate={onNavigate}
+                        active={isActiveTab(item.href)}
+                        icon={<item.icon className="size-3.5 shrink-0" />}
+                        name={item.name}
+                        count={item.count ?? null}
+                        collapsed={collapsed}
+                      />
+                    ))}
+                  </nav>
+                ),
+              },
+            ]}
           />
         )}
-        <div
-          className={cn(
-            "grid grid-cols-[minmax(0,1fr)_auto] items-center",
-            collapsed && "-mx-2 [&>button:first-child]:max-w-full",
-          )}
-        >
-          <NavRow
-            onClick={onOpenSettings}
-            onNavigate={onNavigate}
-            active={pathname === "/settings"}
-            icon={<SettingsIcon className="size-4 shrink-0" />}
-            name="Settings"
-            count={null}
-            collapsed={collapsed}
-          />
-          <WorkspaceAlerts
-            placement={hideToggle ? "sheet" : collapsed ? "rail" : "sidebar"}
-            onNavigate={hideToggle ? onNavigate : undefined}
-          />
-        </div>
-      </nav>
-      {footer}
+      </div>
+      {!foldersOnly && (
+        <>
+          <nav className="flex shrink-0 flex-col gap-px pt-2">
+            {team && (
+              <NavRow
+                href={team.href}
+                onNavigate={onNavigate}
+                active={false}
+                icon={<Users2Icon className="size-4 shrink-0" />}
+                name="Discussions"
+                count={team.unreadCount}
+                emphasizeCount
+                collapsed={collapsed}
+              />
+            )}
+            <div
+              className={cn(
+                "grid grid-cols-[minmax(0,1fr)_auto] items-center",
+                collapsed && "-mx-2 [&>button:first-child]:max-w-full",
+              )}
+            >
+              <NavRow
+                onClick={onOpenSettings}
+                onNavigate={onNavigate}
+                active={pathname === "/settings"}
+                icon={<SettingsIcon className="size-4 shrink-0" />}
+                name="Settings"
+                count={null}
+                collapsed={collapsed}
+              />
+              <WorkspaceAlerts placement={collapsed ? "rail" : "sidebar"} />
+            </div>
+          </nav>
+          {footer}
+        </>
+      )}
     </aside>
   );
 }

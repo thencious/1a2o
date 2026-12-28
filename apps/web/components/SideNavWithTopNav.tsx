@@ -6,10 +6,8 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
 } from "react";
-import { PanelLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { MobileNavigation } from "@/components/workspace/MobileNavigation";
 import dynamic from "next/dynamic";
 import { useVisibleWorkspacePathname } from "@/components/WorkspaceRetention";
 import {
@@ -17,10 +15,7 @@ import {
   SidebarProvider,
   useSidebar,
 } from "@/components/ui/sidebar";
-import {
-  NavigationAlertDot,
-  WorkspaceAlerts,
-} from "@/components/workspace/WorkspaceAlerts";
+import { WorkspaceAlerts } from "@/components/workspace/WorkspaceAlerts";
 import { SideNav } from "@/components/SideNav";
 import { SidebarTabNavigation } from "@/components/SidebarTabNavigation";
 import { AttentionRuntime } from "@/components/AttentionRuntime";
@@ -29,13 +24,19 @@ import { SlashCommandRuntime } from "@/components/SlashCommandRuntime";
 import { SidebarRight } from "@/components/SidebarRight";
 import { chatSidebarWidthCss } from "@/components/chat-sidebar-width";
 import { handlePhoneBack } from "@/components/workspace/phone-back";
-import { useAndroidApp } from "@/hooks/useAndroidApp";
+import { useMobileWorkspace } from "@/hooks/useMobileWorkspace";
 import { cn } from "@/utils";
 
 const sidebarNames = ["left-sidebar", "chat-sidebar"];
 const CrispWithNoSSR = dynamic(() => import("@/components/CrispChat"));
 
-function ContentWrapper({ children }: { children: React.ReactNode }) {
+function ContentWrapper({
+  children,
+  mobile,
+}: {
+  children: React.ReactNode;
+  mobile: boolean;
+}) {
   const { state } = useSidebar();
   const pathname = useVisibleWorkspacePathname();
   const isAssistantRoute = pathname?.includes("/assistant");
@@ -52,27 +53,28 @@ function ContentWrapper({ children }: { children: React.ReactNode }) {
   const isRightSidebarOpen =
     !isAssistantRoute && state.includes("chat-sidebar");
 
-  // The padding only exists to clear the fixed MobileHeader, which neither of
-  // these routes renders â€” on mail it showed up as a blank strip above the
-  // screen's own sidebar and toolbar.
-  const noTopPadding = isAssistantRoute || isMailRoute;
+  const fullHeight = isMailRoute || isAssistantRoute || isFullHeightRoute;
 
   return (
     <div
       className={cn(
         "min-w-0 flex-1 transition-[margin-right] duration-200 ease-linear",
-        isRightSidebarOpen && "lg:mr-[--chat-sidebar-width]",
+        mobile && "min-h-0 overflow-y-auto",
+        !mobile && isRightSidebarOpen && "lg:mr-[--chat-sidebar-width]",
       )}
     >
       <SidebarInset
         className={cn(
           // clip, not hidden: hidden makes this a scroll container, which
           // stops sticky descendants from sticking to the page scroll
-          "overflow-clip bg-background pt-11 max-w-full",
-          noTopPadding && "pt-0",
-          isFullHeightRoute && "lg:pt-0",
-          (isMailRoute || isAssistantRoute || isFullHeightRoute) &&
-            "h-dvh min-h-0",
+          "max-w-full overflow-clip bg-background",
+          mobile
+            ? fullHeight
+              ? "h-full min-h-0"
+              : "min-h-full"
+            : fullHeight
+              ? "h-dvh min-h-0"
+              : "pt-11",
         )}
       >
         {children}
@@ -89,15 +91,16 @@ export function SideNavWithTopNav({
   defaultOpen,
   chatSidebarWidth,
   sidebarWidth,
+  release,
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
   chatSidebarWidth: number;
   sidebarWidth: number;
+  release: string | null;
 }) {
   const pathname = useVisibleWorkspacePathname();
-  const android = useAndroidApp();
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const { mobile, android } = useMobileWorkspace();
   // Dragging writes straight to the CSS variable the chat panel and the page
   // margin beside it both read, rather than re-rendering the app on every
   // pointer move.
@@ -137,7 +140,10 @@ export function SideNavWithTopNav({
   return (
     <SidebarProvider
       ref={frameRef}
-      className="mail-account-theme"
+      className={cn(
+        "mail-account-theme",
+        mobile && "h-dvh min-h-0 flex-col overflow-hidden",
+      )}
       style={
         {
           "--mail-hue": 0,
@@ -150,18 +156,9 @@ export function SideNavWithTopNav({
       sidebarNames={sidebarNames}
       keyboardShortcutName="left-sidebar"
     >
-      {/* Mail supplies its own sidebar and trigger for this shared state, so
-          the global navigation and its mobile header would be duplicates. */}
-      {!isMailRoute && (
-        <>
-          <MobileHeader onOpen={() => setMobileNavOpen(true)} />
-          <SideNav
-            isMobileNavOpen={mobileNavOpen}
-            onMobileNavOpenChange={setMobileNavOpen}
-          />
-        </>
-      )}
-      <ContentWrapper>{children}</ContentWrapper>
+      {!isMailRoute && !mobile && <SideNav />}
+      <ContentWrapper mobile={mobile}>{children}</ContentWrapper>
+      {mobile && <MobileNavigation release={release} />}
       <SidebarTabNavigation />
       <AttentionRuntime />
       {android && (
@@ -177,24 +174,5 @@ export function SideNavWithTopNav({
         <SidebarRight name="chat-sidebar" onResize={setChatSidebarWidth} />
       ) : null}
     </SidebarProvider>
-  );
-}
-
-function MobileHeader({ onOpen }: { onOpen: () => void }) {
-  return (
-    <header className="pointer-events-none fixed top-0 left-0 right-0 z-50 h-11 lg:hidden">
-      <div className="flex h-full items-center px-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Open navigation"
-          onClick={onOpen}
-          className="pointer-events-auto relative size-11"
-        >
-          <PanelLeft className="size-4" />
-          <NavigationAlertDot />
-        </Button>
-      </div>
-    </header>
   );
 }

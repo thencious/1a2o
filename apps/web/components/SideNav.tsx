@@ -2,15 +2,10 @@
 import { MailShellSidebar } from "@/app/(app)/[emailAccountId]/mail/MailShellSidebar";
 import { useSidebarAccount } from "@/hooks/useSidebarAccount";
 
-export function SideNav({
-  isMobileNavOpen,
-  onMobileNavOpenChange,
-}: {
-  isMobileNavOpen: boolean;
-  onMobileNavOpenChange: (open: boolean) => void;
-}) {
+function noop() {}
+
+export function SideNav() {
   const { isAllAccounts } = useSidebarAccount();
-  const close = () => onMobileNavOpenChange(false);
   return (
     <MailShellSidebar
       activeType={null}
@@ -18,9 +13,9 @@ export function SideNav({
       activeFolderId={null}
       isAllAccounts={isAllAccounts}
       onMailboxItemDeleted={async () => undefined}
-      onNavigate={close}
-      isMobileNavOpen={isMobileNavOpen}
-      onMobileNavOpenChange={onMobileNavOpenChange}
+      onNavigate={noop}
+      isMobileNavOpen={false}
+      onMobileNavOpenChange={noop}
     />
   );
 }

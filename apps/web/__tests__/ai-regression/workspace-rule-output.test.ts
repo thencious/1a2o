@@ -58,13 +58,12 @@ describe.runIf(enabled)("Live workspace rule prompts", () => {
     const user = "synthetic-owner";
     const draft = await draftWorkspaceRule(
       user,
-      "messages",
       "When I type /polish followed by text, rewrite only that text in a friendly tone and put the result back in the same editable input. Don't send anything or open any other screen.",
       functionCatalog(user, logger),
     );
     const rule = workflowSchema.parse(prepareRuleSave(draft));
     expect(rule).toMatchObject({
-      trigger: "messages.command",
+      trigger: "all.command",
       command: "/polish",
       enabled: false,
       promptReview: { state: "pending", enable: true },

@@ -11,7 +11,7 @@ export async function readActionRoute(
 }
 export async function saveActionRoutes(
   userId: string,
-  updates: Record<string, ActionRoute>,
+  updates: Record<string, ActionRoute | null>,
 ) {
   if (Object.keys(updates).some((action) => !actions.has(action)))
     throw new Error("Unknown AI action");

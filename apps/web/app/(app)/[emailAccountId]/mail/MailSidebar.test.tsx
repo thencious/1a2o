@@ -95,6 +95,17 @@ function renderSidebar(overrides: Partial<MailSidebarProps> = {}) {
 }
 
 describe("MailSidebar", () => {
+  it("keeps unified folders in the phone sheet without duplicating the bottom tabs", () => {
+    renderSidebar({ unified: true, foldersOnly: true });
+    expect(
+      screen.getByRole("link", { name: "Sent items" }).getAttribute("href"),
+    ).toBe("/account-1/mail?accountScope=all&type=sent");
+    expect(screen.getByText("Drafts")).toBeTruthy();
+    expect(screen.getByText("Archive")).toBeTruthy();
+    expect(screen.queryByText("Deleted items")).toBeNull();
+    expect(screen.queryByText("Messages")).toBeNull();
+    expect(screen.queryByText("Settings")).toBeNull();
+  });
   it.each([
     false,
     true,

@@ -39,6 +39,41 @@ const received = { mailboxId: account, direction: "Incoming" };
 const contact = { email: "robin@example.org", sender: "Robin Adams" };
 
 describe.runIf(localModelEnabled)("Create with AI", () => {
+  test.each([
+    ["all", ruleRequests.all, "all.highlight", "notes.create"],
+    [
+      "messages",
+      "When I highlight text in Messages, add a button to turn that selection into a task.",
+      "messages.highlight",
+      "tasks.create",
+    ],
+    [
+      "all",
+      "Let me press Ctrl+Alt+Y anywhere to save selected text in a new note.",
+      "all.hotkey",
+      "notes.create",
+    ],
+    [
+      "notes",
+      "When I add a new note, create a task with the same title.",
+      "notes.created",
+      "tasks.create",
+    ],
+    [
+      "tasks",
+      "When a task is completed, save its contents in a new note.",
+      "tasks.completed",
+      "notes.create",
+    ],
+  ] as const)(
+    "selects %s from the trigger for %s",
+    async (domain, request, trigger, action) => {
+      const rule = await review(domain, request);
+      expect(rule.trigger).toBe(trigger);
+      expect(rule.actions.map((step) => step.kind)).toEqual([action]);
+    },
+    100_000,
+  );
   test("makes a five-minute cooldown part of New message without scheduling a second action", async () => {
     const rule = await review(
       "messages",
@@ -53,7 +88,7 @@ describe.runIf(localModelEnabled)("Create with AI", () => {
   }, 100_000);
   test.each(
     domains,
-  )("turns the %s dialog example into an editable rule that can run", async (domain) => {
+  )("infers %s from the request and prepares an editable rule that can run", async (domain) => {
     const rule = await review(domain, ruleRequests[domain]);
     const event = (
       id: string,
@@ -325,19 +360,20 @@ describe.runIf(localModelEnabled)("Create with AI", () => {
 
   test.each([
     [
-      "messages",
+      "all",
       "/polish",
       "When I type /polish followed by text, make the text more polite and return it to the input without sending it.",
     ],
     [
       "notes",
       "/brief",
-      "When I type /brief followed by text, summarize it in one sentence and put the result back in the editor.",
+      "In Notes, when I type /brief followed by text, summarize it in one sentence and put the result back in the editor.",
     ],
   ] as const)(
     "returns the result of a %s command without sending it",
     async (domain, command, prompt) => {
       const rule = await review(domain, prompt);
+      expect(rule.trigger).toBe(`${domain}.command`);
       const match = matchTextRule(`${command} Original words`, [rule]);
       expect(match?.argument).toBe("Original words");
       expect(rule.actions).toMatchObject([{ kind: "general.input" }]);
@@ -556,7 +592,6 @@ describe.runIf(localModelEnabled)("Create with AI", () => {
 async function review(domain: Domain, prompt: string) {
   const draft = await draftWorkspaceRule(
     account,
-    domain,
     prompt,
     functionCatalog(account, logger),
   );

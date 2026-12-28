@@ -20,6 +20,7 @@ import {
   CombineToolbar,
 } from "@/components/workspace/CombineMenu";
 import { FilterTabs } from "@/components/workspace/FilterTabs";
+import { useTagBar } from "@/components/workspace/useTagBar";
 import {
   conversationRowProps,
   ConversationSummary,
@@ -93,6 +94,7 @@ export function MessagesWorkspace() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [selectedTag, setTag] = useState<string | null>(null);
   const [network, setNetwork] = useState<string | null>(null);
+  const tags = useTagBar(Boolean(network || selectedTag));
   const { data: rulesStatus } = useSWR<{
     enabled: boolean;
     working: boolean;
@@ -343,6 +345,7 @@ export function MessagesWorkspace() {
                       className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm outline-none focus:ring-0"
                     />
                   </div>
+                  {tags.control}
                   <Button
                     variant="outline"
                     size="icon"
@@ -366,7 +369,11 @@ export function MessagesWorkspace() {
                   </Button>
                 </CombineToolbar>
               </MailListToolbarSurface>
-              <div role="group" aria-label="Conversation tags">
+              <div
+                hidden={!tags.visible}
+                role="group"
+                aria-label="Conversation tags"
+              >
                 <div role="group" aria-label="Messaging apps">
                   <FilterTabs
                     splits={networkSplits}

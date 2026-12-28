@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryState } from "nuqs";
 import { PhoneSectionSelect, TabSelect } from "@/components/TabSelect";
 import { History } from "@/app/(app)/[emailAccountId]/assistant/History";
@@ -9,7 +9,9 @@ import { SettingsTab } from "@/app/(app)/[emailAccountId]/assistant/settings/Set
 import { useInfiniteMessages } from "@/hooks/useMessages";
 import { LocalRulesPanel } from "./LocalRulesPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
+import type { RuleEditorState } from "./useRuleBook";
 import {
+  triggerDomain,
   domainSchema,
   automationDomains,
   domainNames,
@@ -60,8 +62,19 @@ export function AutomationTabs({
     id,
     label: domainNames[id],
   }));
-  const selectDomain = (value: Domain) => {
-    setDomain(value === "mail" ? null : value);
+  const [draft, setDraft] = useState<RuleEditorState["draft"]>(null);
+  const selectDomain = (
+    value: Domain,
+    next: RuleEditorState["draft"] = null,
+  ) => {
+    setDraft(next);
+    if (value !== selectedDomain) setDomain(value === "mail" ? null : value);
+  };
+  const edit = (next: RuleEditorState["draft"]) => {
+    selectDomain(
+      next ? triggerDomain(next.rule.trigger) : selectedDomain,
+      next,
+    );
   };
   const selectedTab = isAutomationTab(tab) ? tab : defaultTab;
   const [historyFilter, setHistoryFilter] = useState<{
@@ -69,6 +82,7 @@ export function AutomationTabs({
     rule: string;
   }>();
   const changeTab = (value: AutomationTab) => {
+    setDraft(null);
     setHistoryFilter(undefined);
     setTab(value === defaultTab ? null : value);
   };
@@ -101,70 +115,54 @@ export function AutomationTabs({
           onSelect={selectDomain}
         />
       </div>
-      {selectedDomain === "mail" ? (
-        <MailAutomationTabs />
-      ) : (
-        <>
-          <AutomationTabNav selected={selectedTab} onSelect={changeTab} />
-          <div className="mt-4 mb-10 space-y-7" key={selectedDomain}>
-            {selectedTab === "history" &&
-              (selectedDomain === "messages" ||
-                selectedDomain === "calendars") && (
-                <LocalRulesPanel
-                  domain={selectedDomain}
-                  tab={selectedTab}
-                  historyFilter={
-                    historyFilter?.domain === selectedDomain
-                      ? historyFilter.rule
-                      : undefined
-                  }
-                />
-              )}
-            <WorkflowPanel
+      <AutomationTabNav selected={selectedTab} onSelect={changeTab} />
+      <div className="mt-4 mb-10 space-y-7" key={selectedDomain}>
+        {selectedDomain === "mail" && <MailTools tab={selectedTab} />}
+        {selectedTab === "history" &&
+          (selectedDomain === "messages" || selectedDomain === "calendars") && (
+            <LocalRulesPanel
               domain={selectedDomain}
               tab={selectedTab}
-              onHistory={(rule) => {
-                setHistoryFilter({
-                  domain: selectedDomain,
-                  rule: `rule:${rule}`,
-                });
-                setTab("history");
-              }}
+              historyFilter={
+                historyFilter?.domain === selectedDomain
+                  ? historyFilter.rule
+                  : undefined
+              }
             />
-          </div>
-        </>
-      )}
+          )}
+        <WorkflowPanel
+          domain={selectedDomain}
+          tab={selectedTab}
+          editor={{
+            draft:
+              draft && triggerDomain(draft.rule.trigger) === selectedDomain
+                ? draft
+                : null,
+            edit,
+          }}
+          onHistory={
+            selectedDomain === "mail"
+              ? undefined
+              : (rule) => {
+                  setHistoryFilter({
+                    domain: selectedDomain,
+                    rule: `rule:${rule}`,
+                  });
+                  setTab("history");
+                }
+          }
+        />
+      </div>
     </>
   );
 }
 
-function MailAutomationTabs() {
-  const [tab, setTab] = useQueryState("tab", {
-    defaultValue: defaultTab,
-    history: "push",
-  });
-  const selectedTab = isAutomationTab(tab) ? tab : defaultTab;
-  usePrefetchTestTabMessages(selectedTab);
-
-  const onSelect = useCallback(
-    (value: AutomationTab) => {
-      setTab(value === defaultTab ? null : value);
-    },
-    [setTab],
-  );
-
-  return (
-    <>
-      <AutomationTabNav selected={selectedTab} onSelect={onSelect} />
-
-      <div className="mt-4 mb-10 space-y-7">
-        {selectedTab === "settings" && <SettingsTab />}
-        {selectedTab === "test" && <Process />}
-        {selectedTab === "history" && <History />}
-        <WorkflowPanel domain="mail" tab={selectedTab} />
-      </div>
-    </>
-  );
+function MailTools({ tab }: { tab: AutomationTab }) {
+  usePrefetchTestTabMessages(tab);
+  if (tab === "settings") return <SettingsTab />;
+  if (tab === "test") return <Process />;
+  if (tab === "history") return <History />;
+  return null;
 }
 
 function usePrefetchTestTabMessages(selectedTab: AutomationTab) {

@@ -95,12 +95,7 @@ export function RuleList({ domain, book, onHistory }: Props) {
         )}
         {mailbox && <BulkRunRules />}
         <div className="flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:gap-1.5 max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs max-[360px]:[&>button>svg]:hidden">
-          <AddRuleDialog
-            domain={domain}
-            onDraft={edit}
-            disabled={busy}
-            useWorkspace
-          />
+          <AddRuleDialog onDraft={edit} disabled={busy} />
           <RuleLibrary
             key={domain}
             domain={domain}

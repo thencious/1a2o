@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ListChecks, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -67,7 +67,7 @@ export function CombineToolbar({
           size="icon"
           variant="ghost"
           aria-label="Cancel selection"
-          onClick={selection.toggleSelectionMode}
+          onClick={selection.clearSelection}
         >
           <X className="size-4" />
         </Button>
@@ -75,31 +75,20 @@ export function CombineToolbar({
           {selection.selectedIds.size}{" "}
           <span className="max-[360px]:sr-only">selected</span>
         </span>
-        <Button
-          size="sm"
-          className="min-h-10 shrink-0 max-[360px]:px-2"
-          disabled={disabled}
-          onClick={onCombine}
-        >
-          {label}
-        </Button>
+        {selection.selectedIds.size >= 2 && (
+          <Button
+            size="sm"
+            className="min-h-10 shrink-0 max-[360px]:px-2"
+            disabled={disabled}
+            onClick={onCombine}
+          >
+            {label}
+          </Button>
+        )}
       </>
     );
   }
-  return (
-    <>
-      {children}
-      <Button
-        size="icon"
-        variant="outline"
-        className="size-10 shrink-0 rounded-lg [@media(hover:hover)_and_(min-width:768px)]:hidden"
-        aria-label="Select multiple"
-        onClick={selection.toggleSelectionMode}
-      >
-        <ListChecks className="size-4" />
-      </Button>
-    </>
-  );
+  return <>{children}</>;
 }
 
 export function CombineDialog({

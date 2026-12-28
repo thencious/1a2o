@@ -1,40 +1,59 @@
 """Run an inference-only turn on the same Codex server as the Agents workspace."""
 import json
 import os
+from pathlib import Path
 import sys
 import time
-
-sys.path.insert(0, os.environ["LOCAL_AGENTS_TIMER_ROOT"])
-from shared_codex import ProxyClient
-
-sys.stdin.reconfigure(encoding="utf-8")
-sys.stdout.reconfigure(encoding="utf-8")
 
 
 def emit(data):
     print(json.dumps(data, ensure_ascii=True), flush=True)
 
 
-def run():
-    payload = json.load(sys.stdin)
-    client = ProxyClient(os.environ["LOCAL_AGENTS_CODEX_PATH"], timeout=15)
+def subscription(client, config):
+    # Neither a custom provider nor an API key should incur charges by default.
+    if config.get("model_provider") not in (None, "openai"):
+        return None
+    account = client.request("account/read", {"refreshToken": False}).get("account")
+    if not account or account.get("type") != "chatgpt":
+        return None
+    return {"model": config.get("model")}
+
+
+def run(client, payload):
+    ephemeral = payload.get("ephemeral") is True
     scope = None
     turn_id = None
     try:
         config = client.request("config/read").get("config", {})
+        if payload.get("op") == "status":
+            emit(subscription(client, config))
+            return
+        if ephemeral and not subscription(client, config):
+            raise RuntimeError("Connect Codex with ChatGPT first.")
         flags = ["shell_tool", "unified_exec", "apps", "plugins", "computer_use", "multi_agent_v2"]
         overrides = {"features." + flag: False for flag in flags}
         overrides.update({"mcp_servers." + name + ".enabled": False for name in (config.get("mcp_servers") or {})})
         overrides["web_search"] = "disabled"
-        started = client.request("thread/start", {
+        params = {
             "cwd": os.getcwd(), "environments": [], "selectedCapabilityRoots": [],
             "sandbox": "read-only", "approvalPolicy": "never", "useSearchMcp": False,
             "config": overrides,
             "baseInstructions": "You are a text inference engine for 1a2o. Use only the supplied input. Do not use tools, read files, or carry out actions outside the response.",
-        })
+        }
+        if ephemeral:
+            params.update(
+                ephemeral=True, isolatedDynamicTools=True, modelProvider="openai",
+                developerInstructions="",
+            )
+        started = client.request("thread/start", params)
         thread = started["thread"]
         scope = {"threadId": thread["id"]}
-        client.request("thread/name/set", {**scope, "name": payload["title"]})
+        if ephemeral:
+            if not thread.get("ephemeral") or not started.get("isolatedDynamicTools"):
+                raise RuntimeError("This Codex version cannot isolate a temporary request.")
+        else:
+            client.request("thread/name/set", {**scope, "name": payload["title"]})
         turn = client.request("turn/start", {
             **scope, "environments": [], "input": [{"type": "text", "text": payload["prompt"], "text_elements": []}],
             "outputSchema": {
@@ -81,8 +100,21 @@ def run():
                 client.request("turn/interrupt", {**scope, "turnId": turn_id})
             except Exception:
                 pass
+        if scope and ephemeral:
+            try:
+                client.request("thread/unsubscribe", scope)
+            except Exception:
+                pass
         client.close()
 
 
 if __name__ == "__main__":
-    run()
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.path.insert(0, os.environ["LOCAL_AGENTS_TIMER_ROOT"])
+    from shared_codex import ProxyClient
+
+    executable = os.environ.get("LOCAL_AGENTS_CODEX_PATH") or str(
+        Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin/codex.exe"
+    )
+    run(ProxyClient(executable, timeout=15), json.load(sys.stdin))

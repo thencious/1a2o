@@ -90,7 +90,13 @@ const preview = () => ({
   default_timer: false,
   default_due: null,
 });
+let downloads = 0;
 const agents = {
+  panelRelease: async ({ have }) => {
+    if (!have) return { id: "upgrade" };
+    downloads++;
+    return { manifest: "example", files: {}, signature: "example" };
+  },
   openSaved: async (thread) => agents.open({ thread, browsing: true }),
   resumePanel: async (thread) => {
     assert.equal(thread, saved.id);
@@ -134,7 +140,7 @@ const agents = {
     ],
     levels: { [model]: ["low", "medium", "high"] },
     defaultEfforts: { [model]: "medium" },
-    weekly: { remainingPercent: 35, resetsAt: Date.now() / 1000 + 200000 },
+    weekly: { remainingPercent: 35, resetsAt: Date.now() / 1000 + 200_000 },
     reset: null,
   }),
   command: async (m) => {
@@ -182,7 +188,7 @@ const agents = {
         t.status = t.status === "paused" ? "scheduled" : "paused";
         return t;
       default:
-        throw Error("bad command");
+        throw new Error("bad command");
     }
   },
   open: async (p) => {
@@ -195,7 +201,7 @@ const agents = {
     };
     s.send = (raw) => {
       const m = JSON.parse(raw);
-      let result = {};
+      const result = {};
       if (m.type === "models")
         result.data = [
           {
@@ -308,7 +314,7 @@ const page = await browser.newPage({
   serviceWorkers: "block",
 });
 const shot = (name) =>
-  page.screenshot({ path: resolve(folder, "shared-" + name + ".png") });
+  page.screenshot({ path: resolve(folder, `shared-${name}.png`) });
 page.setDefaultTimeout(8500);
 page.on("pageerror", (e) => {
   errors.push(e.message);
@@ -322,7 +328,7 @@ await page.route("**/*", async (route) => {
   const url = route.request().url();
   if (!url.startsWith(origin)) return route.abort();
   const relative = url.slice(origin.length);
-  if (!/^(assets\/)?[\w+.\-]+$/.test(relative)) return route.abort();
+  if (!/^(assets\/)?[\w+.-]+$/.test(relative)) return route.abort();
   await route.fulfill({ path: resolve(outdir, relative) });
 });
 await page.routeWebSocket("**/*", (ws) => {
@@ -404,7 +410,8 @@ const check = async (name) => {
     assert.equal(await rows.count(), 8);
     const metrics = await rows.evaluateAll((nodes) =>
       nodes.map((n) => ({
-        lines: n.offsetHeight / parseFloat(getComputedStyle(n).lineHeight),
+        lines:
+          n.offsetHeight / Number.parseFloat(getComputedStyle(n).lineHeight),
         overflow: getComputedStyle(n).textOverflow,
         clipped: n.scrollWidth > n.clientWidth,
       })),
@@ -420,13 +427,17 @@ const check = async (name) => {
   }
 };
 try {
-  await page.goto(origin + "index.html");
+  await page.goto(`${origin}index.html`);
   await page.evaluate((device) => {
     const channel = new MessageChannel();
     const drafts = new Map();
     window.native = channel.port1;
+    window.actions = [];
     window.native.onmessage = ({ data }) => {
       const m = JSON.parse(data);
+      if (m.type === "workspaceTab" || m.type === "panelUpdate")
+        window.actions.push(m);
+      if (m.type === "panelUpdate") window.native.postMessage("updateFailed");
       if (m.type === "readDocument")
         window.native.postMessage(
           JSON.stringify({
@@ -437,12 +448,45 @@ try {
         );
       if (m.type === "document") drafts.set(m.thread, m.text);
     };
-    window.postMessage(JSON.stringify({ device }), location.origin, [
-      channel.port2,
-    ]);
+    window.postMessage(
+      JSON.stringify({
+        device,
+        tabs: "mail,messages,calendars,todo,notes,agents,more",
+        panel: { current: { id: "old" }, have: [] },
+      }),
+      location.origin,
+      [channel.port2],
+    );
   }, device);
   await button(design.chat_title).waitFor();
   await button(saved.title).waitFor();
+  const dock = page.locator("[data-mobile-tabs]");
+  assert.equal(await dock.locator("button").count(), 7);
+  assert.equal(await dock.getByRole("button",{name:"Home"}).count(), 0);
+  assert.equal(await dock.getByRole("button",{name:"Contacts"}).count(), 0);
+  assert.equal(
+    await dock.locator("[aria-current=page]").getAttribute("aria-label"),
+    "Agents",
+  );
+  await button("Update available").waitFor();
+  assert.equal(downloads, 0);
+  await shot("update");
+  await button("Update available").tap();
+  await page.getByText(/Couldn’t update Agents/).waitFor();
+  assert.equal(downloads, 1);
+  await button("Dismiss").tap();
+  await button("Dismiss update").tap();
+  await dock.getByRole("button", { name: "Messages" }).tap();
+  await page.waitForFunction(() => window.actions.length === 2);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.actions.map((a) => [a.type, a.tab || a.apply]),
+    ),
+    [
+      ["panelUpdate", true],
+      ["workspaceTab", "messages"],
+    ],
+  );
   await check("list");
   const list = page.locator(".agent-index button");
   for (const row of await list.all()) {

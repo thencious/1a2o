@@ -177,7 +177,10 @@ public final class AgentsActivity extends Activity {
                         if (source==port && PAGE.equals(view.getUrl())) handle(message.getData());
                     }
                 });
-                try { initial.put("name", Build.MODEL).put("panel",editor.state()); } catch(Exception ignored) { }
+                try {
+                    initial.put("name", Build.MODEL).put("panel",editor.state())
+                            .put("tabs", getIntent().getStringExtra("tabs"));
+                } catch(Exception ignored) { }
                 view.postWebMessage(new WebMessage(initial.toString(), new WebMessagePort[]{channel[1]}), Uri.parse(ORIGIN));
             }
         });
@@ -203,23 +206,29 @@ public final class AgentsActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
-    private void stagePanel(JSONObject release) {
+    private void stagePanel(JSONObject release, boolean apply) {
+        if (apply) touched=false;
         WebMessagePort current=port;
         AgentPanels editor=panels;
         disk.execute(()->{
             try {
-                if (!editor.install(release)) return;
+                if (!editor.install(release)) throw new IOException("Panel unavailable");
                 JSONObject saved=store.state();
-                if(!saved.has("device")) return;
+                if(!saved.has("device")) throw new IOException("Device unavailable");
                 AgentPanels installed=AgentPanels.open(this);
                 runOnUiThread(()->{
                     // Never reload a conversation while the user is working.
-                    if (current!=port || touched || isFinishing() || isDestroyed()) return;
+                    if (current!=port || isFinishing() || isDestroyed()) return;
+                    if (touched) {
+                        post("updateStaged");
+                        return;
+                    }
                     disposeChat();
                     panels=installed;
                     showChat(saved);
                 });
             } catch(Exception invalid) {
+                runOnUiThread(() -> { if (current==port) post("updateFailed"); });
                 android.util.Log.w("1a2o","Panel update rejected. Keeping the current editor.");
             }
         });
@@ -234,7 +243,16 @@ public final class AgentsActivity extends Activity {
                     disk.execute(panels::ready);
                     return;
                 case "panelUpdate":
-                    stagePanel(message.getJSONObject("release"));
+                    stagePanel(message.getJSONObject("release"), message.optBoolean("apply"));
+                    return;
+                case "workspaceTab":
+                    String tab=message.optString("tab");
+                    String tabs=getIntent().getStringExtra("tabs");
+                    if (tabs!=null && !"agents".equals(tab) && tab.matches("[a-z]{1,25}")
+                            && java.util.Arrays.asList(tabs.split(",")).contains(tab)) {
+                        setResult(RESULT_OK, new Intent().putExtra("tab", tab));
+                        finish();
+                    }
                     return;
                 case "close": finish(); return;
                 case "revoked": save("revoked", "true"); return;

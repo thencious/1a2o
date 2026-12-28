@@ -7,5 +7,5 @@ export function storedRoute(
 export function updateStoredRoutes(
   root: string,
   userId: string,
-  updates: Record<string, ActionRoute>,
+  updates: Record<string, ActionRoute | null>,
 ): Promise<void>;

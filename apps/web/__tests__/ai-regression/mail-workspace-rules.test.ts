@@ -115,7 +115,6 @@ describe.runIf(enabled)("Shared mailbox prompts", () => {
   it("proposes a current-inbox rule with an action on another tab", async () => {
     const rule = await draftWorkspaceRule(
       "synthetic",
-      "mail",
       "In this mailbox only, create a new note for each incoming invoice using the subject and the text of that email.",
     );
     expect(rule.trigger).toBe("mail.inbox");

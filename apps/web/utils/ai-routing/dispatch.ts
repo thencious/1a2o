@@ -8,25 +8,25 @@ import type { SelectModel } from "@/utils/llms/model";
 import { textActionRoute } from "./text-route";
 import { submittedItems } from "@/utils/ai-usage/record";
 import { agentCompletion } from "./agent";
+import type { TextActionRoute } from "./catalog";
 
 const gateway = "http://127.0.0.1:3010/api/v1";
-type ExplicitRoute =
-  | { provider: "free" | "agents" }
-  | { provider: "openrouter"; model: string };
+type CompletionRoute = Exclude<TextActionRoute, { provider: "chatgpt" }>;
 function selectedFetch(
   userId: string,
   action: string,
-  route: ExplicitRoute,
+  route: CompletionRoute,
 ): typeof fetch {
   return async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    if (route.provider === "agents")
+    if (route.provider === "agents" || route.provider === "codex")
       return agentCompletion(
         userId,
         action,
         body,
         init?.signal,
         submittedItems(init?.headers),
+        route.provider,
       );
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${env.OPENROUTER_API_KEY}`);
@@ -72,15 +72,18 @@ export async function actionModel(
       ? route.model
       : route.provider === "free"
         ? "openrouter/free"
-        : "agents";
+        : route.provider;
   const model = createOpenAI({
     apiKey: "local",
-    fetch: selectedFetch(userId, action, route as ExplicitRoute),
+    fetch: selectedFetch(userId, action, route),
   }).chat(modelName);
   return {
     model,
     modelName,
-    provider: route.provider === "agents" ? "agents" : "openrouter",
+    provider:
+      route.provider === "agents" || route.provider === "codex"
+        ? route.provider
+        : "openrouter",
     hasUserApiKey: true,
     fallbackModels: [],
   };
@@ -96,7 +99,7 @@ export async function actionCompletion(
   const route = await textActionRoute(userId, action);
   if (!route) return fetch(url, init);
   if (route.provider !== "chatgpt")
-    return selectedFetch(userId, action, route as ExplicitRoute)(url, init);
+    return selectedFetch(userId, action, route)(url, init);
   const selected = await chatGPTModel(userId, route.model, {
     feature: action,
     items: submittedItems(init.headers),

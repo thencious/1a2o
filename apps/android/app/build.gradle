@@ -7,8 +7,8 @@ android {
         applicationId 'app.oneatwoo'
         minSdk 26
         targetSdk 35
-        versionCode 11
-        versionName '1.2.2'
+        versionCode 12
+        versionName '1.2.3'
         buildConfigField 'String', 'CLIENT_USER_AGENT', '"1a2o-Android/' + versionName + '"'
     }
     buildFeatures { buildConfig true }
@@ -51,6 +51,8 @@ tasks.register("bundleAgentScreen", Exec) {
     inputs.dir(new File(web,"app/(app)/[emailAccountId]/agents"))
     inputs.dir(new File(web,"components"))
     inputs.dir(new File(web,"utils/agents"))
+    inputs.file(new File(web,"utils/workspace/navigation.ts"))
+    inputs.file(new File(web,"utils/path.ts"))
     inputs.dir(new File(web,"styles"))
     inputs.dir(rootProject.file("../../packages/mail-ui/src"))
     inputs.files(new File(web,"tailwind.config.js"),new File(web,"tsconfig.json"),

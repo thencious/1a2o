@@ -65,6 +65,26 @@ export async function checkWorkspaceThemes(page, snapshot) {
     .getByText("Important", { exact: true })
     .waitFor();
   await both("home");
+  const mail = page.locator('[data-home-section="mail"]');
+  await mail.getByText("Avery Reed", { exact: true }).first().click();
+  await both("mail-reader", async (mode) => {
+    await mail.getByRole("button", { name: "Reply", exact: true }).first().hover();
+    const tip = page.getByRole("tooltip");
+    await tip.waitFor();
+    assert.ok(
+      await tip.evaluate(
+        (el) =>
+          getComputedStyle(el).backgroundColor ===
+          getComputedStyle(document.body).backgroundColor,
+      ),
+      `${mode} tooltip should use the workspace background`,
+    );
+    await readable(tip.getByText("Reply", { exact: true }), `${mode} shortcut label`);
+    await readable(tip.locator("kbd").first(), `${mode} shortcut key`);
+    await snapshot(`mail-tooltip-${mode}`, 1120, 680);
+    await page.keyboard.press("Escape");
+    await page.mouse.move(0, 1);
+  });
   await navigate("agents");
   const panel = (id) => page.locator(`[data-agent-panel=${id}]:visible`);
   const prompt = panel("p1").locator(

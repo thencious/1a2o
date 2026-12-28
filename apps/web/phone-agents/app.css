@@ -39,6 +39,8 @@ body,
   flex: 1;
 }
 [data-phone-agents] {
+  min-height: 0;
+  flex: 1;
   padding: 6px;
   gap: 6px;
 }

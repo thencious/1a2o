@@ -1,7 +1,8 @@
 {
-  "version": 35,
+  "version": 36,
   "assets": [
     "/open-todo-zero/InterVariable.woff2",
+    "/open-todo-zero/workspace-input.mjs",
     "/open-todo-zero/app.js",
     "/open-todo-zero/browser-cloud-client.js",
     "/open-todo-zero/sync-events.mjs",

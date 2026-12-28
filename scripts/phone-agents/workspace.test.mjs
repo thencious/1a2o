@@ -177,12 +177,15 @@ test("active panel revision checks send resource hashes only when files have cha
     await Promise.resolve();
     return msg;
   };
-  let result = client.panelUpdate(state);
+  let result = client.panelVersion(state);
   assert.equal((await respond(null)).have, undefined);
   assert.equal(await result, null);
   assert.equal(conn.sent.length, 1);
-  result = client.panelUpdate(state);
+  result = client.panelVersion(state);
   await respond({ id: "new" });
+  assert.deepEqual(await result, { id: "new" });
+  assert.equal(conn.sent.length, 2);
+  result = client.panelUpdate(state);
   assert.deepEqual((await respond({ files: {} })).have, state.have);
   assert.deepEqual(await result, { files: {} });
 });

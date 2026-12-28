@@ -36,6 +36,7 @@ import { useLabelCounts } from "@/hooks/useLabelCounts";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useLabels } from "@/hooks/useLabels";
 import { useOpenSettings } from "@/hooks/useOpenSettings";
+import { useAndroidApp } from "@/hooks/useAndroidApp";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import type { EmailLabel } from "@/providers/email-label-types";
 import type { OutlookFolder } from "@/utils/outlook/folders";
@@ -90,6 +91,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   isMobileNavOpen: boolean;
   onMobileNavOpenChange: (open: boolean) => void;
 }) {
+  const android = useAndroidApp();
   const { emailAccountId, provider } = useAccount();
   const sidebarTheme = useMailAccountTheme(
     isAllAccounts ? null : emailAccountId,
@@ -227,7 +229,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   // The panel's overlay isn't covered by lg:hidden, so close the panel once
   // the window is wide enough for the rail.
   useEffect(() => {
-    if (!isMobileNavOpen) return;
+    if (android || !isMobileNavOpen) return;
     const wide = window.matchMedia("(min-width: 1024px)");
     const closeWhenWide = () => {
       if (wide.matches) onMobileNavOpenChange(false);
@@ -235,15 +237,11 @@ export const MailShellSidebar = memo(function MailShellSidebar({
     closeWhenWide();
     wide.addEventListener("change", closeWhenWide);
     return () => wide.removeEventListener("change", closeWhenWide);
-  }, [isMobileNavOpen, onMobileNavOpenChange]);
+  }, [android, isMobileNavOpen, onMobileNavOpenChange]);
 
   const navigateFromSheet = () => {
     onNavigate();
     onMobileNavOpenChange(false);
-  };
-  const openSettingsFromSheet = () => {
-    onMobileNavOpenChange(false);
-    openSettings();
   };
   const renderMailSidebar = ({
     collapsed,
@@ -254,7 +252,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
   }) => (
     <MailSidebar
       className="h-full w-full border-r-0"
-      hideToggle={inSheet}
+      foldersOnly={inSheet}
       collapsed={collapsed}
       activeType={activeType}
       activeLabelId={activeLabelId}
@@ -274,7 +272,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
       labelsHeading={terminology.label.pluralCapitalized}
       labelSingular={terminology.label.singular}
       emailAccountId={emailAccountId}
-      onOpenSettings={inSheet ? openSettingsFromSheet : openSettings}
+      onOpenSettings={openSettings}
       onCreateLabel={onCreateLabel}
       onEditMailboxItem={onEditMailboxItem}
       onDeleteMailboxItem={onDeleteMailboxItem}
@@ -293,47 +291,48 @@ export const MailShellSidebar = memo(function MailShellSidebar({
 
   return (
     <>
-      <div
-        ref={sidebarScopeRef}
-        className="mail-account-theme hidden lg:contents"
-        data-theme="mail"
-        style={
-          {
-            ...sidebarTheme,
-            "--sidebar-width": `var(--mail-sidebar-width, ${MAIL_SIDEBAR_DEFAULT_WIDTH}px)`,
-          } as CSSProperties
-        }
-      >
-        <Sidebar
-          name="left-sidebar"
-          collapsible="icon"
-          className="absolute h-full"
+      {!android && (
+        <div
+          ref={sidebarScopeRef}
+          className="mail-account-theme hidden lg:contents"
+          data-theme="mail"
+          style={
+            {
+              ...sidebarTheme,
+              "--sidebar-width": `var(--mail-sidebar-width, ${MAIL_SIDEBAR_DEFAULT_WIDTH}px)`,
+            } as CSSProperties
+          }
         >
-          {renderMailSidebar({ collapsed: !isMailSidebarOpen, inSheet: false })}
-          {isMailSidebarOpen ? (
-            <PanelResizeHandle
-              label="Resize sidebar"
-              edge="right"
-              bounds={MAIL_SIDEBAR_WIDTH_BOUNDS}
-              onResize={setSidebarWidth}
-              onResizeEnd={persistSidebarWidth}
-              onReset={resetSidebarWidth}
-            />
-          ) : null}
-        </Sidebar>
-      </div>
-      {/* Below lg the rail is hidden, so phones and tablets reach the
-        mailboxes and the app sections through this panel instead. */}
+          <Sidebar
+            name="left-sidebar"
+            collapsible="icon"
+            className="absolute h-full"
+          >
+            {renderMailSidebar({
+              collapsed: !isMailSidebarOpen,
+              inSheet: false,
+            })}
+            {isMailSidebarOpen ? (
+              <PanelResizeHandle
+                label="Resize sidebar"
+                edge="right"
+                bounds={MAIL_SIDEBAR_WIDTH_BOUNDS}
+                onResize={setSidebarWidth}
+                onResizeEnd={persistSidebarWidth}
+                onReset={resetSidebarWidth}
+              />
+            ) : null}
+          </Sidebar>
+        </div>
+      )}
       <Sheet open={isMobileNavOpen} onOpenChange={onMobileNavOpenChange}>
         <SheetContent
-          side="left"
-          // Focusing the first control would pop the Compose tooltip over
-          // the rows beneath it, so focus the panel itself.
+          side="bottom"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
-          className="mail-account-theme w-[--sidebar-width] p-0 lg:hidden [&>button]:hidden"
+          className="mail-account-theme h-[min(72dvh,34rem)] w-full overflow-hidden rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)]"
           data-theme="mail"
           style={
             {
@@ -342,7 +341,7 @@ export const MailShellSidebar = memo(function MailShellSidebar({
             } as CSSProperties
           }
         >
-          <SheetTitle className="sr-only">Mail navigation</SheetTitle>
+          <SheetTitle className="sr-only">Mail folders</SheetTitle>
           {renderMailSidebar({ collapsed: false, inSheet: true })}
         </SheetContent>
       </Sheet>

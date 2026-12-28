@@ -21,6 +21,7 @@ import { RuleSectionCard } from "../assistant/RuleSectionCard";
 import { ActionList } from "./ActionList";
 import { field } from "./RuleDestination";
 import {
+  domainNames,
   maxActions,
   timerTrigger,
   sharedOutput,
@@ -119,10 +120,13 @@ export function WorkflowEditor({
         aria-describedby={undefined}
         className="max-h-[92dvh] max-w-3xl grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-4 sm:p-5"
       >
-        <DialogHeader>
+        <DialogHeader className="flex-row items-center gap-2 space-y-0 pr-6">
           <DialogTitle>
             {editing ? "Edit Automation" : "Create Automation"}
           </DialogTitle>
+          <span className="ml-auto text-sm text-muted-foreground">
+            {domainNames[source]}
+          </span>
         </DialogHeader>
         <form
           className="flex min-h-0 min-w-0 flex-col gap-3"

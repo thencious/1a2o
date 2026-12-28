@@ -19,6 +19,8 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { cn } from "@/utils";
+import { useMobileWorkspace } from "@/hooks/useMobileWorkspace";
+import { MoveMenuItems } from "./MoveMenuItems";
 
 export type FilterTab = {
   id: string;
@@ -85,6 +87,11 @@ export function FilterTabs({
   const orderedSplits = drag
     ? drag.order.flatMap((id) => splitsById.get(id) ?? [])
     : splits;
+  const { mobile } = useMobileWorkspace();
+  const movable =
+    mobile && onReorder
+      ? splits.filter((split) => split.reorderable).map((split) => split.id)
+      : [];
   const draggedSplit = drag ? splitsById.get(drag.id) : undefined;
   const draggedCountLabel = draggedSplit
     ? splitCountLabel(countsById?.get(draggedSplit.id))
@@ -97,7 +104,13 @@ export function FilterTabs({
     split: FilterTab,
   ) => {
     stopTrackingRef.current?.();
-    if (!onReorder || !split.reorderable || event.button !== 0) return;
+    if (
+      !onReorder ||
+      !split.reorderable ||
+      event.button !== 0 ||
+      (mobile && event.pointerType === "touch")
+    )
+      return;
 
     const tab = event.currentTarget;
     const start = { x: event.clientX, y: event.clientY };
@@ -276,6 +289,13 @@ export function FilterTabs({
                 <ContextMenuItem onSelect={() => onEdit(split.id)}>
                   Edit filters and name
                 </ContextMenuItem>
+              )}
+              {mobile && onReorder && split.reorderable && (
+                <MoveMenuItems
+                  id={split.id}
+                  order={movable}
+                  onMove={onReorder}
+                />
               )}
             </ContextMenuContent>
           </ContextMenu>

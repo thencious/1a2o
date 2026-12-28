@@ -17,6 +17,7 @@ import {
 import { parseAsString, useQueryState, useQueryStates } from "nuqs";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useTagBar } from "@/components/workspace/useTagBar";
 import { ListToolbar } from "@/app/(app)/[emailAccountId]/mail/ListToolbar";
 import { getMailSearchFolders } from "@/app/(app)/[emailAccountId]/mail/outlook-folder-list";
 import {
@@ -1494,7 +1495,13 @@ export function MailShell() {
         : NO_SEARCH_OPTIONS,
     [folders, isAllAccounts, isOutlook],
   );
-  const showSplitTabs = (!isScoped || Boolean(mailboxType)) && !searchQuery;
+  const tags = useTagBar(
+    Boolean(mailboxType) ||
+      splitSelection.mode !== "exclude" ||
+      splitSelection.ids.length > 0,
+  );
+  const hasSplitTabs = (!isScoped || Boolean(mailboxType)) && !searchQuery;
+  const showSplitTabs = hasSplitTabs && tags.visible;
   const threadCount = threads.length;
   const { selectedCount, selectAll, clear: clearSelection } = selection;
   // Only offered once something is selected, so the tabs sit flush otherwise.
@@ -1658,6 +1665,7 @@ export function MailShell() {
                 onRefresh={refreshMail}
                 isRefreshing={isRefreshingMail}
                 selectAll={showSplitTabs ? null : selectAllCheckbox}
+                tagControl={hasSplitTabs && tags.control}
                 selectedCount={selection.selectedCount}
                 onArchiveSelected={archiveTargets}
                 onMoveToInboxSelected={

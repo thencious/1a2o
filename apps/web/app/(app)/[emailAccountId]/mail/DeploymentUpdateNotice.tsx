@@ -13,7 +13,8 @@ const MIN_CHECK_GAP_MS = 60 * 1000;
 export function DeploymentUpdateNotice() {
   useEffect(() => {
     const tabDeploymentId = process.env.NEXT_DEPLOYMENT_ID;
-    if (!tabDeploymentId) return;
+    if (!tabDeploymentId || navigator.userAgent.includes("1a2o-Android/"))
+      return;
 
     let lastCheckAt = 0;
     let notified = false;

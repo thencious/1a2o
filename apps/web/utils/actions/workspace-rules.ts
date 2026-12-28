@@ -43,7 +43,6 @@ export const draftWorkspaceRuleAction = actionClientUser
   .action(({ ctx: { userId, logger }, parsedInput }) =>
     draftWorkspaceRule(
       userId,
-      parsedInput.domain,
       parsedInput.prompt,
       functionCatalog(userId, logger),
     ),

@@ -20,7 +20,7 @@ import {
 
 import { requestPromptReview } from "@/utils/automation/prompt-review";
 import { timerGraphProblem } from "@/utils/automation/timers";
-import type { Domain } from "@/utils/automation/workspace";
+import { triggerDomain, type Domain } from "@/utils/automation/workspace";
 import {
   saveRuleBook,
   type LabelColorChange,
@@ -31,7 +31,22 @@ import { getTodoPreferencesAction } from "@/utils/actions/todo";
 import { fetchClassification } from "./LocalRulesPanel";
 import type { AutomationTab } from "./AutomationTabs";
 
-export function useRuleBook(domain: Domain, tab: AutomationTab) {
+type Draft = {
+  rule: EditorRule;
+  revision?: string;
+  original?: EditorRule;
+};
+
+export type RuleEditorState = {
+  draft: Draft | null;
+  edit: (next: Draft | null) => void;
+};
+
+export function useRuleBook(
+  domain: Domain,
+  tab: AutomationTab,
+  editor: RuleEditorState,
+) {
   const workflows = useWorkflows(domain);
   const localDomain =
     domain === "messages" || domain === "calendars" ? domain : null;
@@ -42,11 +57,7 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
     fetchClassification,
   );
   const { mutate } = useSWRConfig();
-  const [draft, setDraft] = useState<{
-    rule: EditorRule;
-    revision: string;
-    original?: EditorRule;
-  } | null>(null);
+  const { draft } = editor;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [success, setSuccess] = useState("");
@@ -64,21 +75,26 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
     if (busy) return;
     setFailure("");
     setSuccess("");
-    setDraft({
+    // A new AI draft can open from another tab. Only an existing rule
+    // has an original version to compare against when the editor saves.
+    const original =
+      triggerDomain(rule.trigger) === domain
+        ? rules.find((r) => r.id === rule.id)
+        : undefined;
+    editor.edit({
       rule: {
         ...rule,
-        ...(listensFor(rule, "mail.inbox") && { mailboxId }),
+        ...(listensFor(rule, "mail.inbox") && { mailboxId: emailAccountId }),
         ...(rule.setup &&
           listensFor(rule.setup, "mail.inbox") && {
-            setup: { ...rule.setup, mailboxId },
+            setup: { ...rule.setup, mailboxId: emailAccountId },
           }),
       },
-      revision: revisions,
-      original: rules.find((r) => r.id === rule.id),
+      ...(original && { revision: revisions, original }),
     });
   };
   const close = () => {
-    setDraft(null);
+    editor.edit(null);
     setFailure("");
   };
   async function submit(job: () => Promise<void>) {
@@ -97,7 +113,7 @@ export function useRuleBook(domain: Domain, tab: AutomationTab) {
           "Automations changed while you were editing. Reopen this automation before saving.",
         );
       await job();
-      close();
+      if (draft) close();
     } catch (e) {
       setFailure(e instanceof Error ? e.message : "Could not save changes.");
     } finally {

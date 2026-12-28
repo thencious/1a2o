@@ -3,14 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
-export function AppSidebarHeader({
-  collapsed,
-  hideToggle = false,
-}: {
-  collapsed: boolean;
-  hideToggle?: boolean;
-}) {
-  if (hideToggle) return null;
+export function AppSidebarHeader({ collapsed }: { collapsed: boolean }) {
   const Icon = collapsed ? ChevronRight : ChevronLeft;
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (

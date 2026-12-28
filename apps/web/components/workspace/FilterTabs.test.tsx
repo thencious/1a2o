@@ -9,7 +9,11 @@ afterEach(() => {
 });
 
 function dragFirstTab(reduceMotion = false) {
-  vi.stubGlobal("matchMedia", () => ({ matches: reduceMotion }));
+  vi.stubGlobal("matchMedia", (query: string) =>
+    Object.assign(new EventTarget(), {
+      matches: query.includes("prefers-reduced-motion") && reduceMotion,
+    }),
+  );
   const onSelect = vi.fn();
   const onReorder = vi.fn();
   const animate = vi.fn(() => ({ cancel: vi.fn() }));

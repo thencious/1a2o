@@ -10,7 +10,12 @@ import {
   type ActionRoute,
 } from "@/utils/ai-routing/catalog";
 
-type Options = { routes: Record<string, ActionRoute>; agents: boolean };
+type Options = {
+  routes: Record<string, ActionRoute>;
+  overrides: string[];
+  agents: boolean;
+  codex: { model: string | null } | null;
+};
 type Model = { id: string; name: string };
 type RouteChoice =
   | ActionRoute
@@ -22,7 +27,8 @@ async function load<T>(url: string): Promise<T> {
   return response.json();
 }
 const endpoint = "/api/user/ai-actions";
-const inputStyle = "ui-field min-h-8 max-w-full px-2 py-1";
+const fieldStyle = "ui-field min-h-8 max-w-full py-1";
+const inputStyle = `${fieldStyle} px-2`;
 export function AIActionSettings() {
   const { data, error, mutate } = useSWR(endpoint, load<Options>);
   const [filter, setFilter] = useState("");
@@ -37,7 +43,7 @@ export function AIActionSettings() {
     { revalidateOnFocus: false },
   );
   const { data: gpt } = useSWR("/api/user/chatgpt", load<ChatGPTStatus>);
-  async function save(target: Target, route: RouteChoice) {
+  async function save(target: Target, route: RouteChoice | null) {
     setSaving(true);
     try {
       const response = await fetch(endpoint, {
@@ -48,14 +54,22 @@ export function AIActionSettings() {
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Could not save this selection.");
-      await mutate(
-        (current) =>
-          current && {
-            ...current,
-            routes: { ...current.routes, ...result.routes },
-          },
-        { revalidate: false },
-      );
+      if (route === null) await mutate();
+      else
+        await mutate(
+          (current) =>
+            current && {
+              ...current,
+              routes: { ...current.routes, ...result.routes },
+              overrides: [
+                ...new Set([
+                  ...current.overrides,
+                  ...Object.keys(result.routes),
+                ]),
+              ],
+            },
+          { revalidate: false },
+        );
       if ("section" in target) {
         const section = target.section;
         setSectionVersions((current) => ({
@@ -69,6 +83,7 @@ export function AIActionSettings() {
   }
   const controls = {
     agents: data?.agents ?? false,
+    codex: data?.codex,
     disabled: saving,
     gpt,
     models: catalog?.data ?? [],
@@ -79,9 +94,10 @@ export function AIActionSettings() {
       <header className="space-y-2">
         <h2 className="font-semibold">AI actions</h2>
         <p className="text-sm text-muted-foreground">
-          Choose which AI handles each action. A selected OpenRouter model can
-          spend credits. Agents opens a new panel for each model request. Voice
-          actions use audio providers and require a configured API key.
+          For occasional complex work, 1a2o prefers Codex, then an enabled
+          ChatGPT model. Codex runs in the background and uses your plan. Agents
+          opens a panel per request. Paid OpenRouter models use credits. Your
+          selections take priority.
         </p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <input
@@ -119,6 +135,9 @@ export function AIActionSettings() {
                   <RouteControls
                     {...controls}
                     section
+                    overridden={Object.keys(entries).some((key) =>
+                      data.overrides.includes(key),
+                    )}
                     voice={voice}
                     label={`${group} section`}
                     save={(route) => save({ section: group }, route)}
@@ -138,6 +157,7 @@ export function AIActionSettings() {
                         dictation={key === "Voice dictation"}
                         label={label}
                         route={data.routes[key]}
+                        overridden={data.overrides.includes(key)}
                         save={(route) => save({ action: key }, route)}
                       />
                     </div>
@@ -152,6 +172,8 @@ export function AIActionSettings() {
 }
 function RouteControls({
   section = false,
+  overridden,
+  codex,
   disabled,
   voice,
   dictation,
@@ -164,6 +186,8 @@ function RouteControls({
   save,
 }: {
   section?: boolean;
+  overridden: boolean;
+  codex?: Options["codex"];
   disabled: boolean;
   voice: boolean;
   dictation?: boolean;
@@ -173,13 +197,13 @@ function RouteControls({
   gpt?: ChatGPTStatus;
   models: Model[];
   loadModels: () => void;
-  save: (route: RouteChoice) => Promise<void>;
+  save: (route: RouteChoice | null) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<RouteChoice | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const choice = draft ?? route;
-  async function apply(next: RouteChoice) {
+  async function apply(next: RouteChoice | null) {
     setDraft(next);
     setBusy(true);
     setError("");
@@ -196,10 +220,14 @@ function RouteControls({
     <div className="flex max-w-full flex-wrap items-center gap-2">
       <select
         disabled={busy || disabled}
-        className={inputStyle}
+        className={fieldStyle}
         aria-label={`${label} provider`}
         value={choice?.provider ?? ""}
         onChange={(e) => {
+          if (e.target.value === "restore") {
+            apply(null);
+            return;
+          }
           const provider = e.target.value as ActionRoute["provider"];
           if (section && provider === "openai-audio") {
             apply({ provider });
@@ -234,9 +262,23 @@ function RouteControls({
             <option value="chatgpt" disabled={!gpt?.connected}>
               ChatGPT model
             </option>
+            {(agents || choice?.provider === "codex") && (
+              <option value="codex" disabled={!codex}>
+                {codex?.model
+                  ? `Codex · ${codex.model}`
+                  : codex
+                    ? "Codex"
+                    : "Codex (disconnected)"}
+              </option>
+            )}
             <option value="agents" disabled={!agents}>
               Agents
             </option>
+            {overridden && (
+              <option value="restore">
+                {section ? "Restore recommendations" : "Restore recommendation"}
+              </option>
+            )}
           </>
         )}
       </select>
@@ -255,7 +297,7 @@ function RouteControls({
       {choice?.provider === "chatgpt" && (
         <select
           aria-label={`${label} ChatGPT model`}
-          className={inputStyle}
+          className={fieldStyle}
           disabled={busy || disabled}
           value={choice.model}
           onChange={(e) =>

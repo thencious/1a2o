@@ -1,6 +1,10 @@
 # AI actions in 1a2o
 
-Open **Settings → AI actions** to search this inventory and change an action’s provider. Each choice applies to future requests for the signed-in user. Text actions without a saved choice use OpenRouter Free on the local installation. The Chat conversation row shows the ChatGPT selection from Chat when signed in and enabled there. An explicit action selection takes precedence.
+Open **Settings → AI actions** to see the provider that will handle each action. A saved selection takes priority. To return to automatic selection, choose **Restore recommendation** in the provider menu for an action, or **Restore recommendations** for a section.
+
+**Create with AI** and other occasional, complex requests prefer a signed-in Codex subscription. When Codex is unavailable, 1a2o checks for a connected, enabled ChatGPT model. With neither available, these requests follow the installation’s usual route, OpenRouter Free on the local installation. An explicit choice stays pinned even if the provider disconnects. Once a request starts, 1a2o does not retry it through a different provider.
+
+The same preference applies to slash commands, conversation drafts, contact and invite extraction, the MCP assistant, task timing, note conversion, calendar availability, creating inbox splits, email replies and follow-ups, writing style and persona analysis, meeting briefings, meeting summaries and follow-ups, and the six email report analyses. Chat retains its own model. Background tagging, autocomplete, routine automation matching and the batches used to prepare reports keep their existing providers.
 
 Use the provider selector next to a section title to change every action in that section, including rows hidden by search. OpenRouter and ChatGPT model selections use the same model for the whole section. Voice keeps a separate model for each audio action.
 
@@ -9,6 +13,7 @@ Use the provider selector next to a section title to change every action in that
 | OpenRouter Free | OpenRouter chooses a free model through the local quota gateway. |
 | OpenRouter model | The selected model runs through the same gateway. Paid models can use credits. |
 | ChatGPT model | The model selected from the signed-in ChatGPT account runs the action. |
+| Codex | A temporary, tool-free request uses the local owner's signed-in Codex model and plan. It leaves no panel or saved thread. A Codex API key alone does not enable this choice. |
 | Agents | Each inference request starts a conversation in a new Agents panel and returns its result to the originating feature. Multi-step actions can create several panels. |
 
 Models must support the inputs and tools the action needs. Dictation supports OpenAI and Groq audio APIs. Spoken replies and live voice use the OpenAI audio API. These services require their own configured credentials.
@@ -16,7 +21,7 @@ Models must support the inputs and tools the action needs. Dictation supports Op
 ## Commands and chat
 
 - AI commands entered with /
-- /draft · Draft a message
+- Write with conversation history (including /draft)
 - /add · Extract contact details
 - /invite · Extract meeting details
 - Assistant conversation

@@ -9,7 +9,6 @@ import {
   type DraftRuleInput,
 } from "@/utils/actions/workspace-rules.validation";
 import { SparklesIcon } from "lucide-react";
-import { RulesPrompt } from "@/app/(app)/[emailAccountId]/assistant/RulesPromptNew";
 import {
   Dialog,
   DialogContent,
@@ -20,22 +19,15 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { draftWorkspaceRuleAction } from "@/utils/actions/workspace-rules";
 import type { EditorRule } from "@/utils/automation/rule-editor";
-import { domainNames, type Domain } from "@/utils/automation/workspace";
 import { getActionErrorMessage } from "@/utils/error";
-import { ruleRequests } from "@/utils/automation/examples";
 
 export function AddRuleDialog({
-  domain,
   disabled,
   onDraft,
-  useWorkspace = false,
 }: {
-  domain: Domain;
-  useWorkspace?: boolean;
   disabled: boolean;
   onDraft: (rule: EditorRule) => void;
 }) {
-  const native = domain === "mail" && !useWorkspace;
   const [open, setOpen] = useState(false);
   const {
     register,
@@ -44,7 +36,7 @@ export function AddRuleDialog({
     formState: { isValid },
   } = useForm<DraftRuleInput>({
     resolver: zodResolver(draftRuleInput),
-    defaultValues: { domain, prompt: "" },
+    defaultValues: { prompt: "" },
     mode: "onChange",
   });
   const {
@@ -81,67 +73,62 @@ export function AddRuleDialog({
         </Button>
       </DialogTrigger>
       <DialogContent
-        className={native ? "max-w-5xl" : "max-w-lg p-5"}
+        className="max-w-lg p-5"
         data-slash-ignore=""
         aria-describedby={undefined}
       >
-        <DialogTitle className={native ? "sr-only" : "pr-6"}>
-          Create an automation for {domainNames[domain]}
-        </DialogTitle>
-        {native ? (
-          <RulesPrompt onSubmitted={() => changeOpen(false)} />
-        ) : (
-          <form
-            className="space-y-4"
-            onSubmit={handleSubmit((input) => {
-              if (!isExecuting) execute(input);
-            })}
-          >
-            <Textarea
-              aria-label="Describe your automation"
-              rows={4}
-              maxLength={4000}
-              placeholder={ruleRequests[domain]}
-              {...register("prompt")}
-              readOnly={isExecuting}
-              required
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            {hasErrored && (
-              <p
-                role="alert"
-                className="text-sm text-destructive dark:text-rose-400"
-              >
-                {getActionErrorMessage(
-                  result,
-                  "Could not draft this automation. Try again.",
-                )}
-              </p>
-            )}
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => changeOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                loading={isExecuting}
-                disabled={isExecuting || !isValid}
-              >
-                {isExecuting ? "Drafting…" : "Review automation"}
-              </Button>
-            </div>
-          </form>
-        )}
+        <DialogTitle className="pr-6">Create an automation</DialogTitle>
+        <form
+          className="space-y-4"
+          onSubmit={handleSubmit((input) => {
+            if (!isExecuting) execute(input);
+          })}
+        >
+          <Textarea
+            aria-label="Describe your automation"
+            rows={4}
+            maxLength={4000}
+            placeholder="When I finish a task, save its title and details in a new note."
+            {...register("prompt")}
+            readOnly={isExecuting}
+            required
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          {hasErrored && (
+            <p
+              role="alert"
+              className="text-sm text-destructive dark:text-rose-400"
+            >
+              {getActionErrorMessage(
+                result,
+                "Could not draft this automation. Try again.",
+              )}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              onClick={() => changeOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              loading={isExecuting}
+              disabled={isExecuting || !isValid}
+            >
+              {isExecuting ? "Drafting…" : "Review automation"}
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

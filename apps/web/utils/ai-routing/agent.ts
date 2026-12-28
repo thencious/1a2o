@@ -9,6 +9,7 @@ import { localAgentsRequest } from "@/utils/agents/service";
 import { trackOperation } from "@/utils/ai-usage/record";
 import type { Counters } from "@/utils/ai-usage/meter.mjs";
 import { actions } from "./catalog";
+import { canUseLocalAgents } from "./codex";
 
 type ChatRequest = {
   messages: unknown[];
@@ -38,13 +39,16 @@ export async function agentCompletion(
   userId: string,
   action: string,
   body: ChatRequest,
-  signal?: AbortSignal | null,
-  items?: number | null,
+  signal: AbortSignal | null | undefined,
+  items: number | null,
+  provider: "agents" | "codex",
 ) {
+  if (!canUseLocalAgents(userId))
+    throw new Error("Codex is unavailable for this account.");
   return trackOperation(
     userId,
-    { type: "agents", feature: action, model: "Codex", items },
-    (counters) => runAgent(userId, action, body, counters, signal),
+    { type: provider, feature: action, model: "Codex", items },
+    (counters) => runAgent(userId, action, body, counters, provider, signal),
   );
 }
 async function runAgent(
@@ -52,6 +56,7 @@ async function runAgent(
   action: string,
   body: ChatRequest,
   counters: Counters,
+  provider: "agents" | "codex",
   signal?: AbortSignal | null,
 ) {
   const stop = signal
@@ -60,7 +65,10 @@ async function runAgent(
   stop.throwIfAborted();
   const cwd = resolve(localWorkspaceRoot(), ".context/agent-actions");
   await mkdir(cwd, { recursive: true });
-  const panel = await localAgentsRequest(userId, "/command", { op: "add" });
+  const panel =
+    provider === "agents"
+      ? await localAgentsRequest(userId, "/command", { op: "add" })
+      : null;
   const title = actions.get(action) ?? action;
   const executable =
     process.env.LOCAL_AGENTS_CODEX_PATH ||
@@ -112,7 +120,9 @@ async function runAgent(
         tool_choice: body.tool_choice,
         response_format: body.response_format,
       });
-    child.stdin.end(JSON.stringify({ title, prompt }));
+    child.stdin.end(
+      JSON.stringify({ title, prompt, ephemeral: provider === "codex" }),
+    );
     let answer = "";
     try {
       for await (const line of lines) {
@@ -141,16 +151,17 @@ async function runAgent(
             /^[a-z0-9_:.+/-]{1,160}$/i.test(event.model)
           )
             counters.model = event.model;
-          await localAgentsRequest(userId, "/command", {
-            op: "configure",
-            id: panel.id,
-            settings: {
-              chat_id: event.thread_id,
-              chat_title: title,
-              cwd,
-              cwd_manual: true,
-            },
-          });
+          if (panel)
+            await localAgentsRequest(userId, "/command", {
+              op: "configure",
+              id: panel.id,
+              settings: {
+                chat_id: event.thread_id,
+                chat_title: title,
+                cwd,
+                cwd_manual: true,
+              },
+            });
           session = event.thread_id;
         }
         if (
@@ -161,7 +172,9 @@ async function runAgent(
       }
       if ((await finished) !== 0 || !session || !answer)
         throw new Error(
-          "Agent did not finish the action. See Agents for its conversation.",
+          panel
+            ? "Agent did not finish the action. See Agents for its conversation."
+            : "Codex could not complete the action. Check the connection or choose another provider in AI actions.",
         );
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -200,9 +213,10 @@ async function runAgent(
         ...(calls.length ? { tool_calls: calls } : {}),
       },
       !!body.stream,
+      counters.model ?? provider,
     );
   } catch (error) {
-    if (!session)
+    if (panel && !session)
       await localAgentsRequest(userId, "/command", {
         op: "remove",
         id: panel.id,
@@ -211,11 +225,11 @@ async function runAgent(
   }
 }
 
-function completionResponse(message: Reply, stream: boolean) {
+function completionResponse(message: Reply, stream: boolean, model: string) {
   const base = {
     id: randomUUID(),
     created: Math.floor(Date.now() / 1000),
-    model: "agents",
+    model,
   };
   const reason = message.tool_calls?.length ? "tool_calls" : "stop";
   if (!stream)

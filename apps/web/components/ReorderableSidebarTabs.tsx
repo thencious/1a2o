@@ -8,21 +8,41 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem,
-} from "@/components/ui/context-menu";
-import { useAndroidApp, usePhoneAgents } from "@/hooks/useAndroidApp";
-import {
   moveItem,
   applySavedOrder,
   parseSavedOrder,
 } from "@/utils/workspace/item-order";
 
 import { SIDEBAR_ORDER_KEY as storageKey } from "@/utils/workspace/sidebar-order";
+import { useAndroidApp, usePhoneAgents } from "@/hooks/useAndroidApp";
 const changeEvent = "zenro-sidebar-tab-order";
 const dragType = "application/x-zenro-sidebar-tab";
+
+export function useSidebarOrder() {
+  const raw = useSyncExternalStore(subscribe, snapshot, () => undefined);
+  const savedOrder = useMemo(() => {
+    const ids = parseSavedOrder(raw ?? null);
+    if (!ids.includes("contacts") && ids.includes("messages")) {
+      ids.splice(ids.indexOf("messages") + 1, 0, "contacts");
+    }
+    return ids;
+  }, [raw]);
+  const [unsaved, setUnsaved] = useState<string[] | null>(null);
+  function saveOrder(ids: string[]) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(ids));
+      setUnsaved(null);
+      window.dispatchEvent(new Event(changeEvent));
+    } catch {
+      setUnsaved(ids);
+    }
+  }
+  return {
+    savedOrder: unsaved ?? savedOrder,
+    hydrated: raw !== undefined,
+    saveOrder,
+  };
+}
 
 export function ReorderableSidebarTabs({
   items,
@@ -34,20 +54,12 @@ export function ReorderableSidebarTabs({
     children?: ReactNode;
   }[];
 }) {
-  const raw = useSyncExternalStore(subscribe, snapshot, () => undefined);
-  const savedOrder = useMemo(() => {
-    const ids = parseSavedOrder(raw ?? null);
-    if (!ids.includes("contacts") && ids.includes("messages")) {
-      ids.splice(ids.indexOf("messages") + 1, 0, "contacts");
-    }
-    return ids;
-  }, [raw]);
-  const [unsaved, setUnsaved] = useState<string[] | null>(null);
+  const { savedOrder, hydrated, saveOrder } = useSidebarOrder();
   const android = useAndroidApp();
   const phoneAgents = usePhoneAgents();
   const ordered = applySavedOrder(
-    items.filter((item) => !android || phoneAgents || item.id !== "agents"),
-    unsaved ?? savedOrder,
+    items.filter((item) => item.id !== "agents" || !android || phoneAgents),
+    savedOrder,
   );
   const [dragging, setDragging] = useState<string | null>(null);
   const [target, setTarget] = useState<{
@@ -72,13 +84,7 @@ export function ReorderableSidebarTabs({
       targetId,
       side,
     );
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(ids));
-      setUnsaved(null);
-      window.dispatchEvent(new Event(changeEvent));
-    } catch {
-      setUnsaved(ids);
-    }
+    saveOrder(ids);
     setAnnouncement(
       `${items.find((item) => item.id === source)?.name ?? source} moved to position ${ids.indexOf(source) + 1}`,
     );
@@ -91,12 +97,12 @@ export function ReorderableSidebarTabs({
       aria-label="Main navigation"
       className="mt-3 flex flex-col gap-px max-lg:order-first max-lg:mt-0 max-lg:mb-3 max-lg:shrink-0"
     >
-      {ordered.map((item, index) => (
+      {ordered.map((item) => (
         <div
           key={item.id}
           data-sidebar-tab={item.id}
           style={
-            raw === undefined
+            !hydrated
               ? {
                   order: `var(--sidebar-order-${item.id}, 9999)`,
                   display:
@@ -147,62 +153,38 @@ export function ReorderableSidebarTabs({
               style={target.side === "before" ? { top: -1 } : { bottom: -1 }}
             />
           )}
-          <ContextMenu>
-            <ContextMenuTrigger asChild disabled={!android}>
-              <div
-                data-tab-handle
-                draggable={!android}
-                title={android ? undefined : `Drag to reorder ${item.name}`}
-                className="cursor-grab select-none active:cursor-grabbing"
-                onPointerDownCapture={(event) => {
-                  control.current =
-                    item.id !== "tools" &&
-                    !!(event.target as Element).closest(
-                      "button,input,select,textarea",
-                    );
-                }}
-                onDragStart={(event) => {
-                  if (control.current) {
-                    event.preventDefault();
-                    return;
-                  }
-                  activeDrag.current = item.id;
-                  setDragging(item.id);
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData(dragType, item.id);
-                }}
-                onDragEnd={finish}
-                onClickCapture={(event) => {
-                  if (activeDrag.current || Date.now() < clickAfter.current) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                  }
-                }}
-              >
-                {item.handle}
-              </div>
-            </ContextMenuTrigger>
-            {android && (
-              <ContextMenuContent aria-label={`Reorder ${item.name}`}>
-                <ContextMenuItem
-                  className="min-h-11"
-                  disabled={index === 0}
-                  onSelect={() =>
-                    move(item.id, ordered[index - 1].id, "before")
-                  }
-                >
-                  Move up
-                </ContextMenuItem>
-                <ContextMenuItem
-                  className="min-h-11"
-                  disabled={index === ordered.length - 1}
-                  onSelect={() => move(item.id, ordered[index + 1].id, "after")}
-                >
-                  Move down
-                </ContextMenuItem>
-              </ContextMenuContent>
-            )}
-          </ContextMenu>
+          <div
+            data-tab-handle
+            draggable
+            title={`Drag to reorder ${item.name}`}
+            className="cursor-grab select-none active:cursor-grabbing"
+            onPointerDownCapture={(event) => {
+              control.current =
+                item.id !== "tools" &&
+                !!(event.target as Element).closest(
+                  "button,input,select,textarea",
+                );
+            }}
+            onDragStart={(event) => {
+              if (control.current) {
+                event.preventDefault();
+                return;
+              }
+              activeDrag.current = item.id;
+              setDragging(item.id);
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(dragType, item.id);
+            }}
+            onDragEnd={finish}
+            onClickCapture={(event) => {
+              if (activeDrag.current || Date.now() < clickAfter.current) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+          >
+            {item.handle}
+          </div>
           {item.children}
         </div>
       ))}
